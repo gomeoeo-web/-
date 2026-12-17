@@ -218,9 +218,37 @@ window.installExpiry110 = function (app) {
   window.SheetGestures.containModalScroll(dialog);
   dialog.addEventListener('close',()=>{cleanupFeature();app.unlockOverlay();});
   dialog.addEventListener('click',e=>{if(e.target===dialog&&dialogPurpose!=='shared')dialog.close();});
+  let botanicalGalleryScrollTop=0, sharedGardenScrollTop=0;
   function open(title,html,purpose='') {
+    const wasOpen=dialog.open, prevPurpose=dialogPurpose;
+    const titleEl=$('featureDialogTitle'), bodyEl=$('featureDialogBody');
+    if(wasOpen&&prevPurpose==='botanicalDetail'&&purpose!=='botanicalDetail'&&bodyEl){
+      botanicalGalleryScrollTop=bodyEl.scrollTop||0;
+    }
+    if(wasOpen&&prevPurpose==='sharedGarden'&&purpose!=='sharedGarden'&&bodyEl){
+      sharedGardenScrollTop=bodyEl.scrollTop||0;
+    }
     cleanupFeature();
-    dialogPurpose=purpose;dialog.dataset.purpose=purpose;$('featureDialogTitle').textContent=title;$('featureDialogBody').innerHTML=html;$('featureDialogError').textContent='';
+    dialogPurpose=purpose;dialog.dataset.purpose=purpose;titleEl.textContent=title;bodyEl.innerHTML=html;$('featureDialogError').textContent='';
+    if(wasOpen&&prevPurpose&&prevPurpose!==purpose&&bodyEl){
+      const isBack=(
+        ((prevPurpose==='botanicalSpecimen'||prevPurpose==='visitorSpecimen')&&purpose==='botanicalDetail')||
+        (prevPurpose==='sharedGardenSpecimen'&&purpose==='sharedGarden')||
+        (prevPurpose==='sharedMemberAvatar'&&purpose==='sharedMembers')||
+        ((prevPurpose==='sharedMembers'||prevPurpose==='sharedRecords')&&purpose==='shared')||
+        (prevPurpose==='sharedRecord'&&purpose==='sharedRecords')
+      );
+      bodyEl.scrollTop=(isBack&&purpose==='botanicalDetail')?botanicalGalleryScrollTop:(isBack&&purpose==='sharedGarden')?sharedGardenScrollTop:0;
+      bodyEl.classList.remove('is-view-forward','is-view-back');
+      titleEl.classList.remove('is-title-swap');
+      void bodyEl.offsetWidth;
+      bodyEl.classList.add(isBack?'is-view-back':'is-view-forward');
+      titleEl.classList.add('is-title-swap');
+    } else if(bodyEl){
+      bodyEl.classList.remove('is-view-forward','is-view-back');
+      titleEl.classList.remove('is-title-swap');
+      bodyEl.scrollTop=0;
+    }
     if(!dialog.open){app.lockOverlay();dialog.style.display='flex';dialog.showModal();}
   }
   function button(id,text) {return `<button type="button" class="feature-button" id="${id}">${text}</button>`;}
@@ -2063,64 +2091,180 @@ window.installExpiry110 = function (app) {
     ctx.fillText('期效管家  ·  把日子，照顧好。',540,1738);
     return canvas;
   }
+  function canvasToPngBlob(canvas) {
+    return new Promise(resolve=>{
+      if(typeof canvas.toBlob==='function'){
+        canvas.toBlob(blob=>{
+          if(blob){resolve(blob);return;}
+          try{
+            const dataUrl=canvas.toDataURL('image/png');
+            const bin=atob(dataUrl.split(',')[1]||'');
+            const arr=new Uint8Array(bin.length);
+            for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+            resolve(new Blob([arr],{type:'image/png'}));
+          }catch{resolve(null);}
+        },'image/png');
+        return;
+      }
+      try{
+        const dataUrl=canvas.toDataURL('image/png');
+        const bin=atob(dataUrl.split(',')[1]||'');
+        const arr=new Uint8Array(bin.length);
+        for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+        resolve(new Blob([arr],{type:'image/png'}));
+      }catch{resolve(null);}
+    });
+  }
+  function isIosMobile() {
+    const ua=navigator.userAgent||'';
+    return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  }
+  function triggerBlobDownload(blob, dataUrl, fileName) {
+    const useBlob=blob&&typeof URL.createObjectURL==='function';
+    const url=useBlob?URL.createObjectURL(blob):dataUrl;
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=fileName;
+    link.rel='noopener';
+    link.style.display='none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    if(useBlob)setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }
+  function openPosterImagePreview({dataUrl,blob,fileName,shareTitle,shareText,fallbackCopyText,hint}) {
+    document.getElementById('posterImagePreviewOverlay')?.remove();
+    const overlay=document.createElement('div');
+    overlay.id='posterImagePreviewOverlay';
+    overlay.style.cssText='position:fixed;inset:0;z-index:2147483640;background:rgba(12,13,16,.86);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;box-sizing:border-box;';
+    const tip=document.createElement('p');
+    tip.textContent=hint||'長按下方圖片即可「複製圖片」或「儲存至相簿」';
+    tip.style.cssText='margin:0;color:#f4f5f7;font-size:14px;font-weight:600;text-align:center;';
+    const img=document.createElement('img');
+    img.src=dataUrl;
+    img.alt=shareTitle||'今日運勢籤';
+    img.style.cssText='max-width:min(86vw,340px);max-height:66vh;border-radius:18px;box-shadow:0 16px 40px rgba(0,0,0,.45);-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;pointer-events:auto;';
+    const actions=document.createElement('div');
+    actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;justify-content:center;';
+    const makeBtn=(label,primary,onClick)=>{
+      const b=document.createElement('button');
+      b.type='button';
+      b.textContent=label;
+      b.style.cssText=`padding:10px 16px;border-radius:999px;border:1px solid ${primary?'rgba(134,212,174,.45)':'rgba(255,255,255,.22)'};background:${primary?'#2b6b4f':'#38383f'};color:#f4f5f7;font-size:14px;font-weight:600;cursor:pointer;`;
+      b.onclick=onClick;
+      return b;
+    };
+    const plugin=getWidgetPlugin();
+    const canNativeShare=!!(plugin&&typeof plugin.shareImage==='function');
+    const canWebShare=!!(navigator.share&&navigator.canShare);
+    if(canNativeShare||canWebShare){
+      actions.appendChild(makeBtn('系統分享／存相簿',true,async()=>{
+        try{
+          if(canNativeShare){await plugin.shareImage({dataUrl,fileName,title:shareTitle,text:shareText});return;}
+          if(blob){
+            const file=new File([blob],fileName,{type:'image/png'});
+            if(navigator.canShare({files:[file]})){await navigator.share({files:[file],title:shareTitle,text:shareText});return;}
+          }
+          app.toast('此裝置不支援系統圖片分享，請直接長按上方圖片');
+        }catch(e){if(e?.name!=='AbortError')app.toast('請直接長按上方圖片儲存或複製');}
+      }));
+    }
+    if(fallbackCopyText&&navigator.clipboard?.writeText){
+      actions.appendChild(makeBtn('複製文字版',false,async()=>{
+        try{await navigator.clipboard.writeText(fallbackCopyText);app.toast('已複製運勢文字');}
+        catch{app.toast('無法存取剪貼簿，請長按上方圖片');}
+      }));
+    }
+    actions.appendChild(makeBtn('關閉',false,()=>overlay.remove()));
+    overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+    overlay.append(tip,img,actions);
+    document.body.appendChild(overlay);
+  }
   async function copyDailySlipImage(slip) {
     try {
       const canvas=buildFortunePosterCanvas(slip);
       const fileName=`今日運勢籤_${slip.date}.png`;
-      const plugin=getWidgetPlugin();
-      if(plugin&&typeof plugin.copyImageToClipboard==='function'){
-        await plugin.copyImageToClipboard({dataUrl:canvas.toDataURL('image/png'),fileName});
-        app.toast('已複製運勢圖片，可直接貼上分享');
-        return;
-      }
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-      if(blob&&navigator.clipboard&&typeof window.ClipboardItem==='function'){
-        await navigator.clipboard.write([new window.ClipboardItem({'image/png':blob})]);
-        app.toast('已複製運勢圖片，可直接貼上分享');
-        return;
-      }
+      const dataUrl=canvas.toDataURL('image/png');
       const stickLabel=`第 ${slip.fortune?.stickNumber||1} 籤${slip.fortune?.ganzhi?'・'+slip.fortune.ganzhi:''}`;
       const summary=`【今日運勢：${slip.fortune?.level||'吉'}（${stickLabel}）】\n${slip.fortune?.tagline||''}\n幸運數字：${(slip.luckyNumbers||[]).join('、')}｜幸運色：${slip.luckyColor?.name||''}\n${splitTemplePoemLines(slip.fortune?.poem||slip.quote).join('\n')}`;
-      if(navigator.clipboard?.writeText){
-        await navigator.clipboard.writeText(summary);
-        app.toast('此瀏覽器不支援複製圖片，已改為複製運勢文字');
-        return;
+      const plugin=getWidgetPlugin();
+      if(plugin&&typeof plugin.copyImageToClipboard==='function'){
+        try {
+          await plugin.copyImageToClipboard({dataUrl,fileName});
+          app.toast('已複製運勢圖片，可直接貼上分享');
+          return;
+        } catch {}
       }
-      app.toast('此瀏覽器不支援剪貼簿複製，請使用「下載圖片」');
+      if(navigator.clipboard&&typeof window.ClipboardItem==='function'){
+        try {
+          const blobPromise=canvasToPngBlob(canvas).then(b=>{if(!b)throw new Error('empty');return b;});
+          await navigator.clipboard.write([new window.ClipboardItem({'image/png':blobPromise})]);
+          app.toast('已複製運勢圖片，可直接貼上分享');
+          return;
+        } catch {
+          try {
+            const blob=await canvasToPngBlob(canvas);
+            if(blob){
+              await navigator.clipboard.write([new window.ClipboardItem({'image/png':blob})]);
+              app.toast('已複製運勢圖片，可直接貼上分享');
+              return;
+            }
+          } catch {}
+        }
+      }
+      const blob=await canvasToPngBlob(canvas);
+      openPosterImagePreview({
+        dataUrl,blob,fileName,
+        shareTitle:`今日運勢：${slip.fortune?.level||'吉'}`,
+        shareText:`${slip.date} 今日抽到「${slip.fortune?.level||'吉'}」`,
+        fallbackCopyText:summary,
+        hint:'此瀏覽器限制直接寫入圖片剪貼簿，請長按下方圖片選擇「複製」'
+      });
     } catch {
-      app.toast('無法複製圖片，請改用「下載圖片」');
+      app.toast('無法產生運勢圖片，請稍後再試');
     }
   }
   async function shareOrDownloadDailySlip(slip, preferShare = false) {
     try {
       const canvas=buildFortunePosterCanvas(slip);
       const fileName=`今日運勢籤_${slip.date}.png`;
+      const dataUrl=canvas.toDataURL('image/png');
       const shareTitle=`今日運勢：${slip.fortune?.level||'吉'}`;
       const shareText=`${slip.date} 今日抽到「${slip.fortune?.level||'吉'}」· 幸運數字 ${(slip.luckyNumbers||[]).join('、')}`;
       const plugin=getWidgetPlugin();
       if(preferShare&&plugin&&typeof plugin.shareImage==='function'){
-        await plugin.shareImage({dataUrl:canvas.toDataURL('image/png'),fileName,title:shareTitle,text:shareText});
-        return;
+        try {
+          await plugin.shareImage({dataUrl,fileName,title:shareTitle,text:shareText});
+          return;
+        } catch {}
       }
       if(!preferShare&&plugin&&typeof plugin.saveImageToGallery==='function'){
-        await plugin.saveImageToGallery({dataUrl:canvas.toDataURL('image/png'),fileName});
-        app.toast('已儲存運勢圖片至手機相簿（Pictures/期效管家）');
-        return;
+        try {
+          await plugin.saveImageToGallery({dataUrl,fileName});
+          app.toast('已儲存運勢圖片至手機相簿（Pictures/期效管家）');
+          return;
+        } catch {}
       }
-      if(preferShare&&navigator.share&&navigator.canShare){
-        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-        if(blob){
+      const blob=await canvasToPngBlob(canvas);
+      if((preferShare||isIosMobile())&&blob&&navigator.share&&navigator.canShare){
+        try {
           const file=new File([blob],fileName,{type:'image/png'});
           if(navigator.canShare({files:[file]})){
             await navigator.share({files:[file],title:shareTitle,text:shareText});
             return;
           }
+        } catch(err) {
+          if(err?.name==='AbortError')return;
         }
       }
-      const link=document.createElement('a');
-      link.download=fileName;
-      link.href=canvas.toDataURL('image/png');
-      link.click();
+      if(isIosMobile()){
+        openPosterImagePreview({
+          dataUrl,blob,fileName,shareTitle,shareText,
+          hint:'請長按下方圖片並選擇「儲存至照片」'
+        });
+        return;
+      }
+      triggerBlobDownload(blob,dataUrl,fileName);
       app.toast('已下載 9:16 運勢圖片');
     } catch(err) {
       if(err?.name==='AbortError')return;
@@ -3077,22 +3221,51 @@ window.installExpiry110 = function (app) {
     triggerSharedWaterSplashEffect(!!res?.watered);
     if(res?.message)app.toast(res.message);
   }
+  function openSharedGardenSpecimen(sp, rec, locked = false) {
+    if(!B||!sp)return;
+    if(locked){
+      open('尚未解鎖的共享花朵',`<div class="botanical-specimen-stage is-locked"><div class="botanical-specimen-portrait is-locked-silhouette">${B.renderFlowerPortraitSvg(sp.id)}<span class="botanical-lock-mark" aria-hidden="true">?</span></div></div><div class="botanical-modal-head"><h3>？？？</h3><span class="botanical-stage-tag">共享限定・未解鎖</span></div><div class="botanical-lore-card"><div class="botanical-lore-row"><span class="botanical-lore-label">解鎖方式</span><span class="botanical-lore-value">在共享空間共同澆水累積達 10 點即可盛開收錄（同日雙人澆水享暖陽加成 +1）</span></div><p class="botanical-lore-intro">這株共享空間限定花朵目前處於隱藏狀態。等到與成員一同培育至完整盛開後，這裡將會點亮彩色花朵插畫，並解鎖完整的植物介紹、花期習性與花語故事。</p></div><div class="feature-actions">${button('sharedSpecimenBack','返回共享空間圖鑑')}</div>`,'sharedGardenSpecimen');
+      $('sharedSpecimenBack').onclick=openSharedGardenDetail;
+      return;
+    }
+    const previewView={
+      isHoliday:false,speciesId:sp.id,holidayId:null,
+      plantName:sp.name,accent:sp.accent,stemDark:sp.stemDark,leafColor:sp.leafColor,leafLight:sp.leafLight,
+      bloomColor:sp.bloomColor,petalDeep:sp.petalDeep,petalOuter:sp.petalOuter,petalInner:sp.petalInner,centerColor:sp.centerColor,
+      effect:'none',stage:'full_bloom',days:14,wateredToday:true
+    };
+    const metaInfo=[sp.season,rec?.bloomedAt?`最近收錄：${rec.bloomedAt}`:'',rec?.count>1?`已盛開 ${rec.count} 次`:''].filter(Boolean).join(' · ');
+    open('共享花朵圖鑑鑑賞',`<div class="botanical-specimen-stage" style="--botanical-accent:${esc(sp.accent)};--botanical-bloom:${esc(sp.bloomColor)};color:${esc(sp.accent)}"><div class="botanical-specimen-portrait">${B.renderFlowerPortraitSvg(sp.id)}</div><div class="botanical-specimen-scene">${B.renderBotanicalSvg(previewView)}</div></div><div class="botanical-modal-head"><h3>${esc(sp.name)}</h3><span class="botanical-stage-tag">共享空間限定</span></div>${metaInfo?`<p class="botanical-detail-sub">${esc(metaInfo)}</p>`:''}<div class="botanical-lore-card">${sp.latinName?`<div class="botanical-lore-row"><span class="botanical-lore-label">學名</span><span class="botanical-lore-value" style="font-style:italic">${esc(sp.latinName)}</span></div>`:''}<div class="botanical-lore-row"><span class="botanical-lore-label">花語</span><span class="botanical-lore-value">${esc(sp.language||'')}</span></div><p class="botanical-lore-intro">${esc(sp.intro||'')}</p>${sp.story?`<p class="botanical-lore-story">${esc(sp.story)}</p>`:''}</div><div class="feature-actions">${button('sharedSpecimenBack','返回共享空間圖鑑')}</div>`,'sharedGardenSpecimen');
+    $('sharedSpecimenBack').onclick=openSharedGardenDetail;
+  }
   function openSharedGardenDetail() {
     if(!B)return;
     const today=app.today();
     const garden=connection?(sharedData.sharedGarden||B.createDefaultSharedGarden()):B.createDefaultSharedGarden();
     const view=B.describeSharedGardenView(garden,today);
     const pct=Math.min(100,Math.round((view.progress/view.maxProgress)*100));
-    const unlockedSet=new Set((view.collection||[]).map(c=>c.id));
+    const unlockedMap=new Map();
+    for(const c of (view.collection||[])){
+      const prev=unlockedMap.get(c.id);
+      if(!prev)unlockedMap.set(c.id,{...c,count:1});
+      else {prev.count++;if(c.bloomedAt&&(!prev.bloomedAt||c.bloomedAt>prev.bloomedAt))prev.bloomedAt=c.bloomedAt;}
+    }
     const membersHtml=view.wateredByToday.length
       ? `<div class="shared-garden-members"><span class="shared-garden-members-label">今日已澆水成員（${view.wateredByToday.length} 位${view.doubleSunlight?'・雙人暖陽加成生效':''}）</span><div class="shared-garden-chips">${view.wateredByToday.map(m=>`<span class="shared-garden-chip">${esc(m.name)}</span>`).join('')}</div></div>`
       : '<p class="botanical-detail-note">今日尚無成員澆水。任兩位成員在同一天輪流澆水，就會觸發「雙人暖陽加成」額外成長 +1。</p>';
     const gallery=B.SHARED_SPECIES.map(sp=>{
-      const unlocked=unlockedSet.has(sp.id);
-      if(unlocked)return `<div class="botanical-card"><span class="botanical-card-art">${B.renderFlowerPortraitSvg(sp.id)}</span><span class="botanical-card-info"><span class="botanical-card-title">${esc(sp.name)}</span><span class="botanical-card-meta">共享限定・已盛開</span><span class="botanical-card-lang">${esc(sp.language)}</span></span></div>`;
-      return `<div class="botanical-card is-locked"><span class="botanical-card-art is-locked-silhouette">${B.renderFlowerPortraitSvg(sp.id)}<span class="botanical-lock-mark" aria-hidden="true">?</span></span><span class="botanical-card-info"><span class="botanical-card-title">？？？</span><span class="botanical-card-meta">共享限定・尚未解鎖</span><span class="botanical-card-lang">共同澆水達 10 點即收錄</span></span></div>`;
+      const rec=unlockedMap.get(sp.id);
+      if(rec)return `<button type="button" class="botanical-card" data-shared-catalog-id="${esc(sp.id)}" data-locked="false" aria-label="查看${esc(sp.name)}共享花朵圖鑑與花語"><span class="botanical-card-art">${B.renderFlowerPortraitSvg(sp.id)}</span><span class="botanical-card-info"><span class="botanical-card-title">${esc(sp.name)}</span><span class="botanical-card-meta">共享限定${rec.bloomedAt?`・${esc(rec.bloomedAt.slice(5))}`:'・已盛開'}</span><span class="botanical-card-lang">${esc(sp.language)}</span></span></button>`;
+      return `<button type="button" class="botanical-card is-locked" data-shared-catalog-id="${esc(sp.id)}" data-locked="true" aria-label="尚未解鎖的共享限定花朵"><span class="botanical-card-art is-locked-silhouette">${B.renderFlowerPortraitSvg(sp.id)}<span class="botanical-lock-mark" aria-hidden="true">?</span></span><span class="botanical-card-info"><span class="botanical-card-title">？？？</span><span class="botanical-card-meta">共享限定・尚未解鎖</span><span class="botanical-card-lang">共同澆水達 10 點即收錄</span></span></button>`;
     }).join('');
-    open('共享空間共同植物',`<div class="botanical-modal-stage" style="--botanical-accent:${esc(view.species.accent)};--botanical-bloom:${esc(view.species.bloomColor)};color:${esc(view.species.accent)}">${B.renderSharedGardenSvg(garden,today)}</div><div class="botanical-modal-head"><h3>${esc(view.plantName)}</h3><span class="botanical-stage-tag">${esc(view.doubleSunlight?'雙人暖陽加成中':view.stageLabel)}</span></div><p class="botanical-detail-sub">${esc(view.species.season)} · 累積 10 點成長即完整盛開</p><div class="botanical-progress-track"><div class="botanical-progress-fill" style="width:${pct}%;background:${esc(view.species.bloomColor)}"></div></div><div class="botanical-stats-row"><span>共同進度：${view.progress} / ${view.maxProgress}</span><span>累計共育：${view.totalWatered} 次</span></div><div class="botanical-lore-card">${view.species.latinName?`<div class="botanical-lore-row"><span class="botanical-lore-label">學名</span><span class="botanical-lore-value" style="font-style:italic">${esc(view.species.latinName)}</span></div>`:''}<div class="botanical-lore-row"><span class="botanical-lore-label">花語</span><span class="botanical-lore-value">${esc(view.species.language)}</span></div><p class="botanical-lore-intro">${esc(view.species.intro)}</p><p class="botanical-lore-story">${esc(view.species.story)}</p></div>${membersHtml}<div class="botanical-gallery-section"><div class="botanical-gallery-header"><h4>共享限定花朵圖鑑</h4><span class="botanical-gallery-progress">已解鎖 ${unlockedSet.size} / ${B.SHARED_SPECIES.length}</span></div><div class="botanical-gallery-grid">${gallery}</div></div>`,'sharedGarden');
+    open('共享空間共同植物',`<div class="botanical-modal-stage" style="--botanical-accent:${esc(view.species.accent)};--botanical-bloom:${esc(view.species.bloomColor)};color:${esc(view.species.accent)}">${B.renderSharedGardenSvg(garden,today)}</div><div class="botanical-modal-head"><h3>${esc(view.plantName)}</h3><span class="botanical-stage-tag">${esc(view.doubleSunlight?'雙人暖陽加成中':view.stageLabel)}</span></div><p class="botanical-detail-sub">${esc(view.species.season)} · 累積 10 點成長即完整盛開</p><div class="botanical-progress-track"><div class="botanical-progress-fill" style="width:${pct}%;background:${esc(view.species.bloomColor)}"></div></div><div class="botanical-stats-row"><span>共同進度：${view.progress} / ${view.maxProgress}</span><span>累計共育：${view.totalWatered} 次</span></div><div class="botanical-lore-card">${view.species.latinName?`<div class="botanical-lore-row"><span class="botanical-lore-label">學名</span><span class="botanical-lore-value" style="font-style:italic">${esc(view.species.latinName)}</span></div>`:''}<div class="botanical-lore-row"><span class="botanical-lore-label">花語</span><span class="botanical-lore-value">${esc(view.species.language)}</span></div><p class="botanical-lore-intro">${esc(view.species.intro)}</p><p class="botanical-lore-story">${esc(view.species.story)}</p></div>${membersHtml}<div class="botanical-gallery-section"><div class="botanical-gallery-header"><h4>共享限定花朵圖鑑</h4><span class="botanical-gallery-progress">已解鎖 ${unlockedMap.size} / ${B.SHARED_SPECIES.length}</span></div><div class="botanical-gallery-grid">${gallery}</div></div>`,'sharedGarden');
+    dialog.querySelectorAll('[data-shared-catalog-id]').forEach(btn=>{
+      btn.onclick=()=>{
+        const id=btn.dataset.sharedCatalogId, locked=btn.dataset.locked==='true';
+        const sp=B.SHARED_SPECIES.find(x=>x.id===id);
+        if(sp)openSharedGardenSpecimen(sp,unlockedMap.get(id),locked);
+      };
+    });
   }
   if($('sharedBotanicalBg')){
     $('sharedBotanicalBg').onclick=handleSharedPlantWater;

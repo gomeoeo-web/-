@@ -81,7 +81,7 @@
 #sharedItemsGrid .shared-card-date{font-size:12px;line-height:1.6;color:var(--ios-text-secondary);overflow-wrap:anywhere}
 #sharedItemsGrid .shared-item-card:focus-visible{outline:2px solid var(--ink-green,var(--ios-green));outline-offset:3px}
 #sharedItemsGrid .shared-item-card{position:relative}
-.shared-editor-avatar{display:inline-flex;width:24px;height:24px;flex-shrink:0;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;background:var(--button-selected);color:var(--ios-text-secondary);font-size:11px;font-weight:600;line-height:1}
+.shared-editor-avatar{display:inline-flex;width:24px;height:24px;flex-shrink:0;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;background:var(--button-selected);color:var(--ios-text-primary);font-size:11px;font-weight:700;line-height:1}
 .shared-editor-avatar img{width:100%;height:100%;object-fit:cover}
 #sharedItemsGrid .shared-card-editor{position:absolute;top:12px;right:12px;pointer-events:none}
 #sharedItemsGrid .shared-item-card:has(.shared-card-editor) .card-top-row{padding-right:28px}

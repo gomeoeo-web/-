@@ -113,8 +113,17 @@ async function consent(signal) {
       signal?.removeEventListener('abort', onAbort);
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = priorBodyOverflow;
-      overlay.remove();
-      resolve(value);
+      const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduced || !overlay.isConnected) {
+        overlay.remove();
+        resolve(value);
+      } else {
+        overlay.classList.add('is-closing');
+        setTimeout(() => {
+          overlay.remove();
+          resolve(value);
+        }, 160);
+      }
     };
     const acceptBtn = overlay.querySelector('[data-accept]');
     const cancelBtn = overlay.querySelector('[data-cancel]');

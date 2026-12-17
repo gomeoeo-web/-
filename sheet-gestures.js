@@ -220,7 +220,7 @@ function containModalScroll(backdrop) {
     const dy = y - lastY;
     lastY = y;
     if (!backdrop.classList.contains('modal-closing')) {
-      if (event.target.closest('input[type="range"]')) return;
+      if (event.target.closest('input[type="range"], canvas.is-painting')) return;
       // Allow the nearest scroll area that has room in the requested direction.
       for (let el = event.target; el && el !== backdrop; el = el.parentElement) {
         if (el.scrollHeight <= el.clientHeight || !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;

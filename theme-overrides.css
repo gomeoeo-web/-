@@ -498,7 +498,7 @@ html {
 [data-theme="amoled"] #customCategoryModal .category-list-title { color: var(--ios-text-primary); }
 [data-theme="dark"] #customCategoryModal { --group-modal-bg:#151515; }
 [data-theme="amoled"] #customCategoryModal { --group-modal-bg:#000; }
-:root:is([data-theme="dark"], [data-theme="amoled"]) #customCategoryModal #btnConfirmCategoryReorder { background:#d4d4d8 !important; border-color:#e4e4e7 !important; color:#202124 !important; -webkit-text-fill-color:#202124 !important; }
+:root:is([data-theme="dark"], [data-theme="amoled"]) #customCategoryModal #btnConfirmCategoryReorder { background:#3e3e45 !important; border-color:#585862 !important; color:#f4f5f7 !important; -webkit-text-fill-color:#f4f5f7 !important; }
 
 /* 群組編輯按鈕：與卡片底色區分，確保各主題下文字清楚。 */
 :root[data-theme="light"] #customCategoryModal .cat-manage-item button.btn-edit-cat {
@@ -508,16 +508,16 @@ html {
   -webkit-text-fill-color: #24473c !important;
 }
 :root:is([data-theme="dark"], [data-theme="amoled"]) #customCategoryModal .cat-manage-item button.btn-edit-cat {
-  background: #d4d4d8 !important;
-  border-color: #e4e4e7 !important;
-  color: #202124 !important;
-  -webkit-text-fill-color: #202124 !important;
+  background: #3e3e45 !important;
+  border-color: #585862 !important;
+  color: #f4f5f7 !important;
+  -webkit-text-fill-color: #f4f5f7 !important;
 }
 :root[data-theme="light"] #customCategoryModal .cat-manage-item button.btn-edit-cat:hover {
   background: #cbd9ce !important;
 }
 :root:is([data-theme="dark"], [data-theme="amoled"]) #customCategoryModal .cat-manage-item button.btn-edit-cat:hover {
-  background: #ececef !important;
+  background: #4b4b54 !important;
 }
 :root:not([data-theme="light"]) button:where(:not(.danger,.confirm-active,.btn-clean-expired,.btn-modal-delete-item,.settings-row-btn,#btnSheetStart)) {
   background: var(--button-gray) !important;
@@ -637,6 +637,20 @@ html {
 :root:not([data-theme="light"]) :is(#pillCountExpired, #sharedBadgeExpired) {
   background: var(--button-gray) !important;
   background-image: none !important;
+}
+:root:not([data-theme="light"]) :is(#pillUrgent, #sharedPillUrgent).active :is(#pillCountUrgent, #sharedBadgeUrgent) {
+  background: rgba(240, 196, 110, 0.18) !important;
+  background-image: none !important;
+  border-color: rgba(240, 196, 110, 0.45) !important;
+  color: var(--button-warning-ink, #f0c46e) !important;
+  -webkit-text-fill-color: var(--button-warning-ink, #f0c46e) !important;
+}
+:root:not([data-theme="light"]) :is(#pillExpired, #sharedPillExpired).active :is(#pillCountExpired, #sharedBadgeExpired) {
+  background: rgba(255, 149, 140, 0.18) !important;
+  background-image: none !important;
+  border-color: rgba(255, 149, 140, 0.45) !important;
+  color: var(--button-danger-ink, #ff958c) !important;
+  -webkit-text-fill-color: var(--button-danger-ink, #ff958c) !important;
 }
 :root:not([data-theme="light"]) :is(#pillAll, #sharedPillAll).active :is(#pillCountAll, #sharedBadgeAll) {
   background: #4b4b4b !important;
@@ -832,17 +846,17 @@ html {
   color: var(--expired-red) !important;
   -webkit-text-fill-color: var(--expired-red) !important;
 }
-:root:not([data-theme="light"]) .ios-switch input:checked + .ios-switch-slider {
-  background: #696969 !important;
-  border-color: #898989 !important;
+:root .ios-switch input:checked + .ios-switch-slider {
+  background: #34c759 !important;
+  border-color: #34c759 !important;
 }
 
-/* 深色按鈕：按壓與選中狀態使用淺灰底、深色文字。 */
+/* 深色按鈕：按壓與選中狀態維持低亮深灰底、柔和淺色文字，避免過白刺眼。 */
 :root:not([data-theme="light"]) body button:is(:active, .active, [aria-pressed="true"]):not(#btnCameraScan):not(.dock-tab) {
-  --button-text: #202124;
-  background: #d4d4d8 !important;
+  --button-text: #f4f5f7;
+  background: #424248 !important;
   background-image: none !important;
-  border-color: #e4e4e7 !important;
+  border-color: #5c5c64 !important;
   color: var(--button-text) !important;
   -webkit-text-fill-color: var(--button-text) !important;
   box-shadow: none !important;
@@ -850,12 +864,12 @@ html {
 :root:not([data-theme="light"]) body button:is(:active, .active, [aria-pressed="true"]):not(#btnCameraScan):not(.dock-tab):not(.home-filter-btn):not(.category-chip) :is(.dock-label, .filter-btn-text, .chip-label),
 :root:not([data-theme="light"]) body .btn-sheet-action:active:not(#btnCameraScan) span,
 :root:not([data-theme="light"]) body .settings-row-btn:active :is(.settings-title, .settings-subtitle) {
-  color: #202124 !important;
-  -webkit-text-fill-color: #202124 !important;
+  color: #f4f5f7 !important;
+  -webkit-text-fill-color: #f4f5f7 !important;
 }
 :root:not([data-theme="light"]) body button:is(:active, .active, [aria-pressed="true"]):not(#btnCameraScan):not(.dock-tab) svg {
-  color: #202124 !important;
-  stroke: #202124 !important;
+  color: #f4f5f7 !important;
+  stroke: #f4f5f7 !important;
 }
 
 /* 智慧鏡頭固定藍色，所有主題保持白色圖示。 */
@@ -1135,10 +1149,10 @@ html {
   box-shadow: none !important;
 }
 :root body #nlpTrackingModeSelector .nlp-mode-pill.active {
-  background: #d4d4d8 !important;
-  color: #202124 !important;
+  background: #424248 !important;
+  color: #f4f5f7 !important;
   -webkit-text-fill-color: currentColor !important;
-  border-color: #d4d4d8 !important;
+  border-color: #5c5c64 !important;
 }
 :root[data-theme="light"] body #nlpTrackingModeSelector .nlp-mode-pill.active {
   background: #38383c !important;
@@ -1234,8 +1248,8 @@ html {
 }
 :root body .floating-island-dock .dock-tab.active,
 :root body .floating-island-dock.dock-motion-ready .dock-tab.active {
-  background: #d4d4d8 !important;
-  color: #202124 !important;
+  background: #3c3c42 !important;
+  color: #f4f5f7 !important;
   -webkit-text-fill-color: currentColor !important;
 }
 :root[data-theme="light"] body .floating-island-dock .dock-tab.active,
@@ -1263,11 +1277,15 @@ html {
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
 }
-:root body #toggleNotificationSwitch + .ios-switch-slider {
+:root[data-theme="light"] body .ios-switch input + .ios-switch-slider {
   background: #e5e5ea !important;
   border-color: rgba(0, 0, 0, .1) !important;
 }
-:root body #toggleNotificationSwitch:checked + .ios-switch-slider {
+:root:not([data-theme="light"]) body .ios-switch input + .ios-switch-slider {
+  background: #39393d !important;
+  border-color: rgba(255, 255, 255, .14) !important;
+}
+:root body .ios-switch input:checked + .ios-switch-slider {
   background: #34c759 !important;
   border-color: #34c759 !important;
 }
@@ -2312,4 +2330,211 @@ html {
   width: 0 !important;
   height: 0 !important;
   background: transparent !important;
+}
+
+/* ==========================================================================
+   統一視窗開關過渡動畫（補齊 featuresDialog、同意視窗、圖示選擇器、辨識遮罩、Toast 與選單）
+   ========================================================================== */
+@keyframes uiPopIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.965); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes uiPopOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+@keyframes uiScrimFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes uiScrimFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes uiMenuDropIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes uiToastLeave {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-8px) scale(0.96); }
+}
+
+/* 1. #featuresDialog（植物圖鑑、運勢籤、月度生活誌、共享設定等 8 種功能視窗）開啟補齊進場動畫 */
+:root body #featuresDialog[open]:not(.modal-closing) {
+  animation: premiumScrimIn 200ms cubic-bezier(.22, 1, .36, 1) both;
+}
+:root body #featuresDialog[open]:not(.modal-closing) > .ios-modal-card {
+  animation: uiPopIn 240ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes featureViewForwardIn {
+  from { opacity: 0; transform: translateX(22px) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes featureViewBackIn {
+  from { opacity: 0; transform: translateX(-22px) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes featureTitleSwap {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes specimenBloomIn {
+  from { opacity: 0; transform: scale(0.86) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+:root body #featuresDialog #featureDialogBody.is-view-forward {
+  animation: featureViewForwardIn 240ms cubic-bezier(.22, 1, .36, 1) both;
+}
+:root body #featuresDialog #featureDialogBody.is-view-back {
+  animation: featureViewBackIn 240ms cubic-bezier(.22, 1, .36, 1) both;
+}
+:root body #featuresDialog #featureDialogTitle.is-title-swap {
+  animation: featureTitleSwap 200ms cubic-bezier(.22, 1, .36, 1) both;
+}
+:root body #featuresDialog #featureDialogBody.is-view-forward .botanical-specimen-portrait {
+  animation: specimenBloomIn 300ms cubic-bezier(.22, 1, .36, 1) 40ms both;
+}
+:root body #featuresDialog #featureDialogBody.is-view-forward .botanical-specimen-scene {
+  animation: specimenBloomIn 320ms cubic-bezier(.22, 1, .36, 1) 70ms both;
+}
+
+/* 2. 雲端拍照同意視窗（開／關動畫） */
+.cloud-consent-overlay {
+  animation: uiScrimFadeIn 180ms ease-out both;
+}
+.cloud-consent-overlay .cloud-consent-dialog {
+  animation: uiPopIn 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.cloud-consent-overlay.is-closing {
+  animation: uiScrimFadeOut 150ms ease-in forwards;
+  pointer-events: none;
+}
+.cloud-consent-overlay.is-closing .cloud-consent-dialog {
+  animation: uiPopOut 150ms ease-in forwards;
+}
+
+/* 3. AI 辨識中遮罩（開／關動畫） */
+#aiScanLoadingModal.active {
+  animation: uiScrimFadeIn 180ms ease-out both;
+}
+#aiScanLoadingModal.active .ai-scan-loading-card,
+#aiScanLoadingModal.active .ios-modal-card {
+  animation: uiPopIn 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+#aiScanLoadingModal.is-hiding {
+  animation: uiScrimFadeOut 165ms ease-in forwards;
+  pointer-events: none;
+}
+#aiScanLoadingModal.is-hiding .ai-scan-loading-card,
+#aiScanLoadingModal.is-hiding .ios-modal-card {
+  animation: uiPopOut 165ms ease-in forwards;
+}
+
+/* 4. 圖示選擇器 <dialog> 開啟進場動畫 */
+.icon-picker-dialog[open] {
+  animation: uiPopIn 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.icon-picker-dialog[open]::backdrop {
+  animation: uiScrimFadeIn 180ms ease-out both;
+}
+
+/* 5. Toast 提示退場動畫、下拉選單與歷史紀錄展開過渡 */
+.toast.toast-leaving {
+  animation: uiToastLeave 200ms cubic-bezier(.4, 0, 1, 1) forwards !important;
+}
+.sort-menu.show,
+.category-dropdown-menu.show,
+.dropdown-menu.show {
+  transform-origin: top right;
+  animation: uiMenuDropIn 180ms cubic-bezier(.22, 1, .36, 1) both;
+}
+#sheetHistoryList {
+  animation: uiMenuDropIn 190ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+/* ==========================================================================
+   全站按鈕微按壓點擊回饋（克制彈跳感，不影響絕對定位偏移）
+   ========================================================================== */
+:root body :is(button, [role="button"], .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .btn-modal-close, .icon-picker-option, .sort-option-card) {
+  transition: transform 170ms cubic-bezier(.22, 1, .36, 1), filter 150ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 170ms ease, opacity 150ms ease;
+}
+:root body :is(button, [role="button"], .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .icon-picker-option, .sort-option-card):not(:disabled):not([aria-disabled="true"]):not(#btnCameraScan):not(#btnHeaderUploadScan):not(#btnClearSearch):not(#btnClearInventorySearch):not(#btnBotanicalVisitor):active {
+  transform: scale(0.962);
+  filter: brightness(0.96);
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(button, [role="button"], .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .icon-picker-option, .sort-option-card):not(:disabled):not([aria-disabled="true"]):not(#btnCameraScan):not(#btnHeaderUploadScan):not(#btnClearSearch):not(#btnClearInventorySearch):not(#btnBotanicalVisitor):active {
+  filter: brightness(1.04);
+}
+:root body :is(.btn-modal-close, #btnOpenSettings, #btnOpenAddModal, .btn-add-cat, #btnCameraScan, #btnHeaderUploadScan, #btnClearSearch, #btnClearInventorySearch):not(:disabled):active {
+  transform: scale(0.91);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root body #featuresDialog[open],
+  :root body #featuresDialog[open] > .ios-modal-card,
+  :root body #featuresDialog #featureDialogBody.is-view-forward,
+  :root body #featuresDialog #featureDialogBody.is-view-back,
+  :root body #featuresDialog #featureDialogTitle.is-title-swap,
+  :root body #featuresDialog .botanical-specimen-portrait,
+  :root body #featuresDialog .botanical-specimen-scene,
+  .cloud-consent-overlay,
+  .cloud-consent-overlay .cloud-consent-dialog,
+  #aiScanLoadingModal.active,
+  #aiScanLoadingModal.is-hiding,
+  .icon-picker-dialog[open],
+  .toast.toast-leaving {
+    animation: none !important;
+  }
+  :root body button:active,
+  :root body [role="button"]:active {
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   深色模式與純黑 AMOLED 模式對比度修復（確保文字、徽章、圖示與按鈕皆達清晰可讀標準）
+   ========================================================================== */
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .btn-add-cat-icon {
+  color: #f4f7f5 !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .fortune-share-primary {
+  background: #2b6b4f !important;
+  border-color: rgba(134, 212, 174, 0.35) !important;
+  color: #ffffff !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .slip-badge.is-do {
+  color: #86d9b1 !important;
+  background: rgba(134, 217, 177, 0.16) !important;
+  border-color: rgba(134, 217, 177, 0.32) !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .slip-badge.is-avoid {
+  color: #ff948a !important;
+  background: rgba(255, 148, 138, 0.16) !important;
+  border-color: rgba(255, 148, 138, 0.32) !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(.fortune-stick-no, .flc-value.flc-num) {
+  color: #8fdab4 !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .reminder-custom-badge {
+  color: #82c6ff !important;
+  background: rgba(84, 166, 255, 0.2) !important;
+  border-color: rgba(130, 198, 255, 0.34) !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body #settingsModal .shared-editor-avatar,
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .shared-editor-avatar {
+  color: #f0f2f6 !important;
+  -webkit-text-fill-color: #f0f2f6 !important;
+  background: #3a3a42 !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(#pendingCount, .pending-count-badge) {
+  color: #82c6ff !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(.digest-rank-cost, .card-usage-plus-btn) {
+  color: #86d4ae !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(.studio-subtitle, .slider-hints span, .settings-desc, .card-usage-meta) {
+  color: #b5bcc6 !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(input, textarea)::placeholder {
+  color: rgba(226, 230, 238, 0.54) !important;
 }
