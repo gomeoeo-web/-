@@ -2,7 +2,7 @@
 <html lang="zh-TW" data-theme="light" data-screen-fit="plus">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-BHapD3EI6Oq8c6wC7l16aMf72dep092vUfrasTbFx0E=' 'sha256-vFaaaU2RZPc0ZLMpJSmrApqbpI8xph9ZHEVfw9XC6PI=' 'sha256-UfGU2qFMJvuKjOeb++nCLQ8Az3NxEdcb4MMpLlPnHl8=' 'sha256-deR8qf1HkYcha2Zo7ouucpHELNZFMKPl79jSTzL/oxQ=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-BHapD3EI6Oq8c6wC7l16aMf72dep092vUfrasTbFx0E=' 'sha256-vFaaaU2RZPc0ZLMpJSmrApqbpI8xph9ZHEVfw9XC6PI=' 'sha256-rCroFi3gwbh/aTayxY8Nin4dKnj0ltPNerC3pvBGkMw=' 'sha256-deR8qf1HkYcha2Zo7ouucpHELNZFMKPl79jSTzL/oxQ=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
     if (/Android/i.test(navigator.userAgent)) {
@@ -13940,19 +13940,20 @@ var CapacitorBridgeBundle = (() => {
     return mask;
   }
 
-  async function runImglyFp16Fallback(blob, w, h, onProgress, onStage) {
-    if (typeof onStage === 'function') onStage('正在載入備援高精度 AI（ISNet-FP16）...');
+  async function runImglyFallback(blob, w, h, onProgress, onStage, modelName = 'isnet_fp16') {
+    const label = modelName === 'isnet_quint8' ? 'ISNet-Q8' : 'ISNet-FP16';
+    if (typeof onStage === 'function') onStage(`正在載入 AI 去背模型（${label}）...`);
     const mod = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm');
     const removeBackground = mod.removeBackground || mod.default;
     if (typeof removeBackground !== 'function') throw new Error('imgly module unavailable');
     const resultBlob = await removeBackground(blob, {
-      model: 'isnet_fp16',
+      model: modelName,
       progress: (key, current, total) => {
         if (total > 0 && typeof onProgress === 'function') {
           const pct = Math.min(100, Math.round((current / total) * 100));
           onProgress(pct);
           if (pct >= 100 && typeof onStage === 'function' && String(key || '').includes('fetch')) {
-            onStage('備援模型下載完成，正在計算主體去背...');
+            onStage('模型下載完成，正在計算主體去背...');
           }
         }
       }
@@ -14059,8 +14060,8 @@ var CapacitorBridgeBundle = (() => {
         };
 
         if (isMobileBrowser) {
-          engineName = 'ISNet-FP16';
-          mask = await withTimeout(runImglyFp16Fallback(blob, w, h, updatePct, updateStage), 35000, 'AI 運算逾時');
+          engineName = 'ISNet-Q8';
+          mask = await withTimeout(runImglyFallback(blob, w, h, updatePct, updateStage, 'isnet_quint8'), 35000, 'AI 運算逾時');
         } else {
           engineName = 'RMBG-1.4';
           try {
@@ -14071,7 +14072,7 @@ var CapacitorBridgeBundle = (() => {
             if (token === bgSessionToken && btnAiBgRemoval) {
               btnAiBgRemoval.innerHTML = '<span>切換備援 AI...</span>';
             }
-            mask = await withTimeout(runImglyFp16Fallback(blob, w, h, updatePct, updateStage), 35000, 'ISNet-FP16 運算逾時');
+            mask = await withTimeout(runImglyFallback(blob, w, h, updatePct, updateStage, 'isnet_fp16'), 35000, 'ISNet-FP16 運算逾時');
           }
         }
       }
