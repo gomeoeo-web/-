@@ -1714,19 +1714,24 @@ html {
     animation-name: dockNativeThird;
   }
   :root body .floating-island-dock.dock-scroll-timeline .dock-tab:nth-child(4) .dock-highlight-content {
+    animation-name: dockNativeFourth;
+  }
+  :root body .floating-island-dock.dock-scroll-timeline .dock-tab:nth-child(5) .dock-highlight-content {
     animation-name: dockNativeLast;
   }
 }
 @keyframes dockNativeTravel {
   0% { transform: translate3d(var(--dock-stop-0), 0, 0); }
-  33.333% { transform: translate3d(var(--dock-stop-1), 0, 0); }
-  66.667% { transform: translate3d(var(--dock-stop-2), 0, 0); }
-  100% { transform: translate3d(var(--dock-stop-3), 0, 0); }
+  25% { transform: translate3d(var(--dock-stop-1), 0, 0); }
+  50% { transform: translate3d(var(--dock-stop-2), 0, 0); }
+  75% { transform: translate3d(var(--dock-stop-3), 0, 0); }
+  100% { transform: translate3d(var(--dock-stop-4), 0, 0); }
 }
-@keyframes dockNativeFirst { 0% { opacity: 1; } 33.333%, 100% { opacity: 0; } }
-@keyframes dockNativeSecond { 0%, 66.667%, 100% { opacity: 0; } 33.333% { opacity: 1; } }
-@keyframes dockNativeThird { 0%, 33.333%, 100% { opacity: 0; } 66.667% { opacity: 1; } }
-@keyframes dockNativeLast { 0%, 66.667% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes dockNativeFirst { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
+@keyframes dockNativeSecond { 0%, 50%, 100% { opacity: 0; } 25% { opacity: 1; } }
+@keyframes dockNativeThird { 0%, 25%, 75%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes dockNativeFourth { 0%, 50%, 100% { opacity: 0; } 75% { opacity: 1; } }
+@keyframes dockNativeLast { 0%, 75% { opacity: 0; } 100% { opacity: 1; } }
 
 /* Secondary overlays share the quicker entry/exit rhythm. */
 :root body :is(.cloud-consent-dialog, .icon-picker-dialog, .ai-scan-loading-card, .model-loading-card) {
@@ -1744,8 +1749,11 @@ html {
   flex: 1 1 0;
   width: 0;
   min-width: 0;
-  padding-inline: 6px;
+  padding-inline: 3px;
   box-sizing: border-box;
+}
+:root body .floating-island-dock .dock-label {
+  font-size: 0.69rem;
 }
 :root body .floating-island-dock .dock-tab:focus-visible { outline: none; }
 :root body .floating-island-dock.keyboard-navigation .dock-tab:focus-visible {

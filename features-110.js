@@ -2224,7 +2224,7 @@ window.installExpiry110 = function (app) {
       app.toast('無法產生運勢圖片，請稍後再試');
     }
   }
-  async function shareOrDownloadDailySlip(slip, preferShare = false) {
+  async function shareOrDownloadDailySlip(slip) {
     try {
       const canvas=buildFortunePosterCanvas(slip);
       const fileName=`今日運勢籤_${slip.date}.png`;
@@ -2232,21 +2232,14 @@ window.installExpiry110 = function (app) {
       const shareTitle=`今日運勢：${slip.fortune?.level||'吉'}`;
       const shareText=`${slip.date} 今日抽到「${slip.fortune?.level||'吉'}」· 幸運數字 ${(slip.luckyNumbers||[]).join('、')}`;
       const plugin=getWidgetPlugin();
-      if(preferShare&&plugin&&typeof plugin.shareImage==='function'){
+      if(plugin&&typeof plugin.shareImage==='function'){
         try {
           await plugin.shareImage({dataUrl,fileName,title:shareTitle,text:shareText});
           return;
         } catch {}
       }
-      if(!preferShare&&plugin&&typeof plugin.saveImageToGallery==='function'){
-        try {
-          await plugin.saveImageToGallery({dataUrl,fileName});
-          app.toast('已儲存運勢圖片至手機相簿（Pictures/期效管家）');
-          return;
-        } catch {}
-      }
       const blob=await canvasToPngBlob(canvas);
-      if((preferShare||isIosMobile())&&blob&&navigator.share&&navigator.canShare){
+      if(blob&&navigator.share&&navigator.canShare){
         try {
           const file=new File([blob],fileName,{type:'image/png'});
           if(navigator.canShare({files:[file]})){
@@ -2256,6 +2249,13 @@ window.installExpiry110 = function (app) {
         } catch(err) {
           if(err?.name==='AbortError')return;
         }
+      }
+      if(plugin&&typeof plugin.saveImageToGallery==='function'){
+        try {
+          await plugin.saveImageToGallery({dataUrl,fileName});
+          app.toast('已儲存運勢圖片至手機相簿（Pictures/期效管家）');
+          return;
+        } catch {}
       }
       if(isIosMobile()){
         openPosterImagePreview({
@@ -2279,14 +2279,12 @@ window.installExpiry110 = function (app) {
     const luckyHtml=slip.luckyItem
       ? `<div class="slip-lucky-strip"><div class="slip-lucky-strip-copy"><span class="sls-tag">幸運物</span><strong>${esc(slip.luckyItem.name)}</strong><span class="sls-sub">陪伴 ${slip.luckyItem.elapsedDays} 天</span></div><button type="button" class="slip-lucky-open" id="btnSlipOpenLucky">查看</button></div>`
       : '';
-    const canWebShare=!!((navigator.share&&navigator.canShare)||typeof getWidgetPlugin()?.shareImage==='function');
     const doText=(slip.doList||[])[0]||'';
     const avoidText=(slip.avoidList||[])[0]||'';
     const poemHtml=splitTemplePoemLines(f.poem||slip.quote).map(esc).join('<br>');
-    open('今日運勢籤',`<div class="paper-slip-card is-editorial ${justDrawn?'is-just-drawn':''}" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)};--fortune-color:${esc(f.badgeColor)}"><div class="paper-slip-inner"><div class="fortune-compact-hero"><div class="fortune-seal-box"><span class="fortune-seal-level">${esc(f.level)}</span></div><div class="fortune-hero-mid"><div class="fortune-hero-meta"><span>${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')} ${esc(slip.weekday)}</span><span class="fortune-stick-no">第 ${f.stickNumber} 籤${f.ganzhi?`・${esc(f.ganzhi)}`:''}</span></div><p class="fortune-tagline">${esc(f.tagline)}</p><div class="fortune-flower-caption"><strong>${esc(slip.plantName)}</strong> · ${esc(slip.flowerLanguage)}</div></div><div class="fortune-flower-medallion">${B.renderFlowerPortraitSvg(slip.plantId)}</div></div><div class="fortune-lucky-grid"><div class="fortune-lucky-cell"><span class="flc-label">幸運數字</span><strong class="flc-value flc-num">${esc((slip.luckyNumbers||[]).join(' · '))}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">幸運色</span><strong class="flc-value"><i class="flc-swatch" style="background:${esc(slip.luckyColor?.hex||'#5c8a78')}"></i>${esc(slip.luckyColor?.name||'青瓷綠')}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">吉時・方位</span><strong class="flc-value flc-small">${esc((slip.luckyTime||'').replace(/^\S+\s*/,''))} ${esc(slip.luckyDirection||'')}</strong></div></div><div class="fortune-aspects-box">${aspectsHtml}</div><div class="paper-slip-almanac is-two-col"><div class="slip-col"><span class="slip-badge is-do">宜</span><span class="slip-col-text">${esc(doText)}</span></div><div class="slip-col"><span class="slip-badge is-avoid">忌</span><span class="slip-col-text">${esc(avoidText)}</span></div></div>${luckyHtml}<p class="paper-slip-quote">${poemHtml}</p></div></div><div class="fortune-action-row">${canWebShare?'<button type="button" class="fortune-share-primary" id="btnShareSlipNative">分享</button>':''}${button('btnCopySlipImg','複製圖片')}${button('btnDownloadSlipPng','下載圖片')}${button('btnReplayFortuneDraw','重播')}${button('btnOpenSlipWall',`日籤牆(${slips.length})`)}</div>`,'dailySlip');
-    if($('btnShareSlipNative'))$('btnShareSlipNative').onclick=()=>shareOrDownloadDailySlip(slip,true);
+    open('今日運勢籤',`<div class="paper-slip-card is-editorial ${justDrawn?'is-just-drawn':''}" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)};--fortune-color:${esc(f.badgeColor)}"><div class="paper-slip-inner"><div class="fortune-compact-hero"><div class="fortune-seal-box"><span class="fortune-seal-level">${esc(f.level)}</span></div><div class="fortune-hero-mid"><div class="fortune-hero-meta"><span>${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')} ${esc(slip.weekday)}</span><span class="fortune-stick-no">第 ${f.stickNumber} 籤${f.ganzhi?`・${esc(f.ganzhi)}`:''}</span></div><p class="fortune-tagline">${esc(f.tagline)}</p><div class="fortune-flower-caption"><strong>${esc(slip.plantName)}</strong> · ${esc(slip.flowerLanguage)}</div></div><div class="fortune-flower-medallion">${B.renderFlowerPortraitSvg(slip.plantId)}</div></div><div class="fortune-lucky-grid"><div class="fortune-lucky-cell"><span class="flc-label">幸運數字</span><strong class="flc-value flc-num">${esc((slip.luckyNumbers||[]).join(' · '))}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">幸運色</span><strong class="flc-value"><i class="flc-swatch" style="background:${esc(slip.luckyColor?.hex||'#5c8a78')}"></i>${esc(slip.luckyColor?.name||'青瓷綠')}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">吉時・方位</span><strong class="flc-value flc-small">${esc((slip.luckyTime||'').replace(/^\S+\s*/,''))} ${esc(slip.luckyDirection||'')}</strong></div></div><div class="fortune-aspects-box">${aspectsHtml}</div><div class="paper-slip-almanac is-two-col"><div class="slip-col"><span class="slip-badge is-do">宜</span><span class="slip-col-text">${esc(doText)}</span></div><div class="slip-col"><span class="slip-badge is-avoid">忌</span><span class="slip-col-text">${esc(avoidText)}</span></div></div>${luckyHtml}<p class="paper-slip-quote">${poemHtml}</p></div></div><div class="fortune-action-row"><button type="button" class="fortune-share-primary" id="btnShareSlipNative">分享 / 下載</button>${button('btnCopySlipImg','複製圖片')}${button('btnReplayFortuneDraw','重播')}${button('btnOpenSlipWall',`日籤牆(${slips.length})`)}</div>`,'dailySlip');
+    $('btnShareSlipNative').onclick=()=>shareOrDownloadDailySlip(slip);
     $('btnCopySlipImg').onclick=()=>copyDailySlipImage(slip);
-    $('btnDownloadSlipPng').onclick=()=>shareOrDownloadDailySlip(slip,false);
     $('btnReplayFortuneDraw').onclick=()=>openDailySlip(false,true);
     $('btnOpenSlipWall').onclick=()=>openDailySlip(true,false);
     if($('btnSlipOpenLucky')&&slip.luckyItem?.id){

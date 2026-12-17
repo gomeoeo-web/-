@@ -13,6 +13,7 @@
     "test:release": "npm test && node tests/shared-live-runtime.mjs && node tests/features-110-browser.mjs && node tests/shared-immediate-browser.mjs && node tests/new-item-save-browser.mjs && node tests/item-icon-text-browser.mjs && node tests/item-save-safety-browser.mjs",
     "test:browser": "node tests/features-110-browser.mjs",
     "cloud:login": "wrangler login",
+    "cloud:maps-key": "wrangler secret put GOOGLE_MAPS_API_KEY --config backend/wrangler.jsonc",
     "cloud:deploy": "wrangler deploy --config backend/wrangler.jsonc",
     "cloud:check": "wrangler deploy --dry-run --config backend/wrangler.jsonc",
     "test:pending": "node tests/pending-browser.cjs"

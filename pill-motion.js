@@ -1,6 +1,6 @@
 /* A single sliding selection surface for each capsule button group. */
 (() => {
-  const pillSelector = '.home-filter-btn,.mode-pill,.nlp-mode-pill,.category-chip,.subcat-pill,.nlp-time-pill,.pill-segment,.nlp-day-pill';
+  const pillSelector = '.home-filter-btn,.mode-pill,.nlp-mode-pill,.category-chip,.subcat-pill,.nlp-time-pill,.pill-segment,.nlp-day-pill,.trips-day-pill,.trips-mode-btn,.trips-subtab-btn';
   const states = new Map();
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let frame = 0;
@@ -15,7 +15,15 @@
     indicator.hidden = false;
     const geometry = [active.offsetLeft, active.offsetTop, active.offsetWidth, active.offsetHeight];
     const style = getComputedStyle(active);
-    const color = group.querySelector('.home-filter-btn') && document.documentElement.dataset.theme === 'light' ? '#3f5b4b' : '#38383c';
+    const isLight = document.documentElement.dataset.theme === 'light';
+    const isTripsDay = !!group.querySelector('.trips-day-pill');
+    const isTripsMode = !!group.querySelector('.trips-mode-btn');
+    const isTripsSubtab = !!group.querySelector('.trips-subtab-btn');
+    const color = isTripsDay
+      ? (isLight ? '#355c50' : '#2b6b4f')
+      : (isTripsMode || isTripsSubtab)
+        ? (isLight ? '#3f5b4b' : '#3c3c44')
+        : (group.querySelector('.home-filter-btn') && isLight ? '#3f5b4b' : '#38383c');
     const key = [...geometry, style.borderRadius, color].join('|');
     if (key === state.key) return;
     const snap = !state.key || !animate || reducedMotion.matches;
@@ -84,7 +92,7 @@
     if (records.some(record => {
       if (record.target.closest?.('.pill-motion-indicator')) return false;
       if (record.type === 'childList') return [...record.addedNodes, ...record.removedNodes].some(node => !node.classList?.contains('pill-motion-indicator'));
-      if (record.attributeName === 'style') return record.target.matches('#itemModal,#nlpConfirmModal,.view-panel');
+      if (record.attributeName === 'style') return record.target.matches('#itemModal,#nlpConfirmModal,.view-panel,#tripsDetailView,#tripsListView');
       return record.target.matches(pillSelector + ',html,body') || states.has(record.target);
     })) schedule();
   });

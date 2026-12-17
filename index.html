@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-+96IXTwn13vJY3v96zC9ncB/9d9x3nQqXWyvNWvf4ag=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-WqYeXeUe6MF6XonvoKSEcuJCKe1Z4VTrCrMAfiuOOtw=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -9057,6 +9057,9 @@
               <p id="sharedEmptyDescription">建立新空間，或使用邀請碼加入家人的空間。</p>
             </div>
           </div>
+          <div class="view-panel" id="viewPanelTrips" style="visibility:hidden;">
+            <div class="trips-page-root" id="tripsPageRoot"></div>
+          </div>
         </div>
       </div>
     </main>
@@ -9104,6 +9107,13 @@
             <circle cx="9" cy="7" r="3" />
             <path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5.65" />
           </svg></div><span class="dock-label">共享空間</span>
+      </button>
+      <button class="dock-tab" id="dockTabTrips" data-tab="trips">
+        <div class="dock-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21s-6-5.2-6-10.5a6 6 0 1 1 12 0C18 15.8 12 21 12 21z" />
+            <circle cx="12" cy="10.5" r="2.3" />
+          </svg></div><span class="dock-label">旅遊行程</span>
       </button>
     </nav>
   </div>
@@ -11374,9 +11384,13 @@
 
   </script>
   <link rel="stylesheet" href="features-110.css?v=2.0.1">
+  <link rel="stylesheet" href="leaflet.min.css?v=2.0.1">
+  <link rel="stylesheet" href="trips.css?v=2.0.1">
   <script src="lifecycle.js?v=2.0.1"></script>
   <script src="botanical.js?v=2.0.1"></script>
   <script src="features-110.js?v=2.0.1"></script>
+  <script src="leaflet.min.js?v=2.0.1"></script>
+  <script src="trips.js?v=2.0.1"></script>
   <script src="sheet-gestures.js?v=2.0.1"></script>
   <script id="appLogicInline">
     const { bindSheetDrag, animateModalClose, containModalScroll } = window.SheetGestures || {
@@ -15676,6 +15690,7 @@
         itemImageOperation++;
         document.getElementById('itemSaveError').hidden = true;
         if ((pendingNavTab || currentNavTab) === 'shared' && features110 && options.scope !== 'shared') { features110.openSharedItem(); return; }
+        if ((pendingNavTab || currentNavTab) === 'trips' && window.expiryTrips) { window.expiryTrips.openAddStop(); return; }
         itemEditorScope = options.scope === 'shared' ? 'shared' : 'local';
         itemModal.dataset.scope = itemEditorScope;
         hydratingItemForm = true;
@@ -16737,8 +16752,8 @@
       const viewPanelInventory = document.getElementById('viewPanelInventory');
       const viewPanelPending = document.getElementById('viewPanelPending');
       const dockTabPending = document.getElementById('dockTabPending');
-      const navTabs = ['today', 'inventory', 'pending', 'shared'];
-      const navPanels = { today: viewPanelToday, inventory: viewPanelInventory, pending: viewPanelPending, shared: document.getElementById('viewPanelShared') };
+      const navTabs = ['today', 'inventory', 'pending', 'shared', 'trips'];
+      const navPanels = { today: viewPanelToday, inventory: viewPanelInventory, pending: viewPanelPending, shared: document.getElementById('viewPanelShared'), trips: document.getElementById('viewPanelTrips') };
       let panelSwitchSettleTimer = null;
       let pendingNavTab = null;
       let navigationInProgress = false;
@@ -16870,13 +16885,20 @@
       }
 
       function updateNavigationLabels(tab) {
-        if (headerSublabel) headerSublabel.textContent = { today: '主頁', inventory: '物品分類', pending: '待用物品', shared: '共享空間' }[tab];
-        if (headerMainTitle) headerMainTitle.textContent = { today: '期效管家', inventory: '分類清單', pending: '待用物品', shared: '共享空間' }[tab];
+        if (headerSublabel) headerSublabel.textContent = { today: '主頁', inventory: '物品分類', pending: '待用物品', shared: '共享空間', trips: '旅遊行程' }[tab];
+        if (headerMainTitle) headerMainTitle.textContent = { today: '期效管家', inventory: '分類清單', pending: '待用物品', shared: '共享空間', trips: '旅遊行程' }[tab];
         document.body.classList.toggle('shared-page-active', tab === 'shared');
+        document.body.classList.toggle('trips-page-active', tab === 'trips');
         const entry = document.getElementById('smartQuickAddInput');
-        if (entry) entry.placeholder = tab === 'shared' ? '新增共享物品：鮮奶 5 天' : '新增物品：鮮奶 5 天';
+        if (entry) entry.placeholder = tab === 'trips' ? '搜尋地點或貼 Google 地圖連結…' : tab === 'shared' ? '新增共享物品：鮮奶 5 天' : '新增物品：鮮奶 5 天';
+        const fab = document.getElementById('fabAddBtn');
+        if (fab) {
+          fab.title = tab === 'trips' ? '搜尋並新增景點' : '手動新增物品';
+          fab.setAttribute('aria-label', tab === 'trips' ? '新增景點' : '新增物品');
+        }
         document.querySelector('.floating-island-dock')?.classList.remove('dock-hidden');
         window.dispatchEvent(new Event('app:navigation-reveal'));
+        window.dispatchEvent(new CustomEvent('app:tab-changed', { detail: { tab } }));
       }
 
       function finishNavigation(targetTab) {
@@ -16954,6 +16976,7 @@
 
       dockTabPending.addEventListener('click', () => switchViewTab('pending', true, true));
       document.getElementById('dockTabShared').addEventListener('click', () => switchViewTab('shared', true, true));
+      document.getElementById('dockTabTrips').addEventListener('click', () => switchViewTab('trips', true, true));
       dockTabToday.addEventListener('click', function () {
         switchViewTab('today', true, true);
       });
@@ -18004,7 +18027,7 @@
       // ==========================================
       function isAnyModalOpen() {
         // Closing overlays still cover the page and must keep the background locked.
-        return !!document.querySelector('#featuresDialog[open]') || Array.from(document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop'))
+        return !!document.querySelector('#featuresDialog[open], .trips-sheet-backdrop.open') || Array.from(document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop'))
           .some(el => el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('active'));
       }
 
@@ -18058,7 +18081,7 @@
       });
 
       window.addEventListener('touchmove', event => {
-        if (bodyScrollLock && !event.target.closest('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, .icon-picker-dialog[open]') && event.cancelable)
+        if (bodyScrollLock && !event.target.closest('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, .trips-sheet-backdrop, .icon-picker-dialog[open]') && event.cancelable)
           event.preventDefault();
       }, { passive: false });
 
@@ -18120,7 +18143,7 @@
         }
 
         viewsSliderViewport.addEventListener('touchstart', event => {
-          if (isAnyModalOpen() || event.touches.length !== 1) return;
+          if (isAnyModalOpen() || event.touches.length !== 1 || event.target.closest('#tripsMapCanvas,.leaflet-container,#tripsDayPills')) return;
           const touch = event.touches[0];
           touchStartX = touch.clientX;
           touchStartY = touch.clientY;
@@ -18177,7 +18200,7 @@
         }, { passive: true });
 
         viewsSliderViewport.addEventListener('mousedown', event => {
-          if (event.button !== 0 || isAnyModalOpen() || event.target.closest('#categoryChipRow,button,input,select,textarea')) return;
+          if (event.button !== 0 || isAnyModalOpen() || event.target.closest('#categoryChipRow,#tripsMapCanvas,.leaflet-container,#tripsDayPills,button,input,select,textarea')) return;
           isMouseDragging = true;
           mouseMoved = false;
           mouseStartX = event.pageX;
@@ -19695,6 +19718,7 @@
           }
 
           if ((pendingNavTab || currentNavTab) === 'shared' && features110) { features110.quickShared(rawText); return; }
+          if ((pendingNavTab || currentNavTab) === 'trips' && window.expiryTrips) { window.expiryTrips.quickSearch(rawText); input.value = ''; return; }
           // 1. 優先使用本地命名實體抽取 (parseWithLocalNER)
           let parsed = null;
           if (typeof window.parseWithLocalNER === 'function') {
@@ -20389,6 +20413,35 @@
         }
       });
       window.expiry110 = features110;
+      if (typeof window.installExpiryTrips === 'function') {
+        window.expiryTrips = window.installExpiryTrips({
+          page: () => pendingNavTab || currentNavTab,
+          resizePage: () => { if (!navigationInProgress) syncContainerHeight(currentNavTab); },
+          lockOverlay: lockBodyScroll,
+          unlockOverlay: unlockBodyScroll,
+          escape: escapeHtml,
+          toast: showToast,
+          native: () => !!window.Capacitor?.isNativePlatform?.(),
+          getAppItems: () => {
+            const cats = getAllCategories() || {};
+            return (items || []).map(it => {
+              const m = calculateMetrics(it);
+              return {
+                id: String(it.id || ''),
+                name: String(it.name || '未命名物品'),
+                category: String(it.category || 'other'),
+                categoryLabel: cats[it.category]?.name || it.category || '其他',
+                isPending: Boolean(it.isPending),
+                hasEndDate: Boolean(it.hasEndDate),
+                endDate: String(it.endDate || ''),
+                remainingDays: Number.isFinite(m?.remainingDays) ? m.remainingDays : null,
+                status: String(m?.status || 'normal'),
+                note: String(it.note || '')
+              };
+            });
+          }
+        });
+      }
 
       if (urlParams.get('sort')) {
         currentSortMode = urlParams.get('sort');
