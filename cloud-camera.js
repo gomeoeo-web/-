@@ -102,7 +102,7 @@ async function consent(signal) {
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'cloud-consent-overlay';
-    overlay.innerHTML = '<section class="cloud-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="cloudConsentTitle" aria-describedby="cloudConsentDescription"><h2 id="cloudConsentTitle">使用雲端照片辨識</h2><p id="cloudConsentDescription">照片會透過雲端服務傳送至 OpenAI，協助辨識商品名稱與日期。本 App 後端不儲存照片；供應商依服務方案處理資料。</p><p class="cloud-consent-note">辨識結果可能有誤，儲存前請確認名稱與日期。你也可以選擇手動填寫。</p><div class="cloud-consent-actions"><button type="button" data-accept>同意並辨識</button><button type="button" data-cancel>改用手動填寫</button></div></section>';
+    overlay.innerHTML = '<section class="cloud-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="cloudConsentTitle" aria-describedby="cloudConsentDescription"><h2 id="cloudConsentTitle">使用雲端照片辨識</h2><p id="cloudConsentDescription">照片會透過雲端服務傳送至 Meta AI（Muse Ember 1.1），協助辨識商品名稱與日期。本 App 後端不儲存照片；供應商依服務方案處理資料。</p><p class="cloud-consent-note">辨識結果可能有誤，儲存前請確認名稱與日期。你也可以選擇手動填寫。</p><div class="cloud-consent-actions"><button type="button" data-accept>同意並辨識</button><button type="button" data-cancel>改用手動填寫</button></div></section>';
     let finished = false;
     const onAbort = () => finish(false);
     const priorBodyOverflow = document.body.style.overflow;
@@ -245,12 +245,16 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
           ['unopened_estimate','purchased_today'].includes(shelfLife.basis) &&
           typeof shelfLife.conditions === 'string' && shelfLife.conditions.trim() &&
           typeof shelfLife.evidence === 'string' && shelfLife.evidence.trim()) {
-        try {
-          const source = new URL(shelfLife.sourceUrl);
-          if (source.protocol === 'https:' && !source.username && !source.password) {
-            estimate = {...shelfLife,sourceUrl:source.href};
-          }
-        } catch {}
+        if (shelfLife.sourceType === 'reasoning') {
+          estimate = {...shelfLife,sourceUrl:null,sourceTitle:shelfLife.sourceTitle || 'AI 推理估算',sourceType:'reasoning'};
+        } else {
+          try {
+            const source = new URL(shelfLife.sourceUrl);
+            if (source.protocol === 'https:' && !source.username && !source.password) {
+              estimate = {...shelfLife,sourceUrl:source.href,sourceType:'web'};
+            }
+          } catch {}
+        }
       }
       if (!estimate) {
         const dairy = /鮮乳|鮮奶|牛奶|牛乳|生乳|全脂乳|低脂乳/.test(name) && !/保久|長效|ESL|奶粉|餅乾|糖果|調味|優酪|豆/.test(name);
@@ -270,7 +274,7 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
     const expiryDate = printedDate || estimate?.expiryDate || null;
     const notes = printedDate ? '日期原文：' + result.expiryEvidence.slice(0,300) : '';
     return { success: true, source: cached ? 'cloud-cache' : 'cloud', name, category, subCategory, autoInferred, identification, identityNotice,
-      isEstimated:!!estimate,expirySource:printedDate ? 'package' : estimate ? (estimate.sourceType ? 'local' : 'web') : null,
+      isEstimated:!!estimate,expirySource:printedDate ? 'package' : estimate ? (estimate.sourceType === 'web' ? 'web' : estimate.sourceType === 'reasoning' ? 'reasoning' : 'local') : null,
       shelfLife:estimate,startDate:estimate?.startDate,
       emoji: window.DEFAULT_CATEGORIES?.[category]?.emoji || matched?.emoji || '📦', expiryDate, hasEndDate: !!expiryDate, ...defaultPhotoReminder(expiryDate), image: photoDataUrl,
       recognitionNotice: [result.recognized ? '' : '暫定名稱，請確認物品名稱。', identityNotice, category === 'other' ? '分類暫選「其他」。' : '', printedDate ? '到期日：' + expiryDate + '，請核對包裝。' : '未讀到效期，請手動設定。', typeof result.uncertainty === 'string' ? result.uncertainty.slice(0, 200) : ''].filter(Boolean).join('\n'),

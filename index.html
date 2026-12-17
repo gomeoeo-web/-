@@ -2,7 +2,7 @@
 <html lang="zh-TW" data-theme="light" data-screen-fit="plus">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-BHapD3EI6Oq8c6wC7l16aMf72dep092vUfrasTbFx0E=' 'sha256-vFaaaU2RZPc0ZLMpJSmrApqbpI8xph9ZHEVfw9XC6PI=' 'sha256-i0gC3S8SX1XTzBb4IECWDZFPOmVwTvr5AcD4uY8LuS0=' 'sha256-deR8qf1HkYcha2Zo7ouucpHELNZFMKPl79jSTzL/oxQ=' https://challenges.cloudflare.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-BHapD3EI6Oq8c6wC7l16aMf72dep092vUfrasTbFx0E=' 'sha256-vFaaaU2RZPc0ZLMpJSmrApqbpI8xph9ZHEVfw9XC6PI=' 'sha256-HrbaPFUHE26Oi+b589yd/+RvF/4DmC6X+BQphDOsemA=' 'sha256-deR8qf1HkYcha2Zo7ouucpHELNZFMKPl79jSTzL/oxQ=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
     if (/Android/i.test(navigator.userAgent)) {
@@ -8555,15 +8555,6 @@ button *, [role="button"] *, .dock-tab *, .category-chip *, .home-filter-btn *, 
             <span class="settings-chevron">›</span>
           </button>
 
-          <button type="button" class="settings-row-btn" id="rowAndroidWidget">
-            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 10h18"/><path d="M10 10v11"/></svg></div>
-            <div class="settings-info">
-              <span class="settings-title">桌面小工具</span>
-              <span class="settings-desc" id="settingsWidgetDesc">在手機桌面直接查看即將到期物品與今日植物</span>
-            </div>
-            <span class="settings-chevron">›</span>
-          </button>
-
           <div class="settings-row" id="rowTestNotification">
             <div class="settings-icon">⚡</div>
             <div class="settings-info">
@@ -9003,8 +8994,8 @@ button *, [role="button"] *, .dock-tab *, .category-chip *, .home-filter-btn *, 
     <div class="ios-modal-card ios-modal-studio">
       <div class="ios-modal-header">
         <div class="studio-header-titles">
-          <h2>🎨 智慧相片去背工坊</h2>
-          <span class="studio-subtitle">支援 AI 邊界去背、自訂敏感範圍與點按取色</span>
+          <h2>智慧相片去背工坊</h2>
+          <span class="studio-subtitle">高精度 AI 主體去背，支援邊緣微調與筆刷修補</span>
         </div>
         <button id="btnCloseBgRemovalModal" class="btn-modal-close" aria-label="關閉">✕</button>
       </div>
@@ -9012,9 +9003,9 @@ button *, [role="button"] *, .dock-tab *, .category-chip *, .home-filter-btn *, 
       <div class="studio-body">
         <!-- Canvas Workspace with Checkerboard Pattern -->
         <div class="studio-canvas-container">
-          <canvas id="bgRemovalCanvas" class="bg-removal-canvas"></canvas>
+          <canvas id="bgRemovalCanvas" class="bg-removal-canvas" style="touch-action:none;"></canvas>
           <div class="canvas-hint-overlay" id="canvasHintOverlay">
-            <span>💡 提示：點擊畫面上任意背景位置，即可精確吸色消除背景</span>
+            <span>自動執行高精度 AI 去背；完成後可用擦除／復原筆刷微調</span>
           </div>
         </div>
 
@@ -9022,30 +9013,30 @@ button *, [role="button"] *, .dock-tab *, .category-chip *, .home-filter-btn *, 
         <div class="studio-controls">
           <!-- Quick Action Buttons -->
           <div class="studio-action-pills">
-            <button type="button" id="btnAiBgRemoval" class="studio-pill-btn primary" title="使用 @imgly/background-removal 執行 AI 智慧去背">
-              <span class="pill-btn-icon">🤖</span>
-              <span>AI 智慧去背</span>
+            <button type="button" id="btnAiBgRemoval" class="studio-pill-btn primary" title="使用高精度 AI 主體去背模型">
+              <span>AI 重新去背</span>
             </button>
-            <button type="button" id="btnColorPickRemoval" class="studio-pill-btn">
-              <span class="pill-btn-icon">🎯</span>
-              <span>點按取色去背</span>
+            <button type="button" id="btnBrushErase" class="studio-pill-btn" title="塗抹擦除殘留背景">
+              <span>擦除筆刷</span>
+            </button>
+            <button type="button" id="btnBrushRestore" class="studio-pill-btn" title="塗抹復原誤刪主體">
+              <span>復原筆刷</span>
             </button>
             <button type="button" id="btnResetBgRemoval" class="studio-pill-btn">
-              <span class="pill-btn-icon">↺</span>
               <span>還原原圖</span>
             </button>
           </div>
 
-          <!-- Slider 1: Custom Tolerance -->
+          <!-- Slider 1: AI Mask Edge Tightness -->
           <div class="studio-slider-card">
             <div class="slider-header">
-              <span class="slider-label">自訂去背容許範圍</span>
-              <span class="slider-val-badge" id="bgToleranceVal">28%</span>
+              <span class="slider-label">主體邊緣緊緻度</span>
+              <span class="slider-val-badge" id="bgToleranceVal">50%</span>
             </div>
-            <input type="range" id="bgToleranceSlider" class="ios-range-slider" min="3" max="95" value="28">
+            <input type="range" id="bgToleranceSlider" class="ios-range-slider" min="10" max="90" value="50">
             <div class="slider-hints">
-              <span>細緻保留主體邊緣</span>
-              <span>大範圍消除背景色</span>
+              <span>保留更多細節邊緣</span>
+              <span>收緊主體消除白邊</span>
             </div>
           </div>
 
@@ -9058,14 +9049,14 @@ button *, [role="button"] *, .dock-tab *, .category-chip *, .home-filter-btn *, 
             <input type="range" id="bgFeatherSlider" class="ios-range-slider" min="0" max="10" value="2">
             <div class="slider-hints">
               <span>銳利清晰邊緣</span>
-              <span>柔和半透明羽化</span>
+              <span>柔和半透明過渡</span>
             </div>
           </div>
         </div>
 
         <div class="studio-modal-footer">
           <button type="button" id="btnCancelBgRemoval" class="btn-ios-secondary">取消放棄</button>
-          <button type="button" id="btnApplyBgRemoval" class="btn-ios-primary">✅ 完成並套用去背圖片</button>
+          <button type="button" id="btnApplyBgRemoval" class="btn-ios-primary">完成並套用去背圖片</button>
         </div>
       </div>
     </div>
@@ -12135,21 +12126,25 @@ var CapacitorBridgeBundle = (() => {
 
     let percent = 100;
     let totalDays = 1;
+    let hasValidStart = false;
     if (item.startDate) {
       const start = new Date(item.startDate);
-      start.setHours(0, 0, 0, 0);
-      totalDays = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-      percent = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
+      if (!isNaN(start.getTime())) {
+        start.setHours(0, 0, 0, 0);
+        totalDays = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
+        percent = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
+        hasValidStart = true;
+      }
     }
 
-    // 嚴格三段天數判定：
+    // 嚴格三段進度判定：
     // 【情況 A：已過期】diffDays < 0
-    // 【情況 B：即將到期】diffDays >= 0 且 diffDays <= 3（3天內，包含今天與第3天）
-    // 【情況 C：安全正常】diffDays > 3（4天、6天、100天以上，絕不可出現 #FF453A 或 #FF9F0A！）
+    // 【情況 B：即將到期】diffDays >= 0 且已達週期 70%（無開始日時退回 3 天內，或到期當天）
+    // 【情況 C：安全正常】其餘皆維持綠色正常
     let status = 'good';
     if (diffDays < 0) {
       status = 'expired';
-    } else if (diffDays >= 0 && diffDays <= 3) {
+    } else if (diffDays === 0 || (hasValidStart ? percent >= 70 : diffDays <= 3)) {
       status = 'urgent';
     } else {
       status = 'good';
@@ -12371,21 +12366,14 @@ var CapacitorBridgeBundle = (() => {
           if (!item.category) item.category = 'other';
           if (!item.subCategory) item.subCategory = '';
 
-          const expDateStr = item.expiryDate || item.endDate;
-          const isCountUp = item.trackingType === 'count_up' || !expDateStr || item.hasEndDate === false;
-          // 排除無到期日／僅記使用天數的項目：不參與任何過期/即將到期的計數
-          if (isCountUp) return;
+          const metrics = calculateMetrics(item);
+          if (!metrics.hasEndDate) return;
 
-          const exp = new Date(expDateStr);
-          if (isNaN(exp.getTime())) return;
-          exp.setHours(0, 0, 0, 0);
-          const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
-
-          if (diffDays < 0) {
+          if (metrics.status === 'expired') {
             expired++;
-          } else if (diffDays >= 0 && diffDays <= 3) {
+          } else if (metrics.status === 'urgent') {
             urgent++;
-            if (diffDays === 0) {
+            if (metrics.remainingDays === 0) {
               dueToday++;
             }
           }
@@ -12653,36 +12641,33 @@ var CapacitorBridgeBundle = (() => {
     let fillWidth = '100%';
     let status = 'normal';
 
+    let percent = 100;
+    let hasValidStart = false;
+    if (item.startDate) {
+      const start = new Date(item.startDate);
+      if (!isNaN(start.getTime())) {
+        start.setHours(0, 0, 0, 0);
+        const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
+        const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+        percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+        hasValidStart = true;
+      }
+    }
+
     if (diffDays < 0) {
       // 【情況 A：已過期】diffDays < 0
       status = 'expired';
       bgColor = '#ff453a';
       fillWidth = '100%';
-    } else if (diffDays >= 0 && diffDays <= 3) {
-      // 【情況 B：即將到期】diffDays >= 0 且 diffDays <= 3（3天內，包含今天與第3天）
+    } else if (diffDays === 0 || (hasValidStart ? percent >= 70 : diffDays <= 3)) {
+      // 【情況 B：即將到期】已達週期 70%（無開始日時退回 3 天內，或到期當天）
       status = 'warning';
       bgColor = dueAmber;
-      let percent = 100;
-      if (item.startDate) {
-        const start = new Date(item.startDate);
-        start.setHours(0, 0, 0, 0);
-        const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-        const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
-        percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
-      }
       fillWidth = `${percent > 0 ? percent : 20}%`;
     } else {
-      // 【情況 C：安全正常】diffDays > 3（4天、6天、100天以上）
+      // 【情況 C：安全正常】未達 70%
       status = 'normal';
       bgColor = inkGreen;
-      let percent = 100;
-      if (item.startDate) {
-        const start = new Date(item.startDate);
-        start.setHours(0, 0, 0, 0);
-        const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-        const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
-        percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
-      }
       fillWidth = `${percent > 0 ? percent : 15}%`;
     }
 
@@ -12744,7 +12729,7 @@ var CapacitorBridgeBundle = (() => {
       exp.setHours(0, 0, 0, 0);
       const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
 
-      if (diffDays < 0) {
+      if (m.status === 'expired') {
         // 【情況 A：已過期】diffDays < 0
         subMetricText = `已超過 ${Math.abs(diffDays)} 天`;
         subMetricClass = 'expired status-expired';
@@ -12752,8 +12737,8 @@ var CapacitorBridgeBundle = (() => {
         progressBgColor = '#ff453a';
         progressWidth = '100%';
         metricTextColor = isLight ? '#b85d58' : '#FF453A';
-      } else if (diffDays >= 0 && diffDays <= 3) {
-        // 【情況 B：即將到期】diffDays >= 0 且 diffDays <= 3（3天內，包含今天與第3天）
+      } else if (m.status === 'urgent') {
+        // 【情況 B：即將到期】已達週期 70%（無開始日時退回 3 天內，或到期當天）
         subMetricText = diffDays === 0 ? '今天到期' : `還有 ${formatNumber(diffDays)} 天`;
         subMetricClass = 'urgent status-warning';
         statusClass = 'status-warning';
@@ -12761,7 +12746,7 @@ var CapacitorBridgeBundle = (() => {
         progressWidth = `${m.percent > 0 ? m.percent : 20}%`;
         metricTextColor = getComputedStyle(document.documentElement).getPropertyValue('--due-amber').trim() || '#a65b10';
       } else {
-        // 【情況 C：安全正常】diffDays > 3（4天、6天、100天以上）
+        // 【情況 C：安全正常】未達 70%
         subMetricText = `還有 ${formatNumber(diffDays)} 天`;
         subMetricClass = 'status-normal';
         statusClass = 'status-normal';
@@ -13720,7 +13705,7 @@ var CapacitorBridgeBundle = (() => {
   itemIconTextInput.addEventListener('focus', () => { itemImageOperation++; });
 
   // ==========================================
-  // 6.1 智慧相片去背工坊 (AI & Custom Background Removal Studio)
+  // 6.1 智慧相片去背工坊 (高精度 AI 去背：BRIA RMBG-1.4 + isnet_fp16 備援 + 筆刷微調)
   // ==========================================
   const bgRemovalModal = document.getElementById('bgRemovalModal');
   const btnCloseBgRemovalModal = document.getElementById('btnCloseBgRemovalModal');
@@ -13728,17 +13713,357 @@ var CapacitorBridgeBundle = (() => {
   const btnApplyBgRemoval = document.getElementById('btnApplyBgRemoval');
   const bgRemovalCanvas = document.getElementById('bgRemovalCanvas');
   const btnAiBgRemoval = document.getElementById('btnAiBgRemoval');
-  const btnColorPickRemoval = document.getElementById('btnColorPickRemoval');
+  const btnBrushErase = document.getElementById('btnBrushErase');
+  const btnBrushRestore = document.getElementById('btnBrushRestore');
   const btnResetBgRemoval = document.getElementById('btnResetBgRemoval');
   const bgToleranceSlider = document.getElementById('bgToleranceSlider');
   const bgToleranceVal = document.getElementById('bgToleranceVal');
   const bgFeatherSlider = document.getElementById('bgFeatherSlider');
   const bgFeatherVal = document.getElementById('bgFeatherVal');
+  const canvasHintOverlay = document.getElementById('canvasHintOverlay');
 
   let bgCanvasCtx = null;
   let bgOriginalImageData = null;
-  let bgTargetColors = []; // [[r, g, b], ...]
-  let isColorPickMode = false;
+  let bgAiMask = null; // Uint8ClampedArray (w * h), 0=透明背景, 255=保留主體
+  let bgToolMode = 'none'; // 'none' | 'erase' | 'restore'
+  let isBgPainting = false;
+  let isAiBgProcessing = false;
+  let bgSessionToken = 0;
+  let rmbgEnginePromise = null;
+
+  function setCanvasHint(text) {
+    if (!canvasHintOverlay) return;
+    const span = canvasHintOverlay.querySelector('span');
+    if (span) span.textContent = text;
+  }
+
+  function setBgToolMode(mode) {
+    bgToolMode = bgToolMode === mode ? 'none' : mode;
+    if (btnBrushErase) btnBrushErase.classList.toggle('active-tool', bgToolMode === 'erase');
+    if (btnBrushRestore) btnBrushRestore.classList.toggle('active-tool', bgToolMode === 'restore');
+    if (bgToolMode === 'erase') {
+      setCanvasHint('擦除筆刷已啟用：在畫面上塗抹可擦除多餘背景');
+    } else if (bgToolMode === 'restore') {
+      setCanvasHint('復原筆刷已啟用：在畫面上塗抹可救回被切掉的主體');
+    } else {
+      setCanvasHint('可用滑桿微調邊緣，或切換擦除／復原筆刷細修');
+    }
+  }
+
+  function ensureBgMaskInitialized() {
+    if (!bgOriginalImageData || !bgRemovalCanvas) return null;
+    const total = bgRemovalCanvas.width * bgRemovalCanvas.height;
+    if (!bgAiMask || bgAiMask.length !== total) {
+      bgAiMask = new Uint8ClampedArray(total);
+      const src = bgOriginalImageData.data;
+      for (let i = 0; i < total; i++) bgAiMask[i] = src[i * 4 + 3];
+    }
+    return bgAiMask;
+  }
+
+  // 非破壞性套用 AI 遮罩＋邊緣緊緻度與羽化
+  function renderAiMaskToCanvas() {
+    if (!bgOriginalImageData || !bgCanvasCtx || !bgRemovalCanvas) return;
+    const w = bgRemovalCanvas.width;
+    const h = bgRemovalCanvas.height;
+    if (!bgAiMask || bgAiMask.length !== w * h) {
+      bgCanvasCtx.putImageData(bgOriginalImageData, 0, 0);
+      return;
+    }
+
+    const tightness = parseInt(bgToleranceSlider ? bgToleranceSlider.value : 50, 10) || 50;
+    const featherPx = parseInt(bgFeatherSlider ? bgFeatherSlider.value : 2, 10) || 0;
+    // tightness 10..90 對應中心門檻 0.22..0.78（50% 時維持 0.50）
+    const center = 0.5 + ((tightness - 50) / 40) * 0.28;
+    // featherPx 0..10 對應半透明過渡帶半寬 0.04..0.34
+    const halfBand = 0.04 + featherPx * 0.03;
+    const low = Math.max(0, center - halfBand);
+    const high = Math.min(1, center + halfBand);
+    const span = Math.max(0.01, high - low);
+
+    const output = bgCanvasCtx.createImageData(w, h);
+    const src = bgOriginalImageData.data;
+    const dst = output.data;
+    const total = w * h;
+
+    for (let i = 0; i < total; i++) {
+      const idx = i * 4;
+      const origA = src[idx + 3];
+      dst[idx] = src[idx];
+      dst[idx + 1] = src[idx + 1];
+      dst[idx + 2] = src[idx + 2];
+      if (origA === 0) {
+        dst[idx + 3] = 0;
+        continue;
+      }
+      const p = bgAiMask[i] / 255;
+      let alpha;
+      if (p <= low) alpha = 0;
+      else if (p >= high) alpha = 1;
+      else {
+        const t = (p - low) / span;
+        alpha = t * t * (3 - 2 * t); // smoothstep 平滑過渡
+      }
+      dst[idx + 3] = Math.round(origA * alpha);
+    }
+
+    bgCanvasCtx.putImageData(output, 0, 0);
+  }
+
+  function paintBgMaskAt(clientX, clientY) {
+    if (!bgOriginalImageData || !bgRemovalCanvas || bgToolMode === 'none') return;
+    const mask = ensureBgMaskInitialized();
+    if (!mask) return;
+
+    const rect = bgRemovalCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const cx = (clientX - rect.left) * (bgRemovalCanvas.width / rect.width);
+    const cy = (clientY - rect.top) * (bgRemovalCanvas.height / rect.height);
+    const w = bgRemovalCanvas.width;
+    const h = bgRemovalCanvas.height;
+    const radius = Math.max(10, Math.round(Math.min(w, h) * 0.045));
+    const r2 = radius * radius;
+    const x0 = Math.max(0, Math.floor(cx - radius));
+    const x1 = Math.min(w - 1, Math.ceil(cx + radius));
+    const y0 = Math.max(0, Math.floor(cy - radius));
+    const y1 = Math.min(h - 1, Math.ceil(cy + radius));
+    const isErase = bgToolMode === 'erase';
+
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - cy;
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - cx;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > r2) continue;
+        const idx = y * w + x;
+        const falloff = 1 - Math.sqrt(d2) / radius;
+        const strength = Math.min(1, falloff * 1.45);
+        if (isErase) {
+          mask[idx] = Math.max(0, Math.round(mask[idx] * (1 - strength)));
+        } else {
+          mask[idx] = Math.min(255, Math.round(mask[idx] + (255 - mask[idx]) * strength));
+        }
+      }
+    }
+    renderAiMaskToCanvas();
+  }
+
+  async function loadRmbgEngine(onProgress, onStage) {
+    if (!rmbgEnginePromise) {
+      rmbgEnginePromise = (async () => {
+        if (typeof onStage === 'function') onStage('正在載入 AI 推論引擎...');
+        const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/+esm');
+        if (tf.env) {
+          tf.env.allowLocalModels = false;
+          tf.env.useBrowserCache = true;
+          if (tf.env.backends?.onnx?.wasm) {
+            tf.env.backends.onnx.wasm.proxy = true;
+          }
+        }
+        const modelId = 'briaai/RMBG-1.4';
+        let downloadDoneNotified = false;
+        const progress_callback = info => {
+          if (!info) return;
+          if (info.status === 'progress' && typeof info.progress === 'number') {
+            const pct = Math.min(100, Math.max(1, Math.round(info.progress)));
+            if (typeof onProgress === 'function') onProgress(pct);
+            if (pct >= 100 && !downloadDoneNotified) {
+              downloadDoneNotified = true;
+              if (typeof onStage === 'function') onStage('下載完成，正在初始化 AI 模型...');
+            }
+          } else if (info.status === 'done' && !downloadDoneNotified) {
+            downloadDoneNotified = true;
+            if (typeof onStage === 'function') onStage('下載完成，正在初始化 AI 模型...');
+          }
+        };
+        const processor = await tf.AutoProcessor.from_pretrained(modelId, {
+          config: {
+            do_normalize: true,
+            do_pad: false,
+            do_rescale: true,
+            do_resize: true,
+            image_mean: [0.5, 0.5, 0.5],
+            feature_extractor_type: 'ImageFeatureExtractor',
+            image_std: [1, 1, 1],
+            resample: 2,
+            rescale_factor: 0.00392156862745098,
+            size: { width: 1024, height: 1024 }
+          }
+        });
+        let model;
+        const canWebGpu = typeof navigator !== 'undefined' && !!navigator.gpu;
+        if (canWebGpu) {
+          try {
+            model = await tf.AutoModel.from_pretrained(modelId, {
+              device: 'webgpu',
+              dtype: 'q8',
+              config: { model_type: 'custom' },
+              progress_callback
+            });
+          } catch (gpuErr) {
+            console.warn('WebGPU init failed for RMBG-1.4, using WASM:', gpuErr);
+          }
+        }
+        if (!model) {
+          model = await tf.AutoModel.from_pretrained(modelId, {
+            device: 'wasm',
+            dtype: 'q8',
+            config: { model_type: 'custom' },
+            progress_callback
+          });
+        }
+        return { tf, processor, model };
+      })().catch(err => {
+        rmbgEnginePromise = null;
+        throw err;
+      });
+    }
+    return rmbgEnginePromise;
+  }
+
+  async function runRmbgInference(blob, w, h, onProgress, onStage) {
+    const { tf, processor, model } = await loadRmbgEngine(onProgress, onStage);
+    if (typeof onStage === 'function') onStage('下載完成，正在計算主體去背（約 2–5 秒）...');
+    await new Promise(resolve => setTimeout(resolve, 40));
+    const image = await tf.RawImage.fromBlob(blob);
+    const { pixel_values } = await processor(image);
+    const outputs = await model({ input: pixel_values });
+    const outTensor = outputs?.output?.[0] || outputs?.[0] || Object.values(outputs || {})[0]?.[0];
+    if (!outTensor) throw new Error('RMBG output tensor missing');
+    const rawMask = await tf.RawImage.fromTensor(outTensor.mul(255).to('uint8')).resize(w, h);
+    const channels = rawMask.channels || 1;
+    const data = rawMask.data;
+    const mask = new Uint8ClampedArray(w * h);
+    for (let i = 0; i < w * h; i++) {
+      mask[i] = data[i * channels];
+    }
+    return mask;
+  }
+
+  async function runImglyFp16Fallback(blob, w, h, onProgress, onStage) {
+    if (typeof onStage === 'function') onStage('正在載入備援高精度 AI（ISNet-FP16）...');
+    const mod = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm');
+    const removeBackground = mod.removeBackground || mod.default;
+    if (typeof removeBackground !== 'function') throw new Error('imgly module unavailable');
+    const resultBlob = await removeBackground(blob, {
+      model: 'isnet_fp16',
+      progress: (key, current, total) => {
+        if (total > 0 && typeof onProgress === 'function') {
+          const pct = Math.min(100, Math.round((current / total) * 100));
+          onProgress(pct);
+          if (pct >= 100 && typeof onStage === 'function' && String(key || '').includes('fetch')) {
+            onStage('備援模型下載完成，正在計算主體去背...');
+          }
+        }
+      }
+    });
+    const resultUrl = URL.createObjectURL(resultBlob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('無法讀取備援 AI 去背結果'));
+        el.src = resultUrl;
+      });
+      const tmp = document.createElement('canvas');
+      tmp.width = w;
+      tmp.height = h;
+      const tCtx = tmp.getContext('2d');
+      tCtx.drawImage(img, 0, 0, w, h);
+      const rgba = tCtx.getImageData(0, 0, w, h).data;
+      const mask = new Uint8ClampedArray(w * h);
+      for (let i = 0; i < w * h; i++) mask[i] = rgba[i * 4 + 3];
+      return mask;
+    } finally {
+      URL.revokeObjectURL(resultUrl);
+    }
+  }
+
+  function withTimeout(promise, ms, label) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label || 'AI 去背運算逾時')), ms);
+      })
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  async function performAiBackgroundRemoval() {
+    if (!bgOriginalImageData || !bgRemovalCanvas || isAiBgProcessing) return;
+    const token = bgSessionToken;
+    bgToolMode = 'none';
+    if (btnBrushErase) btnBrushErase.classList.remove('active-tool');
+    if (btnBrushRestore) btnBrushRestore.classList.remove('active-tool');
+
+    isAiBgProcessing = true;
+    const origHtml = btnAiBgRemoval ? btnAiBgRemoval.innerHTML : '';
+    if (btnAiBgRemoval) {
+      btnAiBgRemoval.disabled = true;
+      btnAiBgRemoval.classList.add('active-tool');
+      btnAiBgRemoval.innerHTML = '<span>載入 AI 模型...</span>';
+    }
+    setCanvasHint('正在下載高精度 AI 模型（首次約 44MB，下載後會自動快取）...');
+
+    try {
+      const w = bgRemovalCanvas.width;
+      const h = bgRemovalCanvas.height;
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = w;
+      tempCanvas.height = h;
+      tempCanvas.getContext('2d').putImageData(bgOriginalImageData, 0, 0);
+      const blob = await new Promise(resolve => tempCanvas.toBlob(resolve, 'image/png'));
+
+      const updatePct = pct => {
+        if (token !== bgSessionToken) return;
+        if (btnAiBgRemoval) {
+          btnAiBgRemoval.innerHTML = pct >= 100 ? '<span>AI 去背運算中...</span>' : `<span>下載模型 ${pct}%</span>`;
+        }
+        if (pct < 100) {
+          setCanvasHint(`正在下載高精度 AI 模型（${pct}%）...`);
+        }
+      };
+      const updateStage = msg => {
+        if (token !== bgSessionToken) return;
+        setCanvasHint(msg);
+        if (btnAiBgRemoval && msg.includes('計算')) {
+          btnAiBgRemoval.innerHTML = '<span>AI 運算中...</span>';
+        }
+      };
+
+      let mask = null;
+      let engineName = 'RMBG-1.4';
+      try {
+        mask = await withTimeout(runRmbgInference(blob, w, h, updatePct, updateStage), 30000, 'RMBG-1.4 運算逾時');
+      } catch (rmbgErr) {
+        console.warn('RMBG-1.4 failed, switching to isnet_fp16 AI fallback:', rmbgErr);
+        engineName = 'ISNet-FP16';
+        if (token === bgSessionToken && btnAiBgRemoval) {
+          btnAiBgRemoval.innerHTML = '<span>切換備援 AI...</span>';
+        }
+        mask = await withTimeout(runImglyFp16Fallback(blob, w, h, updatePct, updateStage), 35000, 'ISNet-FP16 運算逾時');
+      }
+
+      if (token !== bgSessionToken) return;
+      bgAiMask = mask;
+      renderAiMaskToCanvas();
+      setCanvasHint(`已完成 ${engineName} 高精度去背；可用滑桿或筆刷微調`);
+      showToast(`高精度 AI 去背完成（${engineName}）`);
+    } catch (err) {
+      console.warn('AI background removal failed:', err);
+      if (token === bgSessionToken) {
+        setCanvasHint('AI 模型載入或運算逾時，請再點「AI 重新去背」，或使用擦除筆刷');
+        showToast('AI 去背逾時或載入失敗，請重試');
+      }
+    } finally {
+      isAiBgProcessing = false;
+      if (btnAiBgRemoval) {
+        btnAiBgRemoval.innerHTML = origHtml || '<span>AI 重新去背</span>';
+        btnAiBgRemoval.disabled = false;
+        btnAiBgRemoval.classList.remove('active-tool');
+      }
+    }
+  }
 
   function openBgRemovalStudio(imageSrc) {
     if (!imageSrc) {
@@ -13747,12 +14072,19 @@ var CapacitorBridgeBundle = (() => {
     }
     if (!bgRemovalModal || !bgRemovalCanvas) return;
     bgCanvasCtx = bgRemovalCanvas.getContext('2d');
-    isColorPickMode = false;
-    if (btnColorPickRemoval) btnColorPickRemoval.classList.remove('active-tool');
+    bgSessionToken++;
+    bgAiMask = null;
+    bgToolMode = 'none';
+    if (btnBrushErase) btnBrushErase.classList.remove('active-tool');
+    if (btnBrushRestore) btnBrushRestore.classList.remove('active-tool');
+    if (bgToleranceSlider) bgToleranceSlider.value = '50';
+    if (bgToleranceVal) bgToleranceVal.textContent = '50%';
+    if (bgFeatherSlider) bgFeatherSlider.value = '2';
+    if (bgFeatherVal) bgFeatherVal.textContent = '2px';
 
     const img = new Image();
     img.onload = function () {
-      const maxDim = 320;
+      const maxDim = 640;
       let w = img.naturalWidth || img.width;
       let h = img.naturalHeight || img.height;
       if (w > h) {
@@ -13769,147 +14101,23 @@ var CapacitorBridgeBundle = (() => {
       bgRemovalCanvas.width = w;
       bgRemovalCanvas.height = h;
 
-      // 繪製原圖到 Canvas
       bgCanvasCtx.clearRect(0, 0, w, h);
       bgCanvasCtx.drawImage(img, 0, 0, w, h);
       bgOriginalImageData = bgCanvasCtx.getImageData(0, 0, w, h);
 
-      // AI 自動偵測背景色群集
-      bgTargetColors = autoDetectBackgroundColors(bgOriginalImageData, w, h);
-
-      // 執行即時去背運算
-      applyBackgroundMatting();
-
       bgRemovalModal.style.display = 'flex';
       lockBodyScroll();
-      showToast('✨ 智慧去背工坊已就緒！');
+      performAiBackgroundRemoval();
     };
     img.src = imageSrc;
   }
 
   function closeBgRemovalStudio() {
+    bgSessionToken++;
     closeModalWithAnimation(bgRemovalModal, () => {
-      isColorPickMode = false;
+      bgToolMode = 'none';
+      isBgPainting = false;
     });
-  }
-
-  // AI 智慧自動採樣背景色（採樣圖片四角、邊緣週邊）
-  function autoDetectBackgroundColors(imgData, width, height) {
-    const data = imgData.data;
-    const sampled = [];
-
-    function samplePixel(x, y) {
-      if (x < 0 || x >= width || y < 0 || y >= height) return;
-      const idx = (y * width + x) * 4;
-      if (data[idx + 3] > 30) {
-        sampled.push([data[idx], data[idx + 1], data[idx + 2]]);
-      }
-    }
-
-    // 四角 4x4 區塊密集採樣
-    for (let dy = 0; dy < 4; dy++) {
-      for (let dx = 0; dx < 4; dx++) {
-        samplePixel(dx, dy); // 左上
-        samplePixel(width - 1 - dx, dy); // 右上
-        samplePixel(dx, height - 1 - dy); // 左下
-        samplePixel(width - 1 - dx, height - 1 - dy); // 右下
-      }
-    }
-
-    // 圖片上下左右邊界中點採樣
-    samplePixel(Math.floor(width / 2), 0);
-    samplePixel(Math.floor(width / 2), height - 1);
-    samplePixel(0, Math.floor(height / 2));
-    samplePixel(width - 1, Math.floor(height / 2));
-
-    if (sampled.length === 0) return [[255, 255, 255]];
-
-    let avgR = 0, avgG = 0, avgB = 0;
-    sampled.forEach(c => {
-      avgR += c[0];
-      avgG += c[1];
-      avgB += c[2];
-    });
-    const len = sampled.length;
-    avgR = Math.round(avgR / len);
-    avgG = Math.round(avgG / len);
-    avgB = Math.round(avgB / len);
-
-    const colors = [[avgR, avgG, avgB]];
-    // 如果左上角與右下角顏色差異較大，加入額外種子
-    if (sampled.length >= 16) {
-      const c1 = sampled[0];
-      const c2 = sampled[15];
-      if (colorDistance(c1, [avgR, avgG, avgB]) > 25) colors.push(c1);
-      if (colorDistance(c2, [avgR, avgG, avgB]) > 25) colors.push(c2);
-    }
-    return colors;
-  }
-
-  // 感知加權色差計算 (Perceptual Euclidean Color Distance)
-  function colorDistance(c1, c2) {
-    const dr = c1[0] - c2[0];
-    const dg = c1[1] - c2[1];
-    const db = c1[2] - c2[2];
-    return Math.sqrt(dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114);
-  }
-
-  // 核心去背運算 (Matting with tolerance & edge feathering)
-  function applyBackgroundMatting() {
-    if (!bgOriginalImageData || !bgCanvasCtx) return;
-
-    const tolerancePercent = parseInt(bgToleranceSlider ? bgToleranceSlider.value : 28, 10) || 28;
-    const featherPx = parseInt(bgFeatherSlider ? bgFeatherSlider.value : 2, 10) || 2;
-    // 將 0-100% 容許度映射到感知色彩距離閥值 (0 ~ 170)
-    const threshold = (tolerancePercent / 100) * 160;
-
-    const w = bgRemovalCanvas.width;
-    const h = bgRemovalCanvas.height;
-    const output = bgCanvasCtx.createImageData(w, h);
-    const src = bgOriginalImageData.data;
-    const dst = output.data;
-    const totalPixels = w * h;
-
-    for (let i = 0; i < totalPixels; i++) {
-      const idx = i * 4;
-      const r = src[idx];
-      const g = src[idx + 1];
-      const b = src[idx + 2];
-      const a = src[idx + 3];
-
-      if (a === 0) {
-        dst[idx] = r;
-        dst[idx + 1] = g;
-        dst[idx + 2] = b;
-        dst[idx + 3] = 0;
-        continue;
-      }
-
-      // 計算與所有設定之背景色之最小色彩距離
-      let minDistance = 9999;
-      for (let k = 0; k < bgTargetColors.length; k++) {
-        const d = colorDistance([r, g, b], bgTargetColors[k]);
-        if (d < minDistance) minDistance = d;
-      }
-
-      dst[idx] = r;
-      dst[idx + 1] = g;
-      dst[idx + 2] = b;
-
-      if (minDistance <= threshold) {
-        // 完全透明消除
-        dst[idx + 3] = 0;
-      } else if (featherPx > 0 && minDistance < threshold + featherPx * 6) {
-        // 邊緣平滑羽化過渡，避免鋸齒
-        const ramp = (minDistance - threshold) / (featherPx * 6);
-        dst[idx + 3] = Math.round(a * Math.min(1, Math.max(0, ramp)));
-      } else {
-        // 保留主體不透明
-        dst[idx + 3] = a;
-      }
-    }
-
-    bgCanvasCtx.putImageData(output, 0, 0);
   }
 
   // 點擊去背按鈕開啟去背工坊
@@ -13925,134 +14133,51 @@ var CapacitorBridgeBundle = (() => {
 
   if (btnCloseBgRemovalModal) btnCloseBgRemovalModal.addEventListener('click', closeBgRemovalStudio);
   if (btnCancelBgRemoval) btnCancelBgRemoval.addEventListener('click', closeBgRemovalStudio);
+  if (btnAiBgRemoval) btnAiBgRemoval.addEventListener('click', performAiBackgroundRemoval);
+  if (btnBrushErase) btnBrushErase.addEventListener('click', () => setBgToolMode('erase'));
+  if (btnBrushRestore) btnBrushRestore.addEventListener('click', () => setBgToolMode('restore'));
 
-  // 增強 AI 去背：使用 @imgly/background-removal 執行圖片去背
-  let isImglyProcessing = false;
-
-  async function performImglyBackgroundRemoval() {
-    if (!bgOriginalImageData || !bgRemovalCanvas || isImglyProcessing) return;
-    isColorPickMode = false;
-    if (btnColorPickRemoval) btnColorPickRemoval.classList.remove('active-tool');
-
-    isImglyProcessing = true;
-    const origHtml = btnAiBgRemoval.innerHTML;
-    btnAiBgRemoval.disabled = true;
-    btnAiBgRemoval.classList.add('active-tool');
-    btnAiBgRemoval.innerHTML = '<span class="pill-btn-icon">⏳</span><span>模型載入中...</span>';
-    showToast('🤖 正在以 @imgly/background-removal AI 進行精準去背...');
-
-    try {
-      const tempCanvas = document.createElement('canvas');
-      tempCanvas.width = bgRemovalCanvas.width;
-      tempCanvas.height = bgRemovalCanvas.height;
-      const tCtx = tempCanvas.getContext('2d');
-      tCtx.putImageData(bgOriginalImageData, 0, 0);
-
-      const blob = await new Promise(resolve => tempCanvas.toBlob(resolve, 'image/png'));
-      const { default: removeBackground } = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm');
-
-      const resultBlob = await removeBackground(blob, {
-        progress: (key, current, total) => {
-          if (total > 0) {
-            const pct = Math.min(100, Math.round((current / total) * 100));
-            btnAiBgRemoval.innerHTML = `<span class="pill-btn-icon">⏳</span><span>AI 運算 ${pct}%</span>`;
-          }
-        }
-      });
-
-      const resultUrl = URL.createObjectURL(resultBlob);
-      const img = new Image();
-      img.onload = () => {
-        bgCanvasCtx.clearRect(0, 0, bgRemovalCanvas.width, bgRemovalCanvas.height);
-        bgCanvasCtx.drawImage(img, 0, 0, bgRemovalCanvas.width, bgRemovalCanvas.height);
-        URL.revokeObjectURL(resultUrl);
-        showToast('✨ @imgly/background-removal AI 去背完成！');
-        btnAiBgRemoval.innerHTML = origHtml;
-        btnAiBgRemoval.disabled = false;
-        btnAiBgRemoval.classList.remove('active-tool');
-        isImglyProcessing = false;
-      };
-      img.onerror = () => {
-        throw new Error('無法讀取去背結果圖片');
-      };
-      img.src = resultUrl;
-    } catch (err) {
-      console.warn('imgly background removal error, falling back to local matting:', err);
-      // 離線或環境受限時自動啟動本機取色邊界去背
-      const w = bgRemovalCanvas.width;
-      const h = bgRemovalCanvas.height;
-      bgTargetColors = autoDetectBackgroundColors(bgOriginalImageData, w, h);
-      applyBackgroundMatting();
-      showToast('⚠️ 已使用本機邊界取色去背完成！');
-      btnAiBgRemoval.innerHTML = origHtml;
-      btnAiBgRemoval.disabled = false;
-      btnAiBgRemoval.classList.remove('active-tool');
-      isImglyProcessing = false;
-    }
-  }
-
-  if (btnAiBgRemoval) {
-    btnAiBgRemoval.addEventListener('click', performImglyBackgroundRemoval);
-  }
-
-  // 點按取色去背模式
-  if (btnColorPickRemoval) {
-    btnColorPickRemoval.addEventListener('click', function () {
-      isColorPickMode = !isColorPickMode;
-      if (isColorPickMode) {
-        this.classList.add('active-tool');
-        showToast('🎯 請點擊畫布上想要去除的背景位置');
-      } else {
-        this.classList.remove('active-tool');
-      }
-    });
-  }
-
-  // 畫布點擊吸色去背
+  // 畫布觸控／滑鼠筆刷微調
   if (bgRemovalCanvas) {
-    bgRemovalCanvas.addEventListener('click', function (e) {
-      if (!bgOriginalImageData) return;
-      const rect = bgRemovalCanvas.getBoundingClientRect();
-      const scaleX = bgRemovalCanvas.width / rect.width;
-      const scaleY = bgRemovalCanvas.height / rect.height;
-      const x = Math.floor((e.clientX - rect.left) * scaleX);
-      const y = Math.floor((e.clientY - rect.top) * scaleY);
-
-      if (x >= 0 && x < bgRemovalCanvas.width && y >= 0 && y < bgRemovalCanvas.height) {
-        const idx = (y * bgRemovalCanvas.width + x) * 4;
-        const r = bgOriginalImageData.data[idx];
-        const g = bgOriginalImageData.data[idx + 1];
-        const b = bgOriginalImageData.data[idx + 2];
-
-        bgTargetColors.push([r, g, b]);
-        applyBackgroundMatting();
-      }
+    bgRemovalCanvas.addEventListener('pointerdown', function (e) {
+      if (bgToolMode === 'none' || isAiBgProcessing) return;
+      isBgPainting = true;
+      try { bgRemovalCanvas.setPointerCapture(e.pointerId); } catch {}
+      paintBgMaskAt(e.clientX, e.clientY);
     });
+    bgRemovalCanvas.addEventListener('pointermove', function (e) {
+      if (!isBgPainting || bgToolMode === 'none') return;
+      paintBgMaskAt(e.clientX, e.clientY);
+    });
+    const stopPaint = () => { isBgPainting = false; };
+    bgRemovalCanvas.addEventListener('pointerup', stopPaint);
+    bgRemovalCanvas.addEventListener('pointercancel', stopPaint);
   }
 
   // 還原原圖
   if (btnResetBgRemoval) {
     btnResetBgRemoval.addEventListener('click', function () {
       if (!bgOriginalImageData || !bgCanvasCtx) return;
+      bgAiMask = null;
       bgCanvasCtx.putImageData(bgOriginalImageData, 0, 0);
-      bgTargetColors = [];
-      showToast('↺ 已還原原始相片');
+      setCanvasHint('已還原原始相片，可點擊「AI 重新去背」');
+      showToast('已還原原始相片');
     });
   }
 
-  // 容許度滑桿變更
+  // 主體邊緣緊緻度滑桿變更
   if (bgToleranceSlider) {
     bgToleranceSlider.addEventListener('input', function () {
       if (bgToleranceVal) bgToleranceVal.textContent = this.value + '%';
-      applyBackgroundMatting();
+      renderAiMaskToCanvas();
     });
   }
 
-  // 羽化滑桿變更
+  // 邊緣平滑羽化滑桿變更
   if (bgFeatherSlider) {
     bgFeatherSlider.addEventListener('input', function () {
       if (bgFeatherVal) bgFeatherVal.textContent = this.value + 'px';
-      applyBackgroundMatting();
+      renderAiMaskToCanvas();
     });
   }
 
@@ -14066,7 +14191,7 @@ var CapacitorBridgeBundle = (() => {
       updateAvatarPreview();
       if (typeof autoSaveCurrentItem === 'function') autoSaveCurrentItem();
       closeBgRemovalStudio();
-      showToast('✅ 去背成功！已套用為透明背景縮圖');
+      showToast('去背成功！已套用透明背景縮圖');
     });
   }
 

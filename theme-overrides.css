@@ -2121,7 +2121,7 @@ html {
 @supports (grid-template-rows: subgrid) {
   :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) > .ios-item-card {
     display: grid;
-    grid-row: span 5;
+    grid-row: span 6;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
     row-gap: 0;
@@ -2137,9 +2137,10 @@ html {
   }
   :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-top-row { grid-row: 1; }
   :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-item-title { grid-row: 2; }
-  :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-metric-main { grid-row: 4; }
   :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-note-preview { grid-row: 3; align-self: end; }
-  :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-status-progress { grid-row: 5; }
+  :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-usage-row { grid-row: 4; align-self: end; }
+  :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-metric-main { grid-row: 5; }
+  :root :is(body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid), body #sharedItemsGrid:not(.shared-list-mode)) .card-summary > .card-status-progress { grid-row: 6; }
 }
 
 /* Reference card proportions: generous white space and a prominent day count.
@@ -2165,6 +2166,9 @@ html {
 :root body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid, #sharedItemsGrid):not(.shared-list-mode) .card-metric-main {
   margin-top: 8px;
   gap: 4px;
+}
+:root body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid, #sharedItemsGrid):not(.shared-list-mode) .card-usage-row + .card-metric-main {
+  margin-top: 3px;
 }
 :root body:not(.compact-list-mode) :is(#itemsGrid, #inventoryItemsGrid, #sharedItemsGrid):not(.shared-list-mode) .metric-highlight-number {
   font-size: 28px;

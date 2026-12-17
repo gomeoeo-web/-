@@ -231,78 +231,98 @@ const SMART_KEYWORD_MAP = [
   { keywords: ['遊戲機', 'ps5', 'switch', 'xbox', 'playstation', 'steam deck'], emoji: '🎮', cat: 'warranty', subCat: '遊戲機' },
 
   // 食品 (food)
-  { keywords: [
-    '青菜', '蔬菜', '葉菜', '菠菜', '空心菜', '高麗菜', '花椰菜', '地瓜葉', '大白菜', '芹菜',
-    '萵苣', '豆芽', '小白菜', '青花菜', '綠花椰', '白花椰', '娃娃菜', '青江菜', '油菜',
-    '芥藍', '芥菜', '皇宮菜', '龍鬚菜', '水蓮', '紅鳳菜', '莧菜', '川七', '茼蒿', '美生菜',
-    '蘿蔓', '胡蘿蔔', '紅蘿蔔', '白蘿蔔', '蘿蔔', '洋蔥', '青蔥', '大蔥', '蔥花', '蔥',
-    '大蒜', '蒜頭', '蒜苗', '生薑', '老薑', '薑', '辣椒', '朝天椒', '甜椒', '青椒', '彩椒',
-    '小黃瓜', '黃瓜', '絲瓜', '苦瓜', '冬瓜', '南瓜', '節瓜', '櫛瓜', '佛手瓜', '茄子',
-    '四季豆', '毛豆', '豌豆', '豆莢', '甜豆', '扁豆', '敏豆', '玉米', '玉米筍', '秋葵',
-    '蘆筍', '竹筍', '茭白筍', '綠竹筍', '麻竹筍', '筍', '牛蒡', '蓮藕', '山藥', '地瓜',
-    '馬鈴薯', '芋頭', '香菇', '杏鮑菇', '金針菇', '鴻喜菇', '雪白菇', '秀珍菇', '木耳',
-    '黑木耳', '白木耳', '蘑菇', '洋菇', '九層塔', '香菜'
-  ], emoji: '🥬', cat: 'food', subCat: '青菜' },
+  {
+    keywords: [
+      '青菜', '蔬菜', '葉菜', '菠菜', '空心菜', '高麗菜', '花椰菜', '地瓜葉', '大白菜', '芹菜',
+      '萵苣', '豆芽', '小白菜', '青花菜', '綠花椰', '白花椰', '娃娃菜', '青江菜', '油菜',
+      '芥藍', '芥菜', '皇宮菜', '龍鬚菜', '水蓮', '紅鳳菜', '莧菜', '川七', '茼蒿', '美生菜',
+      '蘿蔓', '胡蘿蔔', '紅蘿蔔', '白蘿蔔', '蘿蔔', '洋蔥', '青蔥', '大蔥', '蔥花', '蔥',
+      '大蒜', '蒜頭', '蒜苗', '生薑', '老薑', '薑', '辣椒', '朝天椒', '甜椒', '青椒', '彩椒',
+      '小黃瓜', '黃瓜', '絲瓜', '苦瓜', '冬瓜', '南瓜', '節瓜', '櫛瓜', '佛手瓜', '茄子',
+      '四季豆', '毛豆', '豌豆', '豆莢', '甜豆', '扁豆', '敏豆', '玉米', '玉米筍', '秋葵',
+      '蘆筍', '竹筍', '茭白筍', '綠竹筍', '麻竹筍', '筍', '牛蒡', '蓮藕', '山藥', '地瓜',
+      '馬鈴薯', '芋頭', '香菇', '杏鮑菇', '金針菇', '鴻喜菇', '雪白菇', '秀珍菇', '木耳',
+      '黑木耳', '白木耳', '蘑菇', '洋菇', '九層塔', '香菜'
+    ], emoji: '🥬', cat: 'food', subCat: '青菜'
+  },
 
-  { keywords: [
-    '水果', '木瓜', '蘋果', '香蕉', '芭樂', '橘子', '柳丁', '葡萄', '奇異果', '芒果', '西瓜',
-    '草莓', '檸檬', '番茄', '鳳梨', '水蜜桃', '哈密瓜', '火龍果', '藍莓', '櫻桃', '水梨',
-    '梨子', '蓮霧', '荔枝', '龍眼', '百香果', '葡萄柚', '柚子', '文旦', '金桔', '金柑',
-    '柿子', '甜柿', '甜瓜', '香瓜', '洋香瓜', '釋迦', '鳳梨釋迦', '酪梨', '無花果',
-    '榴槤', '山竹', '桑椹', '蜜棗', '棗子', '桃子', '李子', '梅子', '楊桃', '枇杷',
-    '椰子', '甘蔗'
-  ], emoji: '🍎', cat: 'food', subCat: '水果' },
+  {
+    keywords: [
+      '水果', '木瓜', '蘋果', '香蕉', '芭樂', '橘子', '柳丁', '葡萄', '奇異果', '芒果', '西瓜',
+      '草莓', '檸檬', '番茄', '鳳梨', '水蜜桃', '哈密瓜', '火龍果', '藍莓', '櫻桃', '水梨',
+      '梨子', '蓮霧', '荔枝', '龍眼', '百香果', '葡萄柚', '柚子', '文旦', '金桔', '金柑',
+      '柿子', '甜柿', '甜瓜', '香瓜', '洋香瓜', '釋迦', '鳳梨釋迦', '酪梨', '無花果',
+      '榴槤', '山竹', '桑椹', '蜜棗', '棗子', '桃子', '李子', '梅子', '楊桃', '枇杷',
+      '椰子', '甘蔗'
+    ], emoji: '🍎', cat: 'food', subCat: '水果'
+  },
 
-  { keywords: [
-    '鮮乳', '牛乳', '羊乳', '保久乳', '全脂乳', '低脂乳', '鮮奶', '牛奶', '優格', '起司',
-    '豆漿', '奶粉', 'milk', '生乳', 'fresh milk', '優酪乳', '燕麥奶', '堅果奶', '黑豆漿', '米漿', '鮮奶油',
-    '乳酪', '奶酪', '起司片', '起司條', '奶油', '牛油', '優格飲', '發酵乳', '養樂多',
-    '布丁', '木瓜牛奶'
-  ], emoji: '🥛', cat: 'food', subCat: '鮮乳' },
+  {
+    keywords: [
+      '鮮乳', '牛乳', '羊乳', '保久乳', '全脂乳', '低脂乳', '鮮奶', '牛奶', '優格', '起司',
+      '豆漿', '奶粉', 'milk', '生乳', 'fresh milk', '優酪乳', '燕麥奶', '堅果奶', '黑豆漿', '米漿', '鮮奶油',
+      '乳酪', '奶酪', '起司片', '起司條', '奶油', '牛油', '優格飲', '發酵乳', '養樂多',
+      '布丁', '木瓜牛奶'
+    ], emoji: '🥛', cat: 'food', subCat: '鮮乳'
+  },
 
-  { keywords: [
-    '咖啡', '咖啡豆', '咖啡粉', '美式', '拿鐵', '濾掛', '濃縮咖啡',
-    '耳掛咖啡', '冷萃', '冰美式', '卡布奇諾', '摩卡', '美式咖啡', '拿鐵咖啡'
-  ], emoji: '☕', cat: 'drinks', subCat: '咖啡豆' },
+  {
+    keywords: [
+      '咖啡', '咖啡豆', '咖啡粉', '美式', '拿鐵', '濾掛', '濃縮咖啡',
+      '耳掛咖啡', '冷萃', '冰美式', '卡布奇諾', '摩卡', '美式咖啡', '拿鐵咖啡'
+    ], emoji: '☕', cat: 'drinks', subCat: '咖啡豆'
+  },
 
-  { keywords: [
-    '蛋', '雞蛋', '鴨蛋', '茶葉蛋', '皮蛋', '鹹蛋', '生鮮蛋', '洗選蛋', '放牧蛋',
-    '土雞蛋', '烏骨雞蛋', '溏心蛋', '溫泉蛋', '水煮蛋', '鵪鶉蛋'
-  ], emoji: '🥚', cat: 'food', subCat: '雞蛋' },
+  {
+    keywords: [
+      '蛋', '雞蛋', '鴨蛋', '茶葉蛋', '皮蛋', '鹹蛋', '生鮮蛋', '洗選蛋', '放牧蛋',
+      '土雞蛋', '烏骨雞蛋', '溏心蛋', '溫泉蛋', '水煮蛋', '鵪鶉蛋'
+    ], emoji: '🥚', cat: 'food', subCat: '雞蛋'
+  },
 
-  { keywords: [
-    '茶', '茶葉', '茶包', '烏龍茶', '綠茶', '紅茶', '普洱茶',
-    '四季春', '青茶', '鐵觀音', '包種茶', '奶茶', '花茶', '菊花茶', '麥茶', '玄米茶'
-  ], emoji: '🍵', cat: 'drinks', subCat: '茶葉茶包' },
+  {
+    keywords: [
+      '茶', '茶葉', '茶包', '烏龍茶', '綠茶', '紅茶', '普洱茶',
+      '四季春', '青茶', '鐵觀音', '包種茶', '奶茶', '花茶', '菊花茶', '麥茶', '玄米茶'
+    ], emoji: '🍵', cat: 'drinks', subCat: '茶葉茶包'
+  },
 
-  { keywords: [
-    '醬油', '鹽', '糖', '油', '醋', '調味料', '胡椒', '沙拉醬', '橄欖油', '辣醬',
-    '味噌', '麻油', '香油', '烏醋', '白醋', '米酒', '料理米酒', '蠔油', '番茄醬',
-    '美乃滋', '芥末', '咖哩', '咖哩塊', '胡椒粉', '胡椒鹽', '辣椒醬', '豆瓣醬',
-    '沙茶醬', '芝麻醬', '烤肉醬', '沙拉油', '葵花油'
-  ], emoji: '🧂', cat: 'food', subCat: '調味料' },
+  {
+    keywords: [
+      '醬油', '鹽', '糖', '油', '醋', '調味料', '胡椒', '沙拉醬', '橄欖油', '辣醬',
+      '味噌', '麻油', '香油', '烏醋', '白醋', '米酒', '料理米酒', '蠔油', '番茄醬',
+      '美乃滋', '芥末', '咖哩', '咖哩塊', '胡椒粉', '胡椒鹽', '辣椒醬', '豆瓣醬',
+      '沙茶醬', '芝麻醬', '烤肉醬', '沙拉油', '葵花油'
+    ], emoji: '🧂', cat: 'food', subCat: '調味料'
+  },
 
-  { keywords: [
-    '零食', '堅果', '餅乾', '巧克力', '洋芋片', '點心', '爆米花', '海苔',
-    '蛋捲', '仙貝', '糖果', '軟糖', '果凍', '肉乾', '豬肉乾', '牛肉乾',
-    '腰果', '核桃', '杏仁', '開心果', '夏威夷豆', '花生'
-  ], emoji: '🍪', cat: 'food', subCat: '零食' },
+  {
+    keywords: [
+      '零食', '堅果', '餅乾', '巧克力', '洋芋片', '點心', '爆米花', '海苔',
+      '蛋捲', '仙貝', '糖果', '軟糖', '果凍', '肉乾', '豬肉乾', '牛肉乾',
+      '腰果', '核桃', '杏仁', '開心果', '夏威夷豆', '花生'
+    ], emoji: '🍪', cat: 'food', subCat: '零食'
+  },
 
-  { keywords: [
-    '牛肉', '豬肉', '雞肉', '雞胸肉', '鮭魚', '蝦', '生鮮肉品', '牛排', '絞肉',
-    '羊肉', '鴨肉', '鵝肉', '松阪豬', '梅花豬', '豬五花', '五花肉', '里肌', '排骨',
-    '培根', '香腸', '火腿', '肉絲', '肉片', '牛腩', '牛腱', '牛五花', '雞腿', '雞翅',
-    '雞柳', '雞排', '貢丸', '肉丸', '魚', '魚排', '魚片', '生魚片', '鱈魚', '鯛魚',
-    '鱸魚', '虱目魚', '鯖魚', '秋刀魚', '吻仔魚', '鮮蝦', '白蝦', '草蝦', '蝦仁',
-    '明蝦', '龍蝦', '蛤蜊', '文蛤', '牡蠣', '蚵仔', '干貝', '透抽', '花枝', '軟絲',
-    '小卷', '中卷', '章魚', '魷魚', '螃蟹', '蟹肉'
-  ], emoji: '🥩', cat: 'food', subCat: '生鮮肉品' },
+  {
+    keywords: [
+      '牛肉', '豬肉', '雞肉', '雞胸肉', '鮭魚', '蝦', '生鮮肉品', '牛排', '絞肉',
+      '羊肉', '鴨肉', '鵝肉', '松阪豬', '梅花豬', '豬五花', '五花肉', '里肌', '排骨',
+      '培根', '香腸', '火腿', '肉絲', '肉片', '牛腩', '牛腱', '牛五花', '雞腿', '雞翅',
+      '雞柳', '雞排', '貢丸', '肉丸', '魚', '魚排', '魚片', '生魚片', '鱈魚', '鯛魚',
+      '鱸魚', '虱目魚', '鯖魚', '秋刀魚', '吻仔魚', '鮮蝦', '白蝦', '草蝦', '蝦仁',
+      '明蝦', '龍蝦', '蛤蜊', '文蛤', '牡蠣', '蚵仔', '干貝', '透抽', '花枝', '軟絲',
+      '小卷', '中卷', '章魚', '魷魚', '螃蟹', '蟹肉'
+    ], emoji: '🥩', cat: 'food', subCat: '生鮮肉品'
+  },
 
-  { keywords: [
-    '麵包', '吐司', '貝果', '可頌', '蛋糕', '鬆餅', '烘焙',
-    '菠蘿麵包', '餐包', '生吐司', '法棍', '歐包', '蛋撻', '蛋塔', '泡芙', '派',
-    '司康', '馬卡龍', '披薩', 'pizza'
-  ], emoji: '🍞', cat: 'food', subCat: '麵包烘焙' },
+  {
+    keywords: [
+      '麵包', '吐司', '貝果', '可頌', '蛋糕', '鬆餅', '烘焙',
+      '菠蘿麵包', '餐包', '生吐司', '法棍', '歐包', '蛋撻', '蛋塔', '泡芙', '派',
+      '司康', '馬卡龍', '披薩', 'pizza'
+    ], emoji: '🍞', cat: 'food', subCat: '麵包烘焙'
+  },
 
   // 日用 (pao)
   { keywords: ['沐浴', '洗髮', '潤髮', '肥皂', '洗沐', '沐浴乳', '洗髮精', '潤髮乳', 'shampoo'], emoji: '🧴', cat: 'pao', subCat: '洗沐' },
@@ -666,7 +686,8 @@ function inferItemLifespanOrUsageDate(name, category, subCategory, baseDate = ne
 // ==========================================
 // 2. UI 狀態指示器 (輸入框 Placeholder)
 // ==========================================
-function updateNerStatus(status) {  if (typeof document === 'undefined') return;
+function updateNerStatus(status) {
+  if (typeof document === 'undefined') return;
 
   const input = document.getElementById('smartQuickAddInput');
 
@@ -776,7 +797,8 @@ async function initModel() {
       nerPipeline = await pipelineFn('token-classification', 'Xenova/bert-tiny-chinese-ner', {
         aggregation_strategy: 'simple'
       });
-      isModelLoading = false;      updateNerStatus('ready');
+      isModelLoading = false;
+      updateNerStatus('ready');
       console.log('[NLP] ✅ 微型中文實體模型 (RoBERTa/BERT-Tiny) 初始化完成！');
       return nerPipeline;
     } else {
@@ -784,7 +806,8 @@ async function initModel() {
     }
   } catch (err) {
     console.warn('[NLP] 實體模型載入未完成或處於離線環境，啟用正則表達式備援：', err);
-    isModelLoading = false;    updateNerStatus('fallback');
+    isModelLoading = false;
+    updateNerStatus('fallback');
     return null;
   }
 }
@@ -1694,36 +1717,33 @@ function renderProgressBar(progressBarFill, item) {
   let fillWidth = '100%';
   let status = 'normal';
 
+  let percent = 100;
+  let hasValidStart = false;
+  if (item.startDate) {
+    const start = new Date(item.startDate);
+    if (!isNaN(start.getTime())) {
+      start.setHours(0, 0, 0, 0);
+      const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
+      const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+      percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+      hasValidStart = true;
+    }
+  }
+
   if (diffDays < 0) {
     // 【情況 A：已過期】diffDays < 0
     status = 'expired';
     bgColor = colors.expired;
     fillWidth = '100%';
-  } else if (diffDays >= 0 && diffDays <= 3) {
-    // 【情況 B：即將到期】diffDays >= 0 且 diffDays <= 3（3天內，包含今天與第3天）
+  } else if (diffDays === 0 || (hasValidStart ? percent >= 70 : diffDays <= 3)) {
+    // 【情況 B：即將到期】已達週期 70%（無開始日時退回 3 天內，或到期當天）
     status = 'warning';
     bgColor = colors.warning;
-    let percent = 100;
-    if (item.startDate) {
-      const start = new Date(item.startDate);
-      start.setHours(0, 0, 0, 0);
-      const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-      const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
-      percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
-    }
     fillWidth = `${percent > 0 ? percent : 20}%`;
   } else {
-    // 【情況 C：安全正常】diffDays > 3（4天、6天、100天以上）
+    // 【情況 C：安全正常】未達 70%
     status = 'normal';
     bgColor = colors.normal;
-    let percent = 100;
-    if (item.startDate) {
-      const start = new Date(item.startDate);
-      start.setHours(0, 0, 0, 0);
-      const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-      const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
-      percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
-    }
     fillWidth = `${percent > 0 ? percent : 15}%`;
   }
 
@@ -1776,12 +1796,16 @@ function getItemStatusConfig(item, todayStr) {
   const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
 
   let percent = 100;
+  let hasValidStart = false;
   if (item.startDate) {
     const start = new Date(item.startDate);
-    start.setHours(0, 0, 0, 0);
-    const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-    const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
-    percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+    if (!isNaN(start.getTime())) {
+      start.setHours(0, 0, 0, 0);
+      const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
+      const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+      percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+      hasValidStart = true;
+    }
   }
 
   // 1. 【已過期】diffDays < 0
@@ -1800,8 +1824,8 @@ function getItemStatusConfig(item, todayStr) {
     };
   }
 
-  // 2. 【即將到期】diffDays >= 0 且 diffDays <= 3（3天內，包含今天與第3天）
-  if (diffDays >= 0 && diffDays <= 3) {
+  // 2. 【即將到期】已達週期 70%（無開始日時退回 3 天內，或到期當天）
+  if (diffDays === 0 || (hasValidStart ? percent >= 70 : diffDays <= 3)) {
     const color = colors.warning;
     return {
       statusMark: 'status-warning',
@@ -1873,11 +1897,11 @@ function normalizeCategoryKey(cat) {
 }
 
 if (typeof window !== "undefined") {
- // Preserve the editor's preset detail templates for shared-space editors too.
- const browserCategories = Object.fromEntries(Object.entries(DEFAULT_CATEGORIES).map(([key, category]) =>
-   [key, {...window.DEFAULT_CATEGORIES?.[key], ...category}]));
- Object.assign(window, { initModel, updateNerStatus, parseWithLocalNER, parseNaturalInput, parseNaturalInputAsync, matchCategoryAndSubCategory, inferItemLifespanOrUsageDate, SMART_KEYWORD_MAP, extractTime, extractDate, extractCleanName, simplifyItemName, renderProgressBar, getItemStatusConfig, DEFAULT_CATEGORIES: browserCategories, SUB_CATEGORY_CONFIG, CATEGORY_MAP_TO_KEY, normalizeCategoryKey });
- window.applyProgressBarStatus = renderProgressBar;
+  // Preserve the editor's preset detail templates for shared-space editors too.
+  const browserCategories = Object.fromEntries(Object.entries(DEFAULT_CATEGORIES).map(([key, category]) =>
+    [key, { ...window.DEFAULT_CATEGORIES?.[key], ...category }]));
+  Object.assign(window, { initModel, updateNerStatus, parseWithLocalNER, parseNaturalInput, parseNaturalInputAsync, matchCategoryAndSubCategory, inferItemLifespanOrUsageDate, SMART_KEYWORD_MAP, extractTime, extractDate, extractCleanName, simplifyItemName, renderProgressBar, getItemStatusConfig, DEFAULT_CATEGORIES: browserCategories, SUB_CATEGORY_CONFIG, CATEGORY_MAP_TO_KEY, normalizeCategoryKey });
+  window.applyProgressBarStatus = renderProgressBar;
 }
 
 if (typeof module !== "undefined" && module.exports) {

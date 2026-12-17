@@ -1214,17 +1214,24 @@ window.installExpiry110 = function (app) {
     renderBotanical();
     app.toast(`已召喚「${chosen.name}」來到主頁植物上`);
   };
+  const FIRST_FLOWER_GIFT_KEY='lifespan_first_flower_gift_claimed_v1';
   let v2BonusToastShown=false;
   function loadBotanicalState() {
     if(!B)return null;
     const raw=read(B.STORAGE_KEY,null);
     let synced=B.syncState(raw,app.today());
-    if(!synced.v2BonusGranted&&typeof B.grantV2UpdateWaterBonus==='function'){
+    let alreadyClaimed=false;
+    try{alreadyClaimed=localStorage.getItem(FIRST_FLOWER_GIFT_KEY)==='1';}catch{}
+    if(synced.v2BonusGranted||alreadyClaimed){
+      if(!synced.v2BonusGranted)synced.v2BonusGranted=true;
+      if(!alreadyClaimed){try{localStorage.setItem(FIRST_FLOWER_GIFT_KEY,'1');}catch{}}
+    }else if(typeof B.grantV2UpdateWaterBonus==='function'){
       const gifted=B.grantV2UpdateWaterBonus(synced,app.today(),14);
       synced=gifted.state;
+      try{localStorage.setItem(FIRST_FLOWER_GIFT_KEY,'1');}catch{}
       if(gifted.granted&&!v2BonusToastShown){
         v2BonusToastShown=true;
-        setTimeout(()=>app.toast('v2.0 更新禮：已贈送 14 次澆水次數，點擊植物即可培育至完全體'),650);
+        setTimeout(()=>app.toast('首次種花禮：已贈送 14 次澆水次數，點擊植物即可培育至完全體'),650);
       }
     }
     if(JSON.stringify(raw)!==JSON.stringify(synced))localStorage.setItem(B.STORAGE_KEY,JSON.stringify(synced));
@@ -2315,7 +2322,9 @@ window.installExpiry110 = function (app) {
       plus.addEventListener('click',e=>{e.stopPropagation();e.preventDefault();logItemUsage(item.id);});
       row.append(plus);
     }
-    summary.append(row);
+    const metricMain=summary.querySelector('.card-metric-main');
+    if(metricMain)summary.insertBefore(row,metricMain);
+    else summary.append(row);
   }
   if($('btnSheetUseToday'))$('btnSheetUseToday').onclick=()=>{
     if(app.sheetScope()!=='local')return;
@@ -2583,19 +2592,24 @@ window.installExpiry110 = function (app) {
       const hasEnd=!!(it.endDate&&B?.validDate?.(it.endDate));
       const left=hasEnd?B.diffDays(today,it.endDate):99999;
       const ts=Date.parse(it.createdAt||it.updatedAt||it.startDate||'')||0;
+      const metrics=app.metrics(it);
       return {
         id:String(it.id||''),
         raw:it,
         name:String(it.name||'').slice(0,18),
+        startDate:typeof it.startDate==='string'?it.startDate:'',
         endDate:hasEnd?it.endDate:'',
         left,
+        isExpired:metrics.hasEndDate&&metrics.status==='expired',
+        isUrgent:metrics.hasEndDate&&metrics.status==='urgent',
         createdTs:ts
       };
     });
     const dated=entries.filter(x=>x.endDate);
-    const expiredCount=dated.filter(x=>x.left<0).length;
-    const urgentCount=dated.filter(x=>x.left>=0&&x.left<=3).length;
+    const expiredCount=dated.filter(x=>x.isExpired).length;
+    const urgentCount=dated.filter(x=>x.isUrgent).length;
     const allEndDates=dated.map(x=>x.endDate);
+    const allStartDates=dated.map(x=>x.startDate||'');
 
     let ordered=[];
     if(cfg.mode==='custom'&&cfg.pinnedIds.length>0){
@@ -2619,9 +2633,22 @@ window.installExpiry110 = function (app) {
       ...(includeRaw?{raw:x.raw}:{}),
       id:x.id,
       name:x.name,
+      startDate:x.startDate,
       endDate:x.endDate,
+      createdTs:x.createdTs,
       badge:x.left===99999?'使用中':x.left<-99?'過期99+':x.left<0?`過期${Math.abs(x.left)}天`:x.left===0?'今天':x.left>99?'剩99+':`剩${x.left}天`,
-      urgent:x.left<=3
+      urgent:x.isExpired||x.isUrgent
+    }));
+    // 同步全部進行中物品清單（最多 60 項）供 Android 原生小工具配置畫面自由排序與自選釘選
+    const allItems=entries.slice(0,60).map(x=>({
+      ...(includeRaw?{raw:x.raw}:{}),
+      id:x.id,
+      name:x.name,
+      startDate:x.startDate,
+      endDate:x.endDate,
+      createdTs:x.createdTs,
+      badge:x.left===99999?'使用中':x.left<-99?'過期99+':x.left<0?`過期${Math.abs(x.left)}天`:x.left===0?'今天':x.left>99?'剩99+':`剩${x.left}天`,
+      urgent:x.isExpired||x.isUrgent
     }));
     const theme=document.documentElement.dataset.theme||'light';
     return {
@@ -2639,7 +2666,9 @@ window.installExpiry110 = function (app) {
       urgentCount,
       expiredCount,
       allEndDates,
+      allStartDates,
       items:topItems,
+      allItems,
       theme,
       updatedAt:new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})
     };
@@ -2747,17 +2776,31 @@ window.installExpiry110 = function (app) {
       return '';
     }
   }
+  const widgetThumbCache=new Map();
+  async function getCachedWidgetThumb(item) {
+    const key=`${item?.id||''}|${item?.name||''}|${item?.icon||''}|${item?.category||''}|${String(item?.image||'').slice(0,48)}|${String(item?.image||'').length}`;
+    if(widgetThumbCache.has(key))return widgetThumbCache.get(key);
+    const dataUri=await rasterizeWidgetThumb(item);
+    if(widgetThumbCache.size>120)widgetThumbCache.clear();
+    widgetThumbCache.set(key,dataUri);
+    return dataUri;
+  }
   async function buildWidgetPayloadWithThumbs() {
     const p=buildWidgetPayload(true);
     const view=B?B.describeView(loadBotanicalState(),app.today()):null;
-    const [itemsWithThumbs,bgArt]=await Promise.all([
-      Promise.all(p.items.map(async it=>{
-        const thumb=await rasterizeWidgetThumb(it.raw);
-        return {name:it.name,badge:it.badge,urgent:it.urgent,endDate:it.endDate||'',thumb};
+    const [allWithThumbs,bgArt]=await Promise.all([
+      Promise.all((p.allItems||[]).map(async it=>{
+        const thumb=await getCachedWidgetThumb(it.raw);
+        return {id:it.id,name:it.name,badge:it.badge,urgent:it.urgent,endDate:it.endDate||'',createdTs:it.createdTs||0,thumb};
       })),
       rasterizeWidgetBackground(view,p.theme)
     ]);
-    return {...p,items:itemsWithThumbs,bgArt};
+    const thumbMap=new Map(allWithThumbs.map(x=>[x.id,x]));
+    const itemsWithThumbs=(p.items||[]).map(it=>{
+      const found=thumbMap.get(it.id);
+      return found||{id:it.id,name:it.name,badge:it.badge,urgent:it.urgent,endDate:it.endDate||'',createdTs:it.createdTs||0,thumb:''};
+    });
+    return {...p,items:itemsWithThumbs,allItems:allWithThumbs,bgArt};
   }
   let widgetSyncTimer=null;
   function syncAndroidWidget() {

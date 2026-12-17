@@ -539,7 +539,7 @@
    物盡其用：卡片快速打卡 (+1)、單次成本與選填欄位
    ========================================================================== */
 .usage-optional-group{margin-top:.7rem;padding-top:.7rem;border-top:1px dashed var(--ios-border)}
-.ios-item-card .card-usage-row{grid-column:1/-1;position:relative;z-index:3;pointer-events:auto!important;display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;padding-top:5px;border-top:1px dashed color-mix(in srgb,var(--ios-border) 82%,transparent)}
+.ios-item-card .card-usage-row{grid-column:1/-1;position:relative;z-index:3;pointer-events:auto!important;display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:0}
 .card-usage-meta{font-size:10.5px;color:var(--ios-text-secondary);font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root body .ios-item-card .card-usage-plus-btn{pointer-events:auto!important;position:relative;z-index:4;min-width:34px;min-height:24px;padding:1px 9px!important;margin:0!important;border-radius:999px!important;border:1px solid color-mix(in srgb,var(--ink-green,#3e6b5e) 32%,var(--ios-border))!important;background:color-mix(in srgb,var(--ink-green,#3e6b5e) 10%,var(--ios-surface))!important;box-shadow:none!important;color:var(--ink-green,#3e6b5e)!important;font:inherit;font-size:11px;font-weight:700;letter-spacing:.02em;cursor:pointer;flex-shrink:0;transition:transform .14s ease,background-color .2s ease}
 :root body .ios-item-card .card-usage-plus-btn.is-used-today{background:color-mix(in srgb,var(--ink-green,#3e6b5e) 20%,var(--ios-surface))!important;border-color:color-mix(in srgb,var(--ink-green,#3e6b5e) 48%,transparent)!important}
@@ -596,7 +596,7 @@
 .wss-info > span:last-child{font-size:11.5px;color:var(--ios-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :root body .wss-clear-btn{min-height:28px;padding:3px 9px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;flex-shrink:0}
 
-.card-usage-left{display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:hidden}
+.card-usage-left{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;flex:1;overflow:hidden}
 .card-milestone-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;flex-shrink:0;line-height:1.35}
 .card-milestone-chip.is-gold{background:rgba(218,162,48,.18);color:#9a6708;border:1px solid rgba(218,162,48,.38)}
 .card-milestone-chip.is-warm{background:rgba(201,106,68,.15);color:#a64b2a;border:1px solid rgba(201,106,68,.3)}
