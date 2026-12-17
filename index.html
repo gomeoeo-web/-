@@ -2,7 +2,7 @@
 <html lang="zh-TW" data-theme="light" data-screen-fit="plus">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-BHapD3EI6Oq8c6wC7l16aMf72dep092vUfrasTbFx0E=' 'sha256-vFaaaU2RZPc0ZLMpJSmrApqbpI8xph9ZHEVfw9XC6PI=' 'sha256-HrbaPFUHE26Oi+b589yd/+RvF/4DmC6X+BQphDOsemA=' 'sha256-deR8qf1HkYcha2Zo7ouucpHELNZFMKPl79jSTzL/oxQ=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-My9Q42aQFKwhBC8cHc3F8CyLJQR9PA7NrkXHgBIWBY8=' 'sha256-BHapD3EI6Oq8c6wC7l16aMf72dep092vUfrasTbFx0E=' 'sha256-vFaaaU2RZPc0ZLMpJSmrApqbpI8xph9ZHEVfw9XC6PI=' 'sha256-UfGU2qFMJvuKjOeb++nCLQ8Az3NxEdcb4MMpLlPnHl8=' 'sha256-deR8qf1HkYcha2Zo7ouucpHELNZFMKPl79jSTzL/oxQ=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
     if (/Android/i.test(navigator.userAgent)) {
@@ -13989,6 +13989,21 @@ var CapacitorBridgeBundle = (() => {
     ]).finally(() => clearTimeout(timer));
   }
 
+  async function runNativeMlKitRemoval(dataUrl, w, h) {
+    const plugin = window.Capacitor?.Plugins?.ExpiryWidget;
+    if (!plugin || typeof plugin.removeBackground !== 'function') {
+      throw new Error('NATIVE_UNAVAILABLE');
+    }
+    const res = await plugin.removeBackground({ dataUrl });
+    if (!res || !res.maskBase64) throw new Error('原生去背未回傳遮罩');
+    const binary = atob(res.maskBase64);
+    const total = w * h;
+    const mask = new Uint8ClampedArray(total);
+    const len = Math.min(total, binary.length);
+    for (let i = 0; i < len; i++) mask[i] = binary.charCodeAt(i);
+    return mask;
+  }
+
   async function performAiBackgroundRemoval() {
     if (!bgOriginalImageData || !bgRemovalCanvas || isAiBgProcessing) return;
     const token = bgSessionToken;
@@ -13998,12 +14013,17 @@ var CapacitorBridgeBundle = (() => {
 
     isAiBgProcessing = true;
     const origHtml = btnAiBgRemoval ? btnAiBgRemoval.innerHTML : '';
+    const hasNativePlugin = typeof window.Capacitor?.Plugins?.ExpiryWidget?.removeBackground === 'function';
+    const isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
     if (btnAiBgRemoval) {
       btnAiBgRemoval.disabled = true;
       btnAiBgRemoval.classList.add('active-tool');
-      btnAiBgRemoval.innerHTML = '<span>載入 AI 模型...</span>';
+      btnAiBgRemoval.innerHTML = hasNativePlugin ? '<span>原生 AI 去背中...</span>' : '<span>載入 AI 模型...</span>';
     }
-    setCanvasHint('正在下載高精度 AI 模型（首次約 44MB，下載後會自動快取）...');
+    setCanvasHint(hasNativePlugin
+      ? '正在執行 Android 原生 AI 主體去背...'
+      : '正在下載高精度 AI 模型（首次較久，下載後會自動快取）...');
 
     try {
       const w = bgRemovalCanvas.width;
@@ -14012,48 +14032,66 @@ var CapacitorBridgeBundle = (() => {
       tempCanvas.width = w;
       tempCanvas.height = h;
       tempCanvas.getContext('2d').putImageData(bgOriginalImageData, 0, 0);
-      const blob = await new Promise(resolve => tempCanvas.toBlob(resolve, 'image/png'));
-
-      const updatePct = pct => {
-        if (token !== bgSessionToken) return;
-        if (btnAiBgRemoval) {
-          btnAiBgRemoval.innerHTML = pct >= 100 ? '<span>AI 去背運算中...</span>' : `<span>下載模型 ${pct}%</span>`;
-        }
-        if (pct < 100) {
-          setCanvasHint(`正在下載高精度 AI 模型（${pct}%）...`);
-        }
-      };
-      const updateStage = msg => {
-        if (token !== bgSessionToken) return;
-        setCanvasHint(msg);
-        if (btnAiBgRemoval && msg.includes('計算')) {
-          btnAiBgRemoval.innerHTML = '<span>AI 運算中...</span>';
-        }
-      };
 
       let mask = null;
-      let engineName = 'RMBG-1.4';
-      try {
-        mask = await withTimeout(runRmbgInference(blob, w, h, updatePct, updateStage), 30000, 'RMBG-1.4 運算逾時');
-      } catch (rmbgErr) {
-        console.warn('RMBG-1.4 failed, switching to isnet_fp16 AI fallback:', rmbgErr);
-        engineName = 'ISNet-FP16';
-        if (token === bgSessionToken && btnAiBgRemoval) {
-          btnAiBgRemoval.innerHTML = '<span>切換備援 AI...</span>';
+      let engineName = 'ML Kit';
+
+      if (hasNativePlugin) {
+        const dataUrl = tempCanvas.toDataURL('image/png');
+        mask = await withTimeout(runNativeMlKitRemoval(dataUrl, w, h), 20000, '原生 AI 去背逾時');
+      } else {
+        const blob = await new Promise(resolve => tempCanvas.toBlob(resolve, 'image/png'));
+        const updatePct = pct => {
+          if (token !== bgSessionToken) return;
+          if (btnAiBgRemoval) {
+            btnAiBgRemoval.innerHTML = pct >= 100 ? '<span>AI 去背運算中...</span>' : `<span>下載模型 ${pct}%</span>`;
+          }
+          if (pct < 100) {
+            setCanvasHint(`正在下載高精度 AI 模型（${pct}%）...`);
+          }
+        };
+        const updateStage = msg => {
+          if (token !== bgSessionToken) return;
+          setCanvasHint(msg);
+          if (btnAiBgRemoval && msg.includes('計算')) {
+            btnAiBgRemoval.innerHTML = '<span>AI 運算中...</span>';
+          }
+        };
+
+        if (isMobileBrowser) {
+          engineName = 'ISNet-FP16';
+          mask = await withTimeout(runImglyFp16Fallback(blob, w, h, updatePct, updateStage), 35000, 'AI 運算逾時');
+        } else {
+          engineName = 'RMBG-1.4';
+          try {
+            mask = await withTimeout(runRmbgInference(blob, w, h, updatePct, updateStage), 30000, 'RMBG-1.4 運算逾時');
+          } catch (rmbgErr) {
+            console.warn('RMBG-1.4 failed, switching to isnet_fp16 AI fallback:', rmbgErr);
+            engineName = 'ISNet-FP16';
+            if (token === bgSessionToken && btnAiBgRemoval) {
+              btnAiBgRemoval.innerHTML = '<span>切換備援 AI...</span>';
+            }
+            mask = await withTimeout(runImglyFp16Fallback(blob, w, h, updatePct, updateStage), 35000, 'ISNet-FP16 運算逾時');
+          }
         }
-        mask = await withTimeout(runImglyFp16Fallback(blob, w, h, updatePct, updateStage), 35000, 'ISNet-FP16 運算逾時');
       }
 
       if (token !== bgSessionToken) return;
       bgAiMask = mask;
       renderAiMaskToCanvas();
-      setCanvasHint(`已完成 ${engineName} 高精度去背；可用滑桿或筆刷微調`);
-      showToast(`高精度 AI 去背完成（${engineName}）`);
+      setCanvasHint(`已完成 ${engineName} AI 主體去背；可用滑桿或筆刷微調`);
+      showToast(`AI 去背完成（${engineName}）`);
     } catch (err) {
       console.warn('AI background removal failed:', err);
       if (token === bgSessionToken) {
-        setCanvasHint('AI 模型載入或運算逾時，請再點「AI 重新去背」，或使用擦除筆刷');
-        showToast('AI 去背逾時或載入失敗，請重試');
+        const msg = String(err?.message || '');
+        if (hasNativePlugin && /download|module|waiting|optional/i.test(msg)) {
+          setCanvasHint('Google Play 服務正在首次下載去背元件，請稍候約 10 秒再點「AI 重新去背」');
+          showToast('原生去背元件下載中，請稍候再點一次');
+        } else {
+          setCanvasHint('AI 去背暫時失敗，請再點「AI 重新去背」，或使用擦除筆刷');
+          showToast('AI 去背失敗，請再試一次');
+        }
       }
     } finally {
       isAiBgProcessing = false;
