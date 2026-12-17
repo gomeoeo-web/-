@@ -2285,3 +2285,31 @@ html {
 :root[data-theme="light"] body :is(.ios-modal-card, .nlp-confirm-dialog, .cloud-consent-dialog, .icon-picker-dialog) :is(textarea, .feature-form input:not([type="checkbox"]), .feature-form select) {
   background-color: var(--form-surface) !important;
 }
+
+/* Hide all scrollbars on mobile/touch devices while keeping native scrolling intact. */
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  html, body, * {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    background: transparent !important;
+  }
+}
+:root[data-platform="android"],
+:root[data-platform="android"] * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+:root[data-platform="android"]::-webkit-scrollbar,
+:root[data-platform="android"] *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
