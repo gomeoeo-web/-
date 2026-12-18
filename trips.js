@@ -40,13 +40,38 @@ window.installExpiryTrips = function (app) {
     }
   };
   const PRESET_KEYS = Object.keys(COVER_PRESETS);
+  let coverGradSeq = 0;
+
+  function isValidImageDataUrl(val, maxLen = 180000) {
+    return typeof val === 'string' && val.length <= maxLen && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(val);
+  }
+
+  function isValidHexColor(val) {
+    return typeof val === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(val.trim());
+  }
+
+  function pickContrastInk(hex) {
+    const clean = String(hex || '').replace('#', '');
+    if (clean.length !== 6) return '#ffffff';
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return lum > 0.62 ? '#1f2421' : '#ffffff';
+  }
+
+  function renderPresetSvg(key) {
+    const raw = (COVER_PRESETS[key] || COVER_PRESETS.mountain).svg;
+    const uid = `cg${++coverGradSeq}`;
+    return raw.replace(/id="(c[a-z])"/g, `id="${uid}_$1"`).replace(/url\(#(c[a-z])\)/g, `url(#${uid}_$1)`);
+  }
 
   function renderCoverHtml(cover) {
-    if (typeof cover === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cover)) {
+    if (isValidImageDataUrl(cover)) {
       return `<img src="${cover}" alt="" />`;
     }
     const key = typeof cover === 'string' && cover.startsWith('preset:') ? cover.slice(7) : 'mountain';
-    return (COVER_PRESETS[key] || COVER_PRESETS.mountain).svg;
+    return renderPresetSvg(key);
   }
 
   // =========================================================================
@@ -125,16 +150,45 @@ window.installExpiryTrips = function (app) {
     return `${m}/${d}`;
   }
 
+  function hexToBase64Url(hex) {
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function base64UrlToHex(b64) {
+    try {
+      const std = b64.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = std.length % 4 ? '='.repeat(4 - (std.length % 4)) : '';
+      const bin = atob(std + pad);
+      let out = '';
+      for (let i = 0; i < bin.length; i++) out += bin.charCodeAt(i).toString(16).padStart(2, '0');
+      return out;
+    } catch { return ''; }
+  }
   function parseInviteCode(raw) {
-    const text = String(raw || '').trim();
+    // 清除貼上時可能混入的任何空格、換行或零寬字元
+    const text = String(raw || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
     const cleaned = text.startsWith(INVITE_PREFIX) ? text.slice(INVITE_PREFIX.length) : text;
+    // 新版緊湊 Base64URL 格式（48 bytes -> 64 字元，無空格無冒號分段）
+    if (/^[A-Za-z0-9_-]{64}$/.test(cleaned)) {
+      const hex = base64UrlToHex(cleaned);
+      if (hex.length === 96) return { id: hex.slice(0, 32), token: hex.slice(32) };
+    }
+    // 向後相容舊版 hex 格式（id:token）
     const parts = cleaned.split(':');
     if (parts.length !== 2) return null;
-    const [id, token] = parts.map((p) => p.trim().toLowerCase());
+    const [id, token] = parts.map((p) => p.toLowerCase());
     if (!/^[a-f0-9]{32}$/.test(id) || !/^[a-f0-9]{64}$/.test(token)) return null;
     return { id, token };
   }
-  function formatInviteCode(id, token) { return `${INVITE_PREFIX}${id}:${token}`; }
+  function formatInviteCode(id, token) {
+    if (/^[a-f0-9]{32}$/i.test(id) && /^[a-f0-9]{64}$/i.test(token)) {
+      return `${INVITE_PREFIX}${hexToBase64Url(id.toLowerCase() + token.toLowerCase())}`;
+    }
+    return `${INVITE_PREFIX}${id}:${token}`;
+  }
 
   function extractCoordsFromText(raw) {
     const text = String(raw || '').trim();
@@ -330,7 +384,7 @@ window.installExpiryTrips = function (app) {
 
   // 雲端同步與 WebSocket 狀態
   let syncState = 'local';
-  let syncTimer = null;
+  const syncTimers = new Map();
   let syncBusy = false;
   let liveSocket = null;
   let liveKey = '';
@@ -474,10 +528,27 @@ window.installExpiryTrips = function (app) {
         for (const lStop of lDay.stops || []) {
           if (tombstones[lStop.id] && (lStop.updatedAt || 0) <= tombstones[lStop.id]) continue;
           const rStop = remoteById.get(lStop.id);
-          if (!rStop) target.stops.push(lStop);
-          else if ((lStop.updatedAt || 0) > (rStop.updatedAt || 0)) Object.assign(rStop, lStop);
+          if (!rStop) target.stops.push({ ...lStop });
+          else if ((lStop.updatedAt || 0) > (rStop.updatedAt || 0)) {
+            const idx = target.stops.indexOf(rStop);
+            if (idx >= 0) target.stops[idx] = { ...rStop, ...lStop };
+          }
         }
       }
+    }
+    // Deduplicate stops that were moved across days: keep only the newest copy.
+    const bestStopLoc = new Map();
+    mergedDays.forEach((d, dIdx) => {
+      (d.stops || []).forEach((s) => {
+        const prev = bestStopLoc.get(s.id);
+        const ts = s.updatedAt || 0;
+        if (!prev || ts > prev.ts || (ts === prev.ts && localNewer && (local.days || []).some((ld) => ld.id === d.id && (ld.stops || []).some((ls) => ls.id === s.id)))) {
+          bestStopLoc.set(s.id, { dayId: d.id, ts });
+        }
+      });
+    });
+    for (const d of mergedDays) {
+      d.stops = (d.stops || []).filter((s) => bestStopLoc.get(s.id)?.dayId === d.id);
     }
     let finalDays = mergedDays;
     if (localNewer && Array.isArray(local.days) && local.days.length) {
@@ -493,14 +564,18 @@ window.installExpiryTrips = function (app) {
       }
       finalDays = ordered;
     }
+    if (!finalDays.length) {
+      finalDays = [{ id: `day-${Date.now().toString(36)}-1`, label: 'Day 1', startTime: '09:30', stops: [] }];
+    }
     finalDays.forEach((d, i) => { d.label = `Day ${i + 1}`; });
+    const pickMeta = (lVal, rVal, fallback = '') => (localNewer ? (lVal !== undefined ? lVal : rVal) : (rVal !== undefined ? rVal : lVal)) ?? fallback;
     return {
       schemaVersion: 1,
-      title: localNewer ? local.title : remote.title,
-      startDate: local.startDate || remote.startDate || '',
-      endDate: local.endDate || remote.endDate || '',
-      cover: local.cover || remote.cover || 'preset:mountain',
-      travelMode: local.travelMode || remote.travelMode || 'driving',
+      title: localNewer ? (local.title || remote.title) : (remote.title || local.title),
+      startDate: pickMeta(local.startDate, remote.startDate, ''),
+      endDate: pickMeta(local.endDate, remote.endDate, ''),
+      cover: pickMeta(local.cover, remote.cover, 'preset:mountain') || 'preset:mountain',
+      travelMode: pickMeta(local.travelMode, remote.travelMode, 'driving') || 'driving',
       updatedAt: Math.max(Date.now(), remote.updatedAt || 0, local.updatedAt || 0),
       days: finalDays,
       checklist: mergeListById(remote.checklist, local.checklist, deletedChecklistIds, localNewer),
@@ -631,6 +706,7 @@ window.installExpiryTrips = function (app) {
         return;
       }
       if (!res.ok || !res.data?.snapshot) { syncState = 'error'; updateSyncBadge(); return; }
+      if (!trip.cloud) return;
       const changedDuringPull = (trip.data.updatedAt || 0) > beforePullUpdatedAt;
       if (trip.cloud.dirty || changedDuringPull) {
         trip.data = mergeTripSnapshots(res.data.snapshot, trip.data, trip.deletedStopIds, trip.deletedChecklistIds, trip.deletedBookingIds, trip.deletedDayIds);
@@ -653,7 +729,7 @@ window.installExpiryTrips = function (app) {
       trip.cloud.members = res.data.members || [];
       persistStore();
       syncState = 'live';
-      renderCurrentView(true);
+      if (viewMode === 'list' || getActiveTrip()?.localId === trip.localId) renderCurrentView(true);
       if (!silent) app.toast('已同步最新行程');
     } catch {
       syncState = 'error';
@@ -666,7 +742,12 @@ window.installExpiryTrips = function (app) {
 
   async function pushTripToCloud(trip, turnstileToken = '') {
     if (!trip?.cloud) return { ok: false, message: '尚未啟用雲端同步' };
-    if (syncBusy) { trip.cloud.dirty = true; persistStore(); return { ok: true, deferred: true }; }
+    if (syncBusy) {
+      if (turnstileToken) return { ok: false, message: '同步進行中，請稍候再試' };
+      trip.cloud.dirty = true;
+      persistStore();
+      return { ok: true, deferred: true };
+    }
     syncBusy = true;
     syncState = 'syncing';
     updateSyncBadge();
@@ -679,6 +760,7 @@ window.installExpiryTrips = function (app) {
         snapshot: trip.data,
         editorProfile: profile
       }, extraHeaders);
+      if (!trip.cloud) return { ok: false, message: '已中斷此共享行程連線' };
 
       if (res.status === 409 && res.data?.snapshot) {
         trip.data = mergeTripSnapshots(res.data.snapshot, trip.data, trip.deletedStopIds, trip.deletedChecklistIds, trip.deletedBookingIds, trip.deletedDayIds);
@@ -689,6 +771,7 @@ window.installExpiryTrips = function (app) {
           snapshot: trip.data,
           editorProfile: profile
         });
+        if (!trip.cloud) return { ok: false, message: '已中斷此共享行程連線' };
       }
 
       if (res.status === 403 || res.status === 410) {
@@ -702,7 +785,7 @@ window.installExpiryTrips = function (app) {
         return { ok: false, message: res.data?.message || '無權限更新此行程' };
       }
       if (!res.ok) {
-        trip.cloud.dirty = true;
+        if (trip.cloud) trip.cloud.dirty = true;
         persistStore();
         syncState = 'error';
         updateSyncBadge();
@@ -731,11 +814,11 @@ window.installExpiryTrips = function (app) {
       syncState = 'live';
       updateSyncBadge();
       if (viewMode === 'list') renderListView();
-      else renderDetailHeader();
+      else if (getActiveTrip()?.localId === trip.localId) renderDetailHeader();
       connectLiveSocketIfActive();
       return { ok: true };
     } catch {
-      trip.cloud.dirty = true;
+      if (trip.cloud) trip.cloud.dirty = true;
       persistStore();
       syncState = 'error';
       updateSyncBadge();
@@ -751,8 +834,12 @@ window.installExpiryTrips = function (app) {
     if (trip.cloud) trip.cloud.dirty = true;
     persistStore();
     if (!trip.cloud) return;
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => { pushTripToCloud(trip); }, 450);
+    const prevTimer = syncTimers.get(trip.localId);
+    if (prevTimer) clearTimeout(prevTimer);
+    syncTimers.set(trip.localId, setTimeout(() => {
+      syncTimers.delete(trip.localId);
+      pushTripToCloud(trip);
+    }, 450));
   }
 
   async function fetchCloudConfig() {
@@ -792,7 +879,7 @@ window.installExpiryTrips = function (app) {
       s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       s.async = true;
       s.onload = () => resolve(Boolean(window.turnstile));
-      s.onerror = () => resolve(false);
+      s.onerror = () => { turnstileLoaded = false; resolve(false); };
       document.head.appendChild(s);
     });
   }
@@ -844,6 +931,8 @@ window.installExpiryTrips = function (app) {
 
     map.on('click', async (e) => {
       if (!pickOnMapMode) return;
+      const targetTripId = getActiveTrip()?.localId || '';
+      const targetDayId = getActiveDay()?.id || '';
       const { lat, lng } = e.latlng;
       setPickMode(false);
       app.toast('正在取得地點資訊…');
@@ -859,6 +948,7 @@ window.installExpiryTrips = function (app) {
           if (d.display_name) addr = d.display_name.slice(0, 200);
         }
       } catch {}
+      if (getActiveTrip()?.localId !== targetTripId || getActiveDay()?.id !== targetDayId) return;
       addStopToCurrentDay({ name, addr, lat: +lat.toFixed(6), lng: +lng.toFixed(6), stayMin: 60, note: '' });
     });
     return true;
@@ -928,21 +1018,27 @@ window.installExpiryTrips = function (app) {
     if (!day || !day.stops.length) return;
     const pts = [];
     day.stops.forEach((s, idx) => {
+      const lat = Number(s.lat);
+      const lng = Number(s.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       const icon = window.L.divIcon({
         className: '',
         html: `<div class="trips-num-marker ${s.id === activeStopId ? 'active' : ''}">${idx + 1}</div>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14]
       });
-      const marker = window.L.marker([s.lat, s.lng], { icon }).addTo(map);
-      marker.bindPopup(`<strong>${idx + 1}. ${esc(s.name)}</strong><br/><span style="font-size:12px;">${esc(s.addr || '')}</span>`);
+      const marker = window.L.marker([lat, lng], { icon }).addTo(map);
+      marker._tripStopId = s.id;
+      marker.bindPopup(`<strong>${idx + 1}. ${esc(s.name)}</strong><br/><span style="font-size:13.8px;">${esc(s.addr || '')}</span>`);
       marker.on('click', () => {
         activeStopId = s.id;
+        mapMarkers.forEach((m) => {
+          m.getElement()?.querySelector('.trips-num-marker')?.classList.toggle('active', m._tripStopId === activeStopId);
+        });
         renderTimeline();
-        renderMarkers(false);
       });
       mapMarkers.push(marker);
-      pts.push([s.lat, s.lng]);
+      pts.push([lat, lng]);
     });
     if (fit && pts.length) {
       if (pts.length === 1) map.setView(pts[0], 15);
@@ -972,10 +1068,12 @@ window.installExpiryTrips = function (app) {
     return candidate.toISOString();
   }
 
-  function transitLegCacheKey(trip, from, to, day = getActiveDay()) {
+  function transitLegCacheKey(trip, from, to, depMs = null, day = getActiveDay()) {
     const dayDate = trip.data.startDate ? addDaysIso(trip.data.startDate, activeDayIndex) : `d${activeDayIndex}`;
-    const startHour = String(day?.startTime || '09:30').slice(0, 2);
-    return `${dayDate}|${startHour}|${from.lat},${from.lng}->${to.lat},${to.lng}`;
+    const depHour = Number.isFinite(depMs)
+      ? String(new Date(depMs + 8 * 3600000).getUTCHours()).padStart(2, '0')
+      : String(day?.startTime || '09:30').slice(0, 2);
+    return `${dayDate}|${depHour}|${from.lat},${from.lng}->${to.lat},${to.lng}`;
   }
 
   function makeFallbackLeg(from, to, mode) {
@@ -1084,8 +1182,8 @@ window.installExpiryTrips = function (app) {
       let googleHits = 0;
       let allGoogleOk = true;
       for (let i = 0; i < stops.length - 1; i++) {
-        if (i > 0) cursorMs += (stops[i].stayMin || 60) * 60000;
-        const legKey = transitLegCacheKey(trip, stops[i], stops[i + 1]);
+        cursorMs += (stops[i].stayMin || 60) * 60000;
+        const legKey = transitLegCacheKey(trip, stops[i], stops[i + 1], cursorMs, day);
         const cachedLeg = transitLegCache.get(legKey);
         if (cachedLeg) {
           resolvedLegs.push(cachedLeg);
@@ -1139,7 +1237,10 @@ window.installExpiryTrips = function (app) {
         cursorMs += fb.durationMin * 60000;
       }
       if (seq !== routeReqSeq) return;
-      if (googleHits > 0 && resolvedLegs.length === stops.length - 1) {
+      if (googleHits > 0) {
+        for (let j = resolvedLegs.length; j < stops.length - 1; j++) {
+          resolvedLegs.push(makeFallbackLeg(stops[j], stops[j + 1], 'transit'));
+        }
         const provider = allGoogleOk ? 'google' : (transitQuotaLimited ? 'quota' : 'estimate');
         if (allGoogleOk) {
           routeCache.set(cacheKey, { legs: resolvedLegs, provider: 'google', ts: Date.now() });
@@ -1163,8 +1264,9 @@ window.installExpiryTrips = function (app) {
           signal: AbortSignal.timeout(8000)
         });
         if (seq !== routeReqSeq) return;
+        if (!res.ok) throw new Error('OSRM_HTTP');
         const d = await res.json();
-        if (d.code === 'Ok' && d.routes?.length) {
+        if (d.code === 'Ok' && d.routes?.length && Array.isArray(d.routes[0]?.geometry?.coordinates)) {
           const r = d.routes[0];
           const fullCoords = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
           legs = r.legs.map((leg, idx) => {
@@ -1449,7 +1551,7 @@ window.installExpiryTrips = function (app) {
           <span>選擇封面（或上傳自訂照片）</span>
           <div class="trips-cover-picker" id="tripsCoverPicker"></div>
           <div class="trips-input-row" style="margin-top:4px;">
-            <input type="file" id="tripsCoverFileInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
+            <input type="file" id="tripsCoverFileInput" accept="image/png,image/jpeg,image/webp" style="font-size:13.8px;" />
           </div>
         </div>
         <div class="trips-input-row" style="justify-content:space-between;margin-top:4px;">
@@ -2073,7 +2175,11 @@ window.installExpiryTrips = function (app) {
           const newCls = idx === pendingNewDayIdx ? 'is-day-new' : '';
           return `<button type="button" class="trips-day-pill ${idx === activeDayIndex ? 'active' : ''} ${newCls}" data-day-idx="${idx}"><span>${esc(label)}</span><span class="trips-day-count">${(d.stops || []).length}</span></button>`;
         }).join('');
-        if (indicator) pillsEl.prepend(indicator);
+        if (indicator && trip.data.days.length >= 2) pillsEl.prepend(indicator);
+        else {
+          indicator?.remove();
+          pillsEl.classList.remove('pill-motion-ready');
+        }
         pendingNewDayIdx = -1;
 
         pillsEl.querySelectorAll('[data-day-idx]').forEach((btn) => {
@@ -2174,10 +2280,11 @@ window.installExpiryTrips = function (app) {
           stepsHtml = compactSteps.map((item) => {
             if (item.kind === 'transit') {
               const st = item.step;
-              const bg = st.color || '#3b7ea1';
+              const bg = isValidHexColor(st.color) ? st.color.trim() : '#3b7ea1';
+              const ink = pickContrastInk(bg);
               const zhLine = localizeTransitLineName(st.lineName);
               const stopsText = st.departureStop && st.arrivalStop ? ` ${st.departureStop}→${st.arrivalStop}` : (st.stopCount ? ` ${st.stopCount}站` : '');
-              return `<span class="trips-transit-chip" style="background:${esc(bg)};">${esc(zhLine)}${esc(stopsText)}</span>`;
+              return `<span class="trips-transit-chip" style="background:${bg};color:${ink};-webkit-text-fill-color:${ink};">${esc(zhLine)}${esc(stopsText)}</span>`;
             }
             return `<span class="trips-walk-chip">🚶 步行 ${item.durationMin}分</span>`;
           }).join('<span aria-hidden="true">›</span>');
@@ -2220,11 +2327,15 @@ window.installExpiryTrips = function (app) {
         const stop = liveDay.stops.find((s) => s.id === sid);
         if (!stop) return;
         activeStopId = sid;
-        if (map) {
-          map.flyTo([stop.lat, stop.lng], 15, { duration: 0.45 });
+        if (map && Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lng))) {
           const idx = liveDay.stops.findIndex((s) => s.id === sid);
-          renderMarkers(false);
-          if (mapMarkers[idx]) mapMarkers[idx].openPopup();
+          mapMarkers.forEach((m) => {
+            m.getElement()?.querySelector('.trips-num-marker')?.classList.toggle('active', m._tripStopId === sid);
+          });
+          map.flyTo([Number(stop.lat), Number(stop.lng)], 15, { duration: 0.45 });
+          map.once('moveend', () => {
+            if (activeStopId === sid && mapMarkers[idx]) mapMarkers[idx].openPopup();
+          });
         }
         renderTimeline();
       });
@@ -2345,10 +2456,10 @@ window.installExpiryTrips = function (app) {
   function renderCoverPicker() {
     const box = document.getElementById('tripsCoverPicker');
     if (!box) return;
-    const isCustom = formSelectedCover.startsWith('data:image/');
+    const isCustom = isValidImageDataUrl(formSelectedCover);
     box.innerHTML = PRESET_KEYS.map((k) => {
       const val = 'preset:' + k;
-      return `<button type="button" class="trips-cover-swatch ${formSelectedCover === val ? 'active' : ''}" data-cover-val="${val}" title="${COVER_PRESETS[k].label}">${COVER_PRESETS[k].svg}</button>`;
+      return `<button type="button" class="trips-cover-swatch ${formSelectedCover === val ? 'active' : ''}" data-cover-val="${val}" title="${COVER_PRESETS[k].label}">${renderPresetSvg(k)}</button>`;
     }).join('') + (isCustom
       ? `<button type="button" class="trips-cover-swatch active" data-cover-val="custom" title="已上傳的自訂照片"><img src="${formSelectedCover}" alt="" style="width:100%;height:100%;object-fit:cover;" /></button>`
       : '');
@@ -2421,7 +2532,11 @@ window.installExpiryTrips = function (app) {
   document.getElementById('tripsFormSaveBtn')?.addEventListener('click', () => {
     const title = document.getElementById('tripsFormNameInput').value.trim() || '新旅遊行程';
     const startDate = document.getElementById('tripsFormStartInput').value || '';
-    const endDate = document.getElementById('tripsFormEndInput').value || '';
+    let endDate = document.getElementById('tripsFormEndInput').value || '';
+    if (startDate && endDate && endDate < startDate) {
+      app.toast('結束日期不可早於出發日期');
+      return;
+    }
     const daysNum = Math.max(1, Math.min(30, parseInt(document.getElementById('tripsFormDaysInput').value, 10) || 2));
 
     if (editingTripLocalId) {
@@ -2435,6 +2550,13 @@ window.installExpiryTrips = function (app) {
         trip.data.days.push({ id: `day-${Date.now().toString(36)}-${trip.data.days.length + 1}`, label: `Day ${trip.data.days.length + 1}`, startTime: '09:30', stops: [] });
       }
       if (trip.data.days.length > daysNum) {
+        const now = Date.now();
+        trip.deletedDayIds = trip.deletedDayIds || {};
+        trip.deletedStopIds = trip.deletedStopIds || {};
+        for (const removedDay of trip.data.days.slice(daysNum)) {
+          trip.deletedDayIds[removedDay.id] = now;
+          for (const st of removedDay.stops || []) trip.deletedStopIds[st.id] = now;
+        }
         trip.data.days.length = daysNum;
         if (activeDayIndex >= daysNum) activeDayIndex = daysNum - 1;
       }
@@ -2537,13 +2659,16 @@ window.installExpiryTrips = function (app) {
     else setTimeout(() => input?.focus(), 120);
   }
 
+  let searchReqSeq = 0;
   async function runSearchInSheet() {
     const input = document.getElementById('tripsSearchInput');
     const results = document.getElementById('tripsSearchResults');
     const q = (input?.value || '').trim();
     if (!q || !results) return;
+    const mySeq = ++searchReqSeq;
     results.innerHTML = `<div class="trips-hint">搜尋「${esc(q)}」中…</div>`;
     const res = await searchPlaces(q);
+    if (mySeq !== searchReqSeq) return;
     if (res.provider === 'error') {
       results.innerHTML = `<div class="trips-hint warn">${esc(res.message)}</div>`;
       return;
@@ -2556,8 +2681,8 @@ window.installExpiryTrips = function (app) {
     results.innerHTML = res.places.map((p, i) => `
       <button type="button" class="trips-search-item is-entering" style="--stagger-delay:${Math.min(i * 28, 140)}ms;" data-pick-place="${i}">
         <div style="min-width:0;">
-          <div style="font-size:14px;font-weight:700;">${esc(p.name)}</div>
-          <div style="font-size:11.5px;color:var(--ios-text-secondary);margin-top:2px;">${esc(p.addr || `${p.lat}, ${p.lng}`)}</div>
+          <div style="font-size:16.1px;font-weight:700;">${esc(p.name)}</div>
+          <div style="font-size:13.2px;color:var(--ios-text-secondary);margin-top:2px;">${esc(p.addr || `${p.lat}, ${p.lng}`)}</div>
         </div>
         <span class="trips-provider-pill ${res.provider === 'google' ? 'google' : ''}">${tagText}</span>
       </button>
@@ -2631,10 +2756,12 @@ window.installExpiryTrips = function (app) {
     const todayIso = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     const shortEnd = endDate.slice(5).replace('-', '/');
     if (endDate < todayIso) return { text: `⚠️ 已過期 (${shortEnd})`, cls: 'danger' };
-    const tripEnd = trip.data.endDate || trip.data.startDate || '';
+    const tripStart = trip.data.startDate || '';
+    const tripEnd = trip.data.endDate || tripStart;
+    if (tripStart && endDate < tripStart) return { text: `⚠️ 出發前到期 (${shortEnd})`, cls: 'warn' };
     if (tripEnd && endDate <= tripEnd) return { text: `⚠️ 旅途中到期 (${shortEnd})`, cls: 'warn' };
     const diffDays = Math.ceil((new Date(`${endDate}T00:00:00Z`) - new Date(`${todayIso}T00:00:00Z`)) / 86400000);
-    if (diffDays <= 7) return { text: `即將到期・剩 ${diffDays} 天`, cls: 'warn' };
+    if (Number.isFinite(diffDays) && diffDays <= 7) return { text: `即將到期・剩 ${diffDays} 天`, cls: 'warn' };
     return { text: `效期至 ${endDate}`, cls: '' };
   }
 
@@ -2812,7 +2939,7 @@ window.installExpiryTrips = function (app) {
       return `
         <button type="button" class="trips-import-item ${isLinked ? 'is-linked' : ''}" data-toggle-app-item="${esc(it.id)}">
           <div style="min-width:0;">
-            <div style="font-size:13.5px;font-weight:700;">${esc(it.name)}</div>
+            <div style="font-size:15.5px;font-weight:700;">${esc(it.name)}</div>
             <div class="trips-check-meta" style="margin-top:2px;">
               <span>${esc(it.categoryLabel)}</span>
               ${badge ? `<span class="trips-expiry-badge ${badge.cls}">${esc(badge.text)}</span>` : ''}
@@ -3135,6 +3262,7 @@ window.installExpiryTrips = function (app) {
           box.innerHTML = '';
           window.turnstile.render(box, {
             sitekey: cfg.siteKey, action: 'trip_create',
+            theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
             callback: (tok) => { challengeToken = tok; },
             'expired-callback': () => { challengeToken = ''; }
           });
@@ -3154,12 +3282,12 @@ window.installExpiryTrips = function (app) {
           revision: 0, members: [], dirty: true
         };
         const res = await pushTripToCloud(trip, challengeToken);
-        if (!res.ok) {
+        if (!res.ok || res.deferred) {
           trip.cloud = null;
           persistStore();
           btn.disabled = false;
           btn.textContent = '建立此旅程的專屬邀請碼';
-          app.toast(res.message || '建立共享旅程失敗');
+          app.toast(res.message || '建立共享旅程失敗，請稍後再試');
           return;
         }
         app.toast('已建立此旅程專屬邀請碼！');
@@ -3177,7 +3305,7 @@ window.installExpiryTrips = function (app) {
         這是「<strong>${esc(trip.data.title)}</strong>」專屬的獨立邀請碼（不會與其他旅遊團或家庭空間互通）。
       </div>
       <div class="trips-input-row">
-        <input type="text" id="tripsCodeReadonly" class="trips-input" style="font-family:monospace;font-size:12px;" readonly value="${esc(code)}" />
+        <input type="text" id="tripsCodeReadonly" class="trips-input" style="font-family:monospace;font-size:13.8px;white-space:nowrap;" readonly value="${esc(code)}" />
         <button type="button" class="trips-btn-primary" id="tripsCopyCodeBtn">複製</button>
       </div>
       <div class="trips-field">本旅程成員（${members.length} 人）</div>
@@ -3198,9 +3326,13 @@ window.installExpiryTrips = function (app) {
       </div>
     `;
 
+    document.getElementById('tripsCodeReadonly')?.addEventListener('click', (e) => {
+      e.currentTarget.select?.();
+    });
     document.getElementById('tripsCopyCodeBtn')?.addEventListener('click', (e) => {
       const btn = e.currentTarget;
-      navigator.clipboard?.writeText(code).catch(() => {});
+      const cleanCode = code.replace(/\s+/g, '');
+      navigator.clipboard?.writeText(cleanCode).catch(() => {});
       btn.textContent = '✓ 已複製';
       triggerTransientClass(btn, 'is-copied', 300);
       setTimeout(() => { if (btn.isConnected) btn.textContent = '複製'; }, 1400);
@@ -3543,7 +3675,7 @@ window.installExpiryTrips = function (app) {
     document.getElementById('tripsMapCard')?.classList.toggle('expanded', mapExpanded);
     const btn = document.getElementById('tripsExpandMapBtn');
     if (btn) btn.textContent = mapExpanded ? '收合' : '展開';
-    setTimeout(() => { map?.invalidateSize(); notifyLayoutHeight(); }, 250);
+    setTimeout(() => { map?.invalidateSize(); notifyLayoutHeight(); }, 300);
   });
 
   document.getElementById('tripsGmapRouteBtn')?.addEventListener('click', () => {
@@ -3574,11 +3706,16 @@ window.installExpiryTrips = function (app) {
   });
 
   document.getElementById('tripsStartTimeInput')?.addEventListener('change', (e) => {
+    const trip = getActiveTrip();
     const day = getActiveDay();
-    if (!day) return;
+    if (!trip || !day) return;
     day.startTime = e.target.value || '09:30';
-    markTripDirtyAndScheduleSync();
-    renderTimeline();
+    markTripDirtyAndScheduleSync(trip);
+    if (getDayTravelMode(trip, day) === 'transit' && day.stops.length >= 2) {
+      computeRouteAndRender(false);
+    } else {
+      renderTimeline();
+    }
   });
 
   document.getElementById('tripsSearchSubmitBtn')?.addEventListener('click', runSearchInSheet);
@@ -3618,7 +3755,11 @@ window.installExpiryTrips = function (app) {
       computeRouteAndRender(true);
       app.toast(`已將「${stop.name}」移至 ${trip.data.days[targetDayIdx].label}`);
     } else {
-      renderTimeline();
+      if (getDayTravelMode(trip, curDay) === 'transit' && curDay.stops.length >= 2) {
+        computeRouteAndRender(false);
+      } else {
+        renderTimeline();
+      }
       renderMarkers(false);
       app.toast('已更新景點');
     }

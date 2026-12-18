@@ -56,7 +56,17 @@
     const groups = new Set([...document.querySelectorAll(pillSelector)].map(button => button.parentElement));
     for (const group of groups) {
       const buttons = [...group.children].filter(el => el.matches?.(pillSelector));
-      if (buttons.length < 2) continue;
+      if (buttons.length < 2) {
+        const stale = states.get(group);
+        if (stale) {
+          sizes.unobserve(group);
+          stale.buttons.forEach(button => sizes.unobserve(button));
+          stale.indicator.remove();
+          states.delete(group);
+        }
+        group.classList.remove('pill-motion-ready');
+        continue;
+      }
       let state = states.get(group);
       if (!state) {
         const indicator = document.createElement('span');
