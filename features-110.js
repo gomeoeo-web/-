@@ -1243,23 +1243,38 @@ window.installExpiry110 = function (app) {
     app.toast(`已召喚「${chosen.name}」來到主頁植物上`);
   };
   const FIRST_FLOWER_GIFT_KEY='lifespan_first_flower_gift_claimed_v1';
+  const FIRST_FLOWER_TOPUP_KEY='lifespan_first_flower_topup_v2';
   let v2BonusToastShown=false;
   function loadBotanicalState() {
     if(!B)return null;
     const raw=read(B.STORAGE_KEY,null);
     let synced=B.syncState(raw,app.today());
     let alreadyClaimed=false;
-    try{alreadyClaimed=localStorage.getItem(FIRST_FLOWER_GIFT_KEY)==='1';}catch{}
-    if(synced.v2BonusGranted||alreadyClaimed){
+    let topupDone=false;
+    try{
+      alreadyClaimed=localStorage.getItem(FIRST_FLOWER_GIFT_KEY)==='1';
+      topupDone=localStorage.getItem(FIRST_FLOWER_TOPUP_KEY)==='1';
+    }catch{}
+    const isUnbloomedStarter=!(synced.collection&&synced.collection.length)
+      &&!synced.holiday
+      &&(synced.bonusWaterCharges||0)===0
+      &&(synced.days||0)<14
+      &&!topupDone;
+    if((synced.v2BonusGranted||alreadyClaimed)&&!isUnbloomedStarter){
       if(!synced.v2BonusGranted)synced.v2BonusGranted=true;
       if(!alreadyClaimed){try{localStorage.setItem(FIRST_FLOWER_GIFT_KEY,'1');}catch{}}
     }else if(typeof B.grantV2UpdateWaterBonus==='function'){
-      const gifted=B.grantV2UpdateWaterBonus(synced,app.today(),14);
+      const giftAmount=Math.max(1,14-(synced.days||0));
+      if(isUnbloomedStarter)synced.v2BonusGranted=false;
+      const gifted=B.grantV2UpdateWaterBonus(synced,app.today(),giftAmount);
       synced=gifted.state;
-      try{localStorage.setItem(FIRST_FLOWER_GIFT_KEY,'1');}catch{}
+      try{
+        localStorage.setItem(FIRST_FLOWER_GIFT_KEY,'1');
+        localStorage.setItem(FIRST_FLOWER_TOPUP_KEY,'1');
+      }catch{}
       if(gifted.granted&&!v2BonusToastShown){
         v2BonusToastShown=true;
-        setTimeout(()=>app.toast('首次種花禮：已贈送 14 次澆水次數，點擊植物即可培育至完全體'),650);
+        setTimeout(()=>app.toast(`首次種花禮：已贈送 ${giftAmount} 次澆水次數，點擊植物即可培育至完全體`),650);
       }
     }
     if(JSON.stringify(raw)!==JSON.stringify(synced))localStorage.setItem(B.STORAGE_KEY,JSON.stringify(synced));
@@ -1296,9 +1311,14 @@ window.installExpiry110 = function (app) {
     }
     const canWaterNow=view.canWaterNow!==undefined?!!view.canWaterNow:!view.wateredToday;
     const bonusLeft=view.bonusWaterCharges||0;
+    const isHolidaySwitch=!!view.pendingHolidaySwitch;
+    const isFirstGuide=canWaterNow&&(isHolidaySwitch||(!view.isHoliday&&!(state.collection&&state.collection.length)&&view.days<14));
     const bg=$('homeBotanicalBg');
     if(bg){
-      const dropHint=canWaterNow?'<span class="botanical-drop-hint" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg></span>':'';
+      const guideText=isHolidaySwitch?'迎接節日花':(view.days===0?'點我澆水':`${view.days}/14`);
+      const dropHint=canWaterNow?(isFirstGuide
+        ?`<span class="botanical-drop-hint is-first-guide" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg><span class="botanical-drop-label">${guideText}</span></span>`
+        :'<span class="botanical-drop-hint" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg></span>'):'';
       let svgWrap=bg.querySelector('.botanical-svg-wrap');
       if(!svgWrap){
         bg.innerHTML='<span class="botanical-svg-wrap"></span>';
@@ -1459,7 +1479,7 @@ window.installExpiry110 = function (app) {
     const stageDesc=view.isHoliday
       ? (view.phase==='bloom'?`${view.holidayName}盛開中（完整盛開）`:view.phase==='afterglow'?'節後餘韻綻放（明日恢復常駐植物）':`距離${view.holidayName}還有 ${view.daysUntil} 天`)
       : (view.days>=14?'已達完整盛開，下次澆水將換種新植物':view.days>=7?'已進入開花期，每次澆水都會再多開一朵花，第 14 天完整盛開':'第 7 天初綻開花，第 14 天完整盛開並更換新植物');
-    open('今日植物與圖鑑',`<div class="botanical-modal-stage" style="--botanical-accent:${esc(view.accent)};--botanical-bloom:${esc(view.bloomColor)};color:${esc(view.accent)}">${B.renderBotanicalSvg(view)}</div><div class="botanical-modal-head"><h3>${esc(view.plantName)}</h3><span class="botanical-stage-tag">${esc(view.stageLabel)}</span></div><p class="botanical-detail-sub">${esc(meta.season?`${meta.season} · ${stageDesc}`:stageDesc)}</p><div class="botanical-progress-track"><div class="botanical-progress-fill" style="width:${pct}%;background:${esc(view.bloomColor)}"></div></div><div class="botanical-stats-row"><span>本輪進度：第 ${view.days}/${view.maxDays} 天</span><span>${(view.bonusWaterCharges||0)>0?`贈送澆水：${view.bonusWaterCharges} 次`:`累計照料：${state.totalWatered} 天`}</span></div>${sunlightBanner}${preferredShelf}<div class="botanical-lore-card">${meta.latinName?`<div class="botanical-lore-row"><span class="botanical-lore-label">學名</span><span class="botanical-lore-value" style="font-style:italic">${esc(meta.latinName)}</span></div>`:''}<div class="botanical-lore-row"><span class="botanical-lore-label">花語</span><span class="botanical-lore-value">${esc(meta.language||'')}</span></div><p class="botanical-lore-intro">${esc(meta.intro||'')}</p>${meta.story?`<p class="botanical-lore-story">${esc(meta.story)}</p>`:''}</div>${pausedLine}${noticeLine}<div class="botanical-gallery-section"><div class="botanical-gallery-header"><h4>全植物圖鑑</h4><span class="botanical-gallery-progress">已解鎖 ${totalUnlocked} / ${catalog.length}</span></div><h5 class="botanical-gallery-subhead">常駐花朵（${regularUnlocked} / ${regularCatalog.length}）</h5><div class="botanical-gallery-grid">${regularCatalog.map(renderCard).join('')}</div><h5 class="botanical-gallery-subhead">節日限定花朵（${holidayUnlocked} / ${holidayCatalog.length}）</h5><div class="botanical-gallery-grid">${holidayCatalog.map(renderCard).join('')}</div>${allVisitors.length?`<div class="botanical-gallery-header" style="margin-top:16px;"><h4>花間訪客圖鑑</h4><span class="botanical-gallery-progress">已遇見 ${visitorUnlocked} / ${allVisitors.length}</span></div><div class="botanical-gallery-grid">${allVisitors.map(renderVisitorCard).join('')}</div>`:''}</div>`,'botanicalDetail');
+    open('今日植物與圖鑑',`<div class="botanical-modal-stage" style="--botanical-accent:${esc(view.accent)};--botanical-bloom:${esc(view.bloomColor)};color:${esc(view.accent)}">${B.renderBotanicalSvg(view)}</div><div class="botanical-modal-head"><h3>${esc(view.plantName)}</h3><span class="botanical-stage-tag">${esc(view.stageLabel)}</span></div><p class="botanical-detail-sub">${esc(meta.season?`${meta.season} · ${stageDesc}`:stageDesc)}</p><div class="botanical-progress-track"><div class="botanical-progress-fill" style="width:${pct}%;background:${esc(view.bloomColor)}"></div></div><div class="botanical-stats-row"><span>本輪進度：第 ${view.days}/${view.maxDays} 天</span><span>保留澆水：${view.bonusWaterCharges||0} 次｜累計照料：${state.totalWatered} 天</span></div>${sunlightBanner}${preferredShelf}<div class="botanical-lore-card">${meta.latinName?`<div class="botanical-lore-row"><span class="botanical-lore-label">學名</span><span class="botanical-lore-value" style="font-style:italic">${esc(meta.latinName)}</span></div>`:''}<div class="botanical-lore-row"><span class="botanical-lore-label">花語</span><span class="botanical-lore-value">${esc(meta.language||'')}</span></div><p class="botanical-lore-intro">${esc(meta.intro||'')}</p>${meta.story?`<p class="botanical-lore-story">${esc(meta.story)}</p>`:''}</div>${pausedLine}${noticeLine}<div class="botanical-gallery-section"><div class="botanical-gallery-header"><h4>全植物圖鑑</h4><span class="botanical-gallery-progress">已解鎖 ${totalUnlocked} / ${catalog.length}</span></div><h5 class="botanical-gallery-subhead">常駐花朵（${regularUnlocked} / ${regularCatalog.length}）</h5><div class="botanical-gallery-grid">${regularCatalog.map(renderCard).join('')}</div><h5 class="botanical-gallery-subhead">節日限定花朵（${holidayUnlocked} / ${holidayCatalog.length}）</h5><div class="botanical-gallery-grid">${holidayCatalog.map(renderCard).join('')}</div>${allVisitors.length?`<div class="botanical-gallery-header" style="margin-top:16px;"><h4>花間訪客圖鑑</h4><span class="botanical-gallery-progress">已遇見 ${visitorUnlocked} / ${allVisitors.length}</span></div><div class="botanical-gallery-grid">${allVisitors.map(renderVisitorCard).join('')}</div>`:''}</div>`,'botanicalDetail');
     if($('btnClearPreferredFlower'))$('btnClearPreferredFlower').onclick=()=>{
       const cur=loadBotanicalState();
       const res=B.setPreferredFlower(cur,null);
@@ -1531,63 +1551,100 @@ window.installExpiry110 = function (app) {
       }
     } catch {}
   }
-  function createNoiseBuffer(ctx, duration = 0.35) {
+  let soundMasterNode=null;
+  function getSoundMaster(ctx) {
+    if(!ctx)return null;
+    if(soundMasterNode&&soundMasterNode.context===ctx)return soundMasterNode;
+    try {
+      const comp=ctx.createDynamicsCompressor();
+      comp.threshold.value=-16;
+      comp.knee.value=18;
+      comp.ratio.value=4;
+      comp.attack.value=0.005;
+      comp.release.value=0.16;
+      const lp=ctx.createBiquadFilter();
+      lp.type='lowpass';
+      lp.frequency.value=10500;
+      comp.connect(lp);
+      lp.connect(ctx.destination);
+      soundMasterNode=comp;
+      return comp;
+    } catch { return ctx.destination; }
+  }
+  function createNoiseBuffer(ctx, duration = 0.35, pink = true) {
     const len=Math.max(1,Math.floor(ctx.sampleRate*duration));
     const buf=ctx.createBuffer(1,len,ctx.sampleRate);
     const data=buf.getChannelData(0);
-    for(let i=0;i<len;i++)data[i]=Math.random()*2-1;
+    let b0=0,b1=0,b2=0;
+    for(let i=0;i<len;i++){
+      const w=Math.random()*2-1;
+      if(pink){
+        b0=0.997*b0+w*0.029;
+        b1=0.985*b1+w*0.032;
+        b2=0.950*b2+w*0.048;
+        data[i]=Math.max(-1,Math.min(1,(b0+b1+b2+w*0.18)*1.6));
+      } else {
+        data[i]=w;
+      }
+    }
     return buf;
+  }
+  function playBellPartial(ctx, out, freq, startTime, dur = 0.65, vol = 0.055, detuneRatio = 2.0) {
+    const osc=ctx.createOscillator(), sub=ctx.createOscillator(), g=ctx.createGain(), sg=ctx.createGain();
+    osc.type='sine';
+    sub.type='triangle';
+    osc.frequency.setValueAtTime(freq,startTime);
+    sub.frequency.setValueAtTime(freq*detuneRatio,startTime);
+    g.gain.setValueAtTime(0.0001,startTime);
+    g.gain.linearRampToValueAtTime(vol,startTime+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+    sg.gain.setValueAtTime(vol*0.22,startTime);
+    sg.gain.exponentialRampToValueAtTime(0.0001,startTime+dur*0.45);
+    osc.connect(g);sub.connect(sg);sg.connect(out);g.connect(out);
+    osc.start(startTime);sub.start(startTime);
+    osc.stop(startTime+dur+0.03);sub.stop(startTime+dur+0.03);
   }
   function playWaterSound(fullWatering = true) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime;
-      // 1. 柔和灑水氣流聲
-      const noiseDur=fullWatering?0.34:0.18;
+      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      // 1. 晨露細霧灑水氣流聲（粉紅噪音溫潤濾波）
+      const noiseDur=fullWatering?0.36:0.20;
       const noise=ctx.createBufferSource();
-      noise.buffer=createNoiseBuffer(ctx,noiseDur);
+      noise.buffer=createNoiseBuffer(ctx,noiseDur,true);
       const bp=ctx.createBiquadFilter();
       bp.type='bandpass';
-      bp.frequency.setValueAtTime(950,now);
-      bp.frequency.exponentialRampToValueAtTime(2200,now+noiseDur*0.75);
-      bp.Q.value=1.8;
+      bp.frequency.setValueAtTime(720,now);
+      bp.frequency.exponentialRampToValueAtTime(2400,now+noiseDur*0.78);
+      bp.Q.value=1.5;
       const nGain=ctx.createGain();
       nGain.gain.setValueAtTime(0.0001,now);
-      nGain.gain.linearRampToValueAtTime(fullWatering?0.09:0.055,now+0.04);
+      nGain.gain.linearRampToValueAtTime(fullWatering?0.095:0.06,now+0.045);
       nGain.gain.exponentialRampToValueAtTime(0.0001,now+noiseDur);
-      noise.connect(bp);bp.connect(nGain);nGain.connect(ctx.destination);
+      noise.connect(bp);bp.connect(nGain);nGain.connect(out);
       noise.start(now);noise.stop(now+noiseDur+0.02);
 
-      // 2. 清脆水滴聲（上揚音高模擬水珠落下）
+      // 2. 陶壺水珠共鳴聲（微幅音高滑升 + 泛音）
       const drops=fullWatering
-        ? [{t:0.04,f0:540,f1:1180,g:0.11},{t:0.15,f0:680,f1:1460,g:0.10},{t:0.27,f0:820,f1:1720,g:0.085}]
-        : [{t:0.03,f0:640,f1:1360,g:0.09},{t:0.13,f0:780,f1:1580,g:0.065}];
+        ? [{t:0.03,f0:490,f1:1120,g:0.095},{t:0.13,f0:620,f1:1380,g:0.088},{t:0.24,f0:780,f1:1680,g:0.075}]
+        : [{t:0.03,f0:580,f1:1260,g:0.08},{t:0.12,f0:720,f1:1490,g:0.06}];
       for(const d of drops){
         const osc=ctx.createOscillator(), g=ctx.createGain();
         osc.type='sine';
         osc.frequency.setValueAtTime(d.f0,now+d.t);
-        osc.frequency.exponentialRampToValueAtTime(d.f1,now+d.t+0.085);
+        osc.frequency.exponentialRampToValueAtTime(d.f1,now+d.t+0.078);
         g.gain.setValueAtTime(0.0001,now+d.t);
-        g.gain.linearRampToValueAtTime(d.g,now+d.t+0.012);
+        g.gain.linearRampToValueAtTime(d.g,now+d.t+0.01);
         g.gain.exponentialRampToValueAtTime(0.0001,now+d.t+0.11);
-        osc.connect(g);g.connect(ctx.destination);
+        osc.connect(g);g.connect(out);
         osc.start(now+d.t);osc.stop(now+d.t+0.13);
       }
 
-      // 3. 完整澆水時的輕柔滋養尾音
+      // 3. 完整澆水時的木質拇指琴滋養雙音（G5 + B5）
       if(fullWatering){
-        [1046.5,1318.5].forEach((freq,idx)=>{
-          const osc=ctx.createOscillator(), g=ctx.createGain();
-          const st=now+0.26+idx*0.065;
-          osc.type='sine';
-          osc.frequency.setValueAtTime(freq,st);
-          g.gain.setValueAtTime(0.0001,st);
-          g.gain.linearRampToValueAtTime(0.045,st+0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001,st+0.42);
-          osc.connect(g);g.connect(ctx.destination);
-          osc.start(st);osc.stop(st+0.45);
-        });
+        playBellPartial(ctx,out,783.99,now+0.25,0.44,0.042,2.0);
+        playBellPartial(ctx,out,987.77,now+0.31,0.48,0.038,2.0);
       }
     } catch {}
   }
@@ -1595,50 +1652,26 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime+0.14;
-      // 1. 第 14 天完整盛開：華麗金色豎琴琶音（C5 -> E5 -> G5 -> B5 -> D6 -> E6 -> G6 -> C7）
+      const now=ctx.currentTime+0.08, out=getSoundMaster(ctx);
+      // 原創植物盛開旋律（Lydian 利底亞調式：C5 - E5 - G5 - B5 - D6 - F#6 - G6 - C7）
       const arp=grand
-        ? [523.25,659.25,783.99,987.77,1174.66,1318.51,1567.98,2093.0]
-        : [783.99,987.77,1318.51,1567.98];
+        ? [523.25,659.25,783.99,987.77,1174.66,1479.98,1567.98,2093.0]
+        : [659.25,987.77,1479.98,1567.98];
       arp.forEach((freq,i)=>{
-        const t=now+i*(grand?0.068:0.06);
-        const osc=ctx.createOscillator(), overtone=ctx.createOscillator(), g=ctx.createGain();
-        osc.type='sine';
-        overtone.type='triangle';
-        osc.frequency.setValueAtTime(freq,t);
-        overtone.frequency.setValueAtTime(freq*2,t);
-        const peak=(grand?0.068:0.042)*(i===arp.length-1?1.2:1);
-        g.gain.setValueAtTime(0.0001,t);
-        g.gain.linearRampToValueAtTime(peak,t+0.018);
-        g.gain.exponentialRampToValueAtTime(0.0001,t+(grand?0.85:0.5));
-        const og=ctx.createGain();
-        og.gain.setValueAtTime(0.18,t);
-        osc.connect(g);overtone.connect(og);og.connect(g);g.connect(ctx.destination);
-        osc.start(t);overtone.start(t);
-        osc.stop(t+0.92);overtone.stop(t+0.92);
+        const t=now+i*(grand?0.065:0.058);
+        const peak=(grand?0.064:0.044)*(i===arp.length-1?1.18:1);
+        playBellPartial(ctx,out,freq,t,grand?0.92:0.55,peak,2.003);
       });
-      // 2. 溫暖和弦基底 + 星芒微光泛音（完整盛開慶祝感）
       if(grand){
-        [261.63,392.0,523.25].forEach(freq=>{
+        [261.63,392.0,659.25].forEach(freq=>{
           const pad=ctx.createOscillator(), pg=ctx.createGain();
           pad.type='sine';
-          pad.frequency.setValueAtTime(freq,now+0.06);
-          pg.gain.setValueAtTime(0.0001,now+0.06);
-          pg.gain.linearRampToValueAtTime(0.032,now+0.32);
-          pg.gain.exponentialRampToValueAtTime(0.0001,now+1.45);
-          pad.connect(pg);pg.connect(ctx.destination);
-          pad.start(now+0.06);pad.stop(now+1.5);
-        });
-        [2637.02,3135.96].forEach((freq,idx)=>{
-          const st=now+0.58+idx*0.11;
-          const sp=ctx.createOscillator(), sg=ctx.createGain();
-          sp.type='sine';
-          sp.frequency.setValueAtTime(freq,st);
-          sg.gain.setValueAtTime(0.0001,st);
-          sg.gain.linearRampToValueAtTime(0.026,st+0.015);
-          sg.gain.exponentialRampToValueAtTime(0.0001,st+0.52);
-          sp.connect(sg);sg.connect(ctx.destination);
-          sp.start(st);sp.stop(st+0.55);
+          pad.frequency.setValueAtTime(freq,now+0.05);
+          pg.gain.setValueAtTime(0.0001,now+0.05);
+          pg.gain.linearRampToValueAtTime(0.03,now+0.32);
+          pg.gain.exponentialRampToValueAtTime(0.0001,now+1.55);
+          pad.connect(pg);pg.connect(out);
+          pad.start(now+0.05);pad.stop(now+1.6);
         });
       }
     } catch {}
@@ -1647,69 +1680,40 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx||!view?.isHoliday)return;
     try {
-      const now=ctx.currentTime+0.14;
+      const now=ctx.currentTime+0.08, out=getSoundMaster(ctx);
       const hid=view.holidayId||view.speciesId||'';
       const eff=view.effect||'none';
       const isPeak=fullIntensity&&view.phase!=='prep';
-      const volScale=isPeak?1:0.65;
-      // 依不同節日氛圍演奏專屬旋律音色
-      const playNotes=(notes,opts={})=>{
-        const step=opts.step||0.085, wave=opts.wave||'sine', dur=opts.dur||0.65, vol=(opts.vol||0.065)*volScale;
+      const volScale=isPeak?1:0.68;
+      const playMotif=(notes,opts={})=>{
+        const step=opts.step||0.08, dur=opts.dur||0.72, vol=(opts.vol||0.058)*volScale, ratio=opts.ratio||2.0;
         notes.forEach((freq,i)=>{
-          const t=now+i*step;
-          const osc=ctx.createOscillator(), g=ctx.createGain();
-          osc.type=wave;
-          osc.frequency.setValueAtTime(freq,t);
-          if(opts.bend)osc.frequency.exponentialRampToValueAtTime(freq*opts.bend,t+dur*0.35);
-          g.gain.setValueAtTime(0.0001,t);
-          g.gain.linearRampToValueAtTime(vol*(i===notes.length-1?1.18:1),t+0.016);
-          g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-          osc.connect(g);g.connect(ctx.destination);
-          osc.start(t);osc.stop(t+dur+0.04);
+          playBellPartial(ctx,out,freq,now+i*step,dur,vol*(i===notes.length-1?1.16:1),ratio);
         });
       };
 
       if(hid==='christmas'||eff==='snow'){
-        // 聖誕節：清脆銀鈴音樂盒（E6-G#6-B6-E7）＋雪鈴微響
-        playNotes(isPeak?[659.25,830.61,987.77,1318.51,1661.22,1975.53]:[987.77,1318.51,1661.22],{step:0.075,wave:'sine',dur:0.75,vol:0.06});
-        if(isPeak){
-          const n=ctx.createBufferSource();n.buffer=createNoiseBuffer(ctx,0.22);
-          const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=5200;
-          const ng=ctx.createGain();
-          ng.gain.setValueAtTime(0.0001,now+0.12);
-          ng.gain.linearRampToValueAtTime(0.032,now+0.17);
-          ng.gain.exponentialRampToValueAtTime(0.0001,now+0.34);
-          n.connect(hp);hp.connect(ng);ng.connect(ctx.destination);
-          n.start(now+0.12);n.stop(now+0.36);
-        }
+        // 聖誕節：冬夜鋼片琴與雪鈴和鳴
+        playMotif(isPeak?[659.25,987.77,830.61,1318.51,1661.22,1975.53]:[987.77,1318.51,1661.22],{step:0.072,dur:0.8,vol:0.056,ratio:3.0});
       } else if(hid==='halloween'){
-        // 萬聖節：俏皮神秘鋼片琴小調樂句（A5-C6-E6-F6-E6-A6）
-        playNotes(isPeak?[880.0,1046.5,1318.51,1396.91,1318.51,1760.0]:[880.0,1046.5,1396.91,1318.51],{step:0.09,wave:'triangle',dur:0.52,vol:0.06});
+        // 萬聖節：神秘木琴小調音型
+        playMotif(isPeak?[880.0,1046.5,1244.51,1174.66,830.61,880.0]:[880.0,1046.5,1244.51,1174.66],{step:0.088,dur:0.48,vol:0.058,ratio:2.75});
       } else if(hid==='spring_festival'||hid==='lantern_festival'){
-        // 春節／元宵：喜慶東方五聲樂＋溫厚慶典鐘聲
-        playNotes(isPeak?[523.25,587.33,659.25,783.99,880.0,1046.5]:[523.25,659.25,783.99,1046.5],{step:0.075,wave:'triangle',dur:0.72,vol:0.068});
-        if(isPeak){
-          const gong=ctx.createOscillator(), gg=ctx.createGain();
-          gong.type='sine';
-          gong.frequency.setValueAtTime(261.63,now);
-          gg.gain.setValueAtTime(0.0001,now);
-          gg.gain.linearRampToValueAtTime(0.055,now+0.04);
-          gg.gain.exponentialRampToValueAtTime(0.0001,now+1.25);
-          gong.connect(gg);gg.connect(ctx.destination);
-          gong.start(now);gong.stop(now+1.3);
-        }
+        // 春節／元宵：慶典銅鐘＋五聲弦音
+        playMotif(isPeak?[783.99,880.0,1046.5,1174.66,1318.51,1567.98]:[783.99,1046.5,1318.51,1567.98],{step:0.074,dur:0.75,vol:0.06,ratio:2.0});
+        if(isPeak)playBellPartial(ctx,out,261.63,now,1.35,0.052,2.41);
       } else if(hid==='mid_autumn'||eff==='moonlight'){
-        // 中秋節：月夜古箏撥弦五聲滑奏（D5-E5-F#5-A5-B5-D6）
-        playNotes(isPeak?[587.33,659.25,739.99,880.0,987.77,1174.66]:[587.33,739.99,880.0,1174.66],{step:0.072,wave:'triangle',dur:0.88,vol:0.062});
+        // 中秋節：月夜古箏五聲流水
+        playMotif(isPeak?[587.33,739.99,880.0,987.77,1174.66,1479.98]:[587.33,880.0,1174.66],{step:0.076,dur:0.9,vol:0.056,ratio:2.0});
       } else if(hid==='new_year'||hid==='qixi'||eff==='starlight'){
-        // 元旦／七夕：璀璨星光九和弦豎琴
-        playNotes(isPeak?[523.25,659.25,783.99,987.77,1174.66,1567.98]:[659.25,783.99,1174.66,1567.98],{step:0.07,wave:'sine',dur:0.82,vol:0.062});
+        // 元旦／七夕：星夜晶鈴琶音
+        playMotif(isPeak?[523.25,783.99,987.77,1174.66,1318.51,1975.53]:[783.99,1174.66,1567.98],{step:0.068,dur:0.86,vol:0.056,ratio:3.0});
       } else if(hid==='valentine'||hid==='qingming'||hid==='mothers_day'||eff==='petals'){
-        // 情人節／清明／母親節：柔美花瓣八音盒圓舞音
-        playNotes(isPeak?[698.46,880.0,1046.5,1318.51,1760.0]:[698.46,1046.5,1318.51],{step:0.088,wave:'sine',dur:0.78,vol:0.058});
+        // 情人節／清明／母親節：柔美花瓣八音盒
+        playMotif(isPeak?[698.46,880.0,1046.5,1318.51,1567.98,1760.0]:[698.46,1046.5,1567.98],{step:0.084,dur:0.8,vol:0.054,ratio:2.0});
       } else {
-        // 端午／父親節及其他節日：清新暖陽和弦
-        playNotes(isPeak?[783.99,987.77,1174.66,1567.98]:[783.99,1174.66,1567.98],{step:0.08,wave:'sine',dur:0.72,vol:0.06});
+        // 端午／父親節及其他節日：暖陽大九和弦
+        playMotif(isPeak?[783.99,987.77,1174.66,1479.98,1567.98]:[783.99,1174.66,1567.98],{step:0.078,dur:0.74,vol:0.056,ratio:2.0});
       }
     } catch {}
   }
@@ -1717,18 +1721,18 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime;
-      // 輕盈雙音招呼聲（模擬小訪客振翅／輕鳴）
-      [{t:0,f0:880,f1:1174.66,g:0.065},{t:0.09,f0:1174.66,f1:1479.98,g:0.055}].forEach(n=>{
+      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      // 輕盈林間陶笛雙音（G5 -> B5 -> D6 微滑音）
+      [{t:0,f0:783.99,f1:987.77,g:0.058},{t:0.095,f0:987.77,f1:1174.66,g:0.05}].forEach(n=>{
         const osc=ctx.createOscillator(), g=ctx.createGain();
         osc.type='sine';
         osc.frequency.setValueAtTime(n.f0,now+n.t);
-        osc.frequency.exponentialRampToValueAtTime(n.f1,now+n.t+0.09);
+        osc.frequency.exponentialRampToValueAtTime(n.f1,now+n.t+0.075);
         g.gain.setValueAtTime(0.0001,now+n.t);
-        g.gain.linearRampToValueAtTime(n.g,now+n.t+0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001,now+n.t+0.24);
-        osc.connect(g);g.connect(ctx.destination);
-        osc.start(now+n.t);osc.stop(now+n.t+0.26);
+        g.gain.linearRampToValueAtTime(n.g,now+n.t+0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001,now+n.t+0.26);
+        osc.connect(g);g.connect(out);
+        osc.start(now+n.t);osc.stop(now+n.t+0.28);
       });
     } catch {}
   }
@@ -1737,39 +1741,58 @@ window.installExpiry110 = function (app) {
     if(!ctx)return;
     stopFortuneDrawAudio();
     try {
-      const now=ctx.currentTime;
+      const now=ctx.currentTime, out=getSoundMaster(ctx);
       const bus=ctx.createGain();
       bus.gain.setValueAtTime(1,now);
-      bus.connect(ctx.destination);
+      bus.connect(out);
       fortuneAudioBus=bus;
-      const hits=[0.02,0.12,0.23,0.34,0.46,0.57,0.70,0.81];
+
+      // 1. 祈福引磬起手式（清亮銅磬單音宣告開始搖籤）
+      playBellPartial(ctx,bus,659.25,now,0.85,0.048,2.76);
+
+      // 2. 14 記密集多層竹籤筒搖動聲（節奏漸進、強弱交錯，尾段收束）
+      const hits=[0.06,0.14,0.22,0.30,0.37,0.45,0.52,0.60,0.67,0.75,0.83,0.91,1.00,1.10];
       hits.forEach((offset,i)=>{
         const t=now+offset;
-        // 竹籤木質敲擊聲
+        const accent=(i%3===0)?1.22:0.88;
+
+        // 竹筒空腔低頻木共振
+        const bodyOsc=ctx.createOscillator(), bodyGain=ctx.createGain();
+        const bodyFreq=230+(i%4)*28;
+        bodyOsc.type='sine';
+        bodyOsc.frequency.setValueAtTime(bodyFreq,t);
+        bodyOsc.frequency.exponentialRampToValueAtTime(bodyFreq*0.66,t+0.055);
+        bodyGain.gain.setValueAtTime(0.0001,t);
+        bodyGain.gain.linearRampToValueAtTime(0.065*accent,t+0.006);
+        bodyGain.gain.exponentialRampToValueAtTime(0.0001,t+0.065);
+        bodyOsc.connect(bodyGain);bodyGain.connect(bus);
+        bodyOsc.start(t);bodyOsc.stop(t+0.075);
+
+        // 竹籤木質撞擊聲
         const osc=ctx.createOscillator(), g=ctx.createGain();
-        const base=720+(i%3)*145+Math.random()*90;
+        const base=680+(i%5)*118+Math.random()*75;
         osc.type='triangle';
         osc.frequency.setValueAtTime(base,t);
-        osc.frequency.exponentialRampToValueAtTime(base*0.58,t+0.045);
+        osc.frequency.exponentialRampToValueAtTime(base*0.54,t+0.042);
         g.gain.setValueAtTime(0.0001,t);
-        g.gain.linearRampToValueAtTime(0.085+(i%2)*0.025,t+0.006);
-        g.gain.exponentialRampToValueAtTime(0.0001,t+0.055);
+        g.gain.linearRampToValueAtTime(0.068*accent,t+0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001,t+0.052);
         osc.connect(g);g.connect(bus);
-        osc.start(t);osc.stop(t+0.065);
+        osc.start(t);osc.stop(t+0.06);
 
-        // 竹籤彼此碰撞的清脆高頻雜訊
+        // 竹片彼此碰撞的高頻清脆沙響
         const n=ctx.createBufferSource();
-        n.buffer=createNoiseBuffer(ctx,0.05);
+        n.buffer=createNoiseBuffer(ctx,0.048,false);
         const bp=ctx.createBiquadFilter();
         bp.type='bandpass';
-        bp.frequency.setValueAtTime(1850+(i%4)*260,t);
-        bp.Q.value=4.2;
+        bp.frequency.setValueAtTime(1950+(i%4)*320,t);
+        bp.Q.value=4.8;
         const ng=ctx.createGain();
         ng.gain.setValueAtTime(0.0001,t);
-        ng.gain.linearRampToValueAtTime(0.09,t+0.005);
-        ng.gain.exponentialRampToValueAtTime(0.0001,t+0.045);
+        ng.gain.linearRampToValueAtTime(0.078*accent,t+0.004);
+        ng.gain.exponentialRampToValueAtTime(0.0001,t+0.044);
         n.connect(bp);bp.connect(ng);ng.connect(bus);
-        n.start(t);n.stop(t+0.055);
+        n.start(t);n.stop(t+0.052);
       });
     } catch {}
   }
@@ -1778,37 +1801,55 @@ window.installExpiry110 = function (app) {
     if(!ctx)return;
     try {
       const now=ctx.currentTime;
-      const target=fortuneAudioBus||ctx.destination;
-      // 單支竹籤滑出聲
+      const target=fortuneAudioBus||getSoundMaster(ctx);
+      // 1. 靈籤滑出竹筒的氣流摩擦與竹管共鳴
       const osc=ctx.createOscillator(), g=ctx.createGain();
       osc.type='triangle';
-      osc.frequency.setValueAtTime(480,now);
-      osc.frequency.exponentialRampToValueAtTime(980,now+0.14);
+      osc.frequency.setValueAtTime(390,now);
+      osc.frequency.exponentialRampToValueAtTime(980,now+0.18);
       g.gain.setValueAtTime(0.0001,now);
-      g.gain.linearRampToValueAtTime(0.095,now+0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001,now+0.18);
+      g.gain.linearRampToValueAtTime(0.088,now+0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001,now+0.24);
       osc.connect(g);g.connect(target);
-      osc.start(now);osc.stop(now+0.2);
+      osc.start(now);osc.stop(now+0.26);
+
+      const n=ctx.createBufferSource();
+      n.buffer=createNoiseBuffer(ctx,0.18,true);
+      const bp=ctx.createBiquadFilter();
+      bp.type='bandpass';
+      bp.frequency.setValueAtTime(1250,now);
+      bp.frequency.exponentialRampToValueAtTime(2800,now+0.15);
+      bp.Q.value=2.2;
+      const ng=ctx.createGain();
+      ng.gain.setValueAtTime(0.0001,now);
+      ng.gain.linearRampToValueAtTime(0.06,now+0.02);
+      ng.gain.exponentialRampToValueAtTime(0.0001,now+0.18);
+      n.connect(bp);bp.connect(ng);ng.connect(target);
+      n.start(now);n.stop(now+0.19);
+
+      // 2. 出籤星芒三連清鈴（A5 -> D6 -> A6）
+      [880.0,1174.66,1760.0].forEach((freq,idx)=>{
+        playBellPartial(ctx,target,freq,now+0.12+idx*0.075,0.48,0.045,2.0);
+      });
     } catch {}
   }
   function playFortuneRevealSound() {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime;
-      // 溫潤五聲音階風鈴揭曉音（D5 -> F#5 -> A5 -> D6）
-      const notes=[587.33,739.99,880.0,1174.66];
-      notes.forEach((freq,i)=>{
-        const t=now+i*0.07;
-        const osc=ctx.createOscillator(), g=ctx.createGain();
-        osc.type='sine';
-        osc.frequency.setValueAtTime(freq,t);
-        g.gain.setValueAtTime(0.0001,t);
-        g.gain.linearRampToValueAtTime(i===notes.length-1?0.085:0.06,t+0.018);
-        g.gain.exponentialRampToValueAtTime(0.0001,t+0.55);
-        osc.connect(g);g.connect(ctx.destination);
-        osc.start(t);osc.stop(t+0.58);
+      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      // 1. 廟宇深沉銅缽共鳴基底（D4 + A4 非整數泛音）
+      playBellPartial(ctx,out,293.66,now,1.35,0.056,2.76);
+      playBellPartial(ctx,out,440.0,now+0.02,1.15,0.036,2.41);
+
+      // 2. 五聲竹風鈴雙層琶音（D5 -> E5 -> F#5 -> A5 -> D6 -> F#6 -> A6）
+      [587.33,659.25,739.99,880.0,1174.66,1479.98,1760.0].forEach((freq,i)=>{
+        playBellPartial(ctx,out,freq,now+0.06+i*0.062,0.72,i>=5?0.058:0.046,2.003);
       });
+
+      // 3. 展開捲軸金色微光尾韻（D7 + A7 星芒閃音）
+      playBellPartial(ctx,out,2349.32,now+0.48,0.68,0.026,2.0);
+      playBellPartial(ctx,out,3520.0,now+0.58,0.58,0.018,2.0);
     } catch {}
   }
   function bindRoleButtonKeydown(el, handler) {
@@ -1950,17 +1991,29 @@ window.installExpiry110 = function (app) {
       <g class="ft-cylinder-group">
         <!-- 籤筒後方暗部 -->
         <ellipse cx="90" cy="84" rx="34" ry="9.5" fill="#3b2615"/>
-        <!-- 5 支一般籤枝 -->
+        <!-- 15 支多層竹籤（後排 7 支 + 前排 7 支 + 中央抽出主籤） -->
         <g class="ft-sticks-bundle">
-          <g class="ft-stick-item st-1"><rect x="68" y="34" width="6.2" height="58" rx="3" transform="rotate(-11 71 64)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".9"/></g>
-          <g class="ft-stick-item st-2"><rect x="78" y="28" width="6.2" height="62" rx="3" transform="rotate(-4 81 60)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".9"/></g>
-          <g class="ft-stick-item st-3"><rect x="96" y="30" width="6.2" height="60" rx="3" transform="rotate(5 99 60)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".9"/></g>
-          <g class="ft-stick-item st-4"><rect x="106" y="36" width="6.2" height="56" rx="3" transform="rotate(12 109 64)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".9"/></g>
+          <g class="ft-stick-item st-5"><rect x="60" y="39" width="5.2" height="54" rx="2.6" transform="rotate(-18 63 66)" fill="#cca66c" stroke="#8a6234" stroke-width=".8"/></g>
+          <g class="ft-stick-item st-6"><rect x="69" y="33" width="5.4" height="58" rx="2.7" transform="rotate(-13 72 62)" fill="#d6b278" stroke="#8f6738" stroke-width=".8"/></g>
+          <g class="ft-stick-item st-7"><rect x="78" y="29" width="5.4" height="62" rx="2.7" transform="rotate(-7 81 60)" fill="#cfa96f" stroke="#8a6234" stroke-width=".8"/></g>
+          <g class="ft-stick-item st-8"><rect x="87" y="27" width="5.4" height="63" rx="2.7" transform="rotate(-1 90 58)" fill="#d8b57c" stroke="#8f6738" stroke-width=".8"/></g>
+          <g class="ft-stick-item st-9"><rect x="96" y="29" width="5.4" height="62" rx="2.7" transform="rotate(6 99 60)" fill="#cfa96f" stroke="#8a6234" stroke-width=".8"/></g>
+          <g class="ft-stick-item st-10"><rect x="105" y="33" width="5.4" height="58" rx="2.7" transform="rotate(12 108 62)" fill="#d6b278" stroke="#8f6738" stroke-width=".8"/></g>
+          <g class="ft-stick-item st-11"><rect x="114" y="39" width="5.2" height="54" rx="2.6" transform="rotate(18 117 66)" fill="#cca66c" stroke="#8a6234" stroke-width=".8"/></g>
+
+          <g class="ft-stick-item st-1"><rect x="64" y="35" width="5.8" height="57" rx="2.9" transform="rotate(-14 67 64)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".85"/><rect x="64" y="35" width="5.8" height="7" rx="2.5" transform="rotate(-14 67 64)" fill="#b34a3a" opacity=".78"/></g>
+          <g class="ft-stick-item st-2"><rect x="73" y="30" width="5.8" height="60" rx="2.9" transform="rotate(-9 76 60)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".85"/></g>
+          <g class="ft-stick-item st-12"><rect x="81" y="26" width="5.8" height="64" rx="2.9" transform="rotate(-4 84 58)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".85"/><rect x="81" y="26" width="5.8" height="7" rx="2.5" transform="rotate(-4 84 58)" fill="#b34a3a" opacity=".78"/></g>
+          <g class="ft-stick-item st-3"><rect x="94" y="27" width="5.8" height="63" rx="2.9" transform="rotate(4 97 58)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".85"/></g>
+          <g class="ft-stick-item st-13"><rect x="102" y="30" width="5.8" height="60" rx="2.9" transform="rotate(9 105 60)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".85"/><rect x="102" y="30" width="5.8" height="7" rx="2.5" transform="rotate(9 105 60)" fill="#b34a3a" opacity=".78"/></g>
+          <g class="ft-stick-item st-4"><rect x="110" y="35" width="5.8" height="57" rx="2.9" transform="rotate(14 113 64)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".85"/></g>
+          <g class="ft-stick-item st-14"><rect x="116" y="42" width="5.2" height="52" rx="2.6" transform="rotate(20 119 68)" fill="url(#ft_stick)" stroke="#9e7642" stroke-width=".8"/></g>
+
           <!-- 抽出的幸運主籤（紅金頂端） -->
           <g class="ft-stick-chosen">
-            <rect x="86.5" y="24" width="7.2" height="72" rx="3.4" fill="#fff3d1" stroke="#a67432" stroke-width="1"/>
-            <rect x="86.5" y="24" width="7.2" height="15" rx="3.4" fill="${bloom}"/>
-            <line x1="90.1" y1="44" x2="90.1" y2="66" stroke="#8f5d24" stroke-width="1.2" stroke-dasharray="3 3" opacity=".7"/>
+            <rect x="86.5" y="22" width="7.2" height="74" rx="3.4" fill="#fff5d8" stroke="#a67432" stroke-width="1"/>
+            <rect x="86.5" y="22" width="7.2" height="15" rx="3.4" fill="${bloom}"/>
+            <line x1="90.1" y1="42" x2="90.1" y2="66" stroke="#8f5d24" stroke-width="1.2" stroke-dasharray="3 3" opacity=".72"/>
           </g>
         </g>
         <!-- 籤筒本體 -->
@@ -1974,13 +2027,17 @@ window.installExpiry110 = function (app) {
         <rect x="78" y="116" width="24" height="32" rx="4" fill="#9c382c" stroke="#e6c07b" stroke-width="1.4"/>
         <text x="90" y="138" text-anchor="middle" fill="#fff4d6" font-size="16" font-weight="700" font-family="serif">運</text>
       </g>
-      <!-- 抽出時散發的微光線條 -->
-      <g class="ft-aura-rays" stroke="${bloom}" stroke-width="1.5" stroke-linecap="round">
-        <line x1="90" y1="4" x2="90" y2="14"/>
-        <line x1="62" y1="14" x2="69" y2="21"/>
-        <line x1="118" y1="14" x2="111" y2="21"/>
-        <line x1="50" y1="36" x2="60" y2="38"/>
-        <line x1="130" y1="36" x2="120" y2="38"/>
+      <!-- 抽出時散發的放射光芒與星點 -->
+      <g class="ft-aura-rays" stroke="${bloom}" stroke-width="1.6" stroke-linecap="round">
+        <line x1="90" y1="-2" x2="90" y2="10"/>
+        <line x1="72" y1="4" x2="77" y2="15"/>
+        <line x1="108" y1="4" x2="103" y2="15"/>
+        <line x1="56" y1="15" x2="65" y2="23"/>
+        <line x1="124" y1="15" x2="115" y2="23"/>
+        <line x1="44" y1="31" x2="56" y2="35"/>
+        <line x1="136" y1="31" x2="124" y2="35"/>
+        <circle cx="66" cy="8" r="1.8" fill="${bloom}" stroke="none"/>
+        <circle cx="114" cy="8" r="1.8" fill="${bloom}" stroke="none"/>
       </g>
     </svg>`;
   }
@@ -2315,7 +2372,7 @@ window.installExpiry110 = function (app) {
     if(!alreadyDrawn||forceAnimate){
       const meta=B.getSpeciesMeta(slip.plantId||slip.plantName);
       const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-      open('今日抽籤',`<div class="fortune-draw-stage is-shaking" id="fortuneDrawStage" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)}">${renderFortuneTubeSvg(meta)}<p class="fortune-draw-status" id="fortuneDrawStatus">正在搖動籤筒，替你抽出今日運勢…</p><button type="button" class="fortune-skip-btn" id="btnSkipFortuneDraw">立即揭曉</button></div>`,'dailySlipDraw');
+      open('今日抽籤',`<div class="fortune-draw-stage is-shaking" id="fortuneDrawStage" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)}"><span class="fortune-ritual-halo" aria-hidden="true"></span><span class="fortune-sparks" aria-hidden="true"><i class="fs1"></i><i class="fs2"></i><i class="fs3"></i><i class="fs4"></i><i class="fs5"></i><i class="fs6"></i><i class="fs7"></i><i class="fs8"></i><i class="fs9"></i><i class="fs10"></i><i class="fs11"></i><i class="fs12"></i></span>${renderFortuneTubeSvg(meta)}<p class="fortune-draw-status" id="fortuneDrawStatus">正在搖動籤筒，替你抽出今日運勢…</p><button type="button" class="fortune-skip-btn" id="btnSkipFortuneDraw">立即揭曉</button></div>`,'dailySlipDraw');
       if(!reduced)playFortuneShakeSound();
       if(navigator.vibrate)try{navigator.vibrate([12,45,14,45,18]);}catch{}
       const finishReveal=()=>{
@@ -2358,8 +2415,8 @@ window.installExpiry110 = function (app) {
           if(status)status.textContent=`抽出第 ${slip.fortune.stickNumber} 籤，展開今日運勢…`;
           playFortuneRiseSound();
           if(navigator.vibrate)try{navigator.vibrate(22);}catch{}
-        },920));
-        fortuneDrawTimers.push(setTimeout(finishReveal,1620));
+        },1150));
+        fortuneDrawTimers.push(setTimeout(finishReveal,2000));
       }
       return;
     }

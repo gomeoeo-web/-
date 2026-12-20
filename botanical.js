@@ -867,7 +867,10 @@
       state.transitionNotice = null;
     }
 
-    const ctx = getActiveHolidayContext(todayStr);
+    // 新手需先完成至少 1 株一般植物盛開並欣賞完當日盛開，才自動切換為節日限定花朵
+    const hasRegularBloom = state.collection.some(c => c.type === 'regular');
+    const justBloomedRegularToday = !state.holiday && state.days >= 14 && state.lastWateredDate === todayStr;
+    const ctx = (hasRegularBloom && !justBloomedRegularToday) ? getActiveHolidayContext(todayStr) : null;
 
     if (ctx) {
       const h = ctx.holiday;
@@ -952,7 +955,20 @@
     const unlimited = !!options.unlimited;
     const alreadyDoneDaily = isWateredToday(state, todayStr);
     let usedBonusCharge = false;
-    if (!unlimited && alreadyDoneDaily) {
+    const pendingHolidayCtx = (!state.holiday && state.days >= 14) ? getActiveHolidayContext(todayStr) : null;
+    const activeHolidayCtx = state.holiday ? getActiveHolidayContext(todayStr) : null;
+    const holidayAtCap = !!(activeHolidayCtx && state.holiday && (activeHolidayCtx.phase !== 'prep' || state.holiday.days >= 7));
+    if (!unlimited && holidayAtCap && alreadyDoneDaily) {
+      return {
+        state,
+        watered: false,
+        alreadyWatered: true,
+        message: activeHolidayCtx.phase === 'prep'
+          ? `「${viewBefore.plantName}」已含苞待放，已為你保留 ${state.bonusWaterCharges || 0} 次澆水留待節後使用`
+          : `今日已照料過${viewBefore.plantName}，靜靜欣賞即可${(state.bonusWaterCharges || 0) > 0 ? `（保留澆水 ${state.bonusWaterCharges} 次）` : ''}`
+      };
+    }
+    if (!unlimited && alreadyDoneDaily && !pendingHolidayCtx) {
       if ((state.bonusWaterCharges || 0) > 0) {
         state.bonusWaterCharges -= 1;
         usedBonusCharge = true;
@@ -973,6 +989,31 @@
     state.totalWatered += 1;
 
     let message = '';
+    if (pendingHolidayCtx) {
+      const prevSpecies = REGULAR_SPECIES[state.speciesIndex] || REGULAR_SPECIES[0];
+      state.speciesIndex = (state.speciesIndex + 1) % REGULAR_SPECIES.length;
+      state.days = 0;
+      const syncedHoliday = syncState(state, todayStr);
+      Object.assign(state, syncedHoliday);
+      if (state.holiday) {
+        state.holiday.days = pendingHolidayCtx.phase === 'prep' ? 1 : 7;
+        state.holiday.lastWateredDate = todayStr;
+        if (pendingHolidayCtx.phase === 'bloom' && !state.holiday.collected) {
+          state.holiday.collected = true;
+          addCollectionEntry(state, {
+            id: pendingHolidayCtx.holiday.id,
+            name: pendingHolidayCtx.holiday.plantName,
+            type: 'holiday',
+            holidayName: pendingHolidayCtx.holiday.name,
+            bloomedAt: todayStr
+          });
+        }
+      }
+      message = pendingHolidayCtx.phase === 'bloom'
+        ? `${pendingHolidayCtx.holiday.name}快樂，接續迎接「${pendingHolidayCtx.holiday.plantName}」盛開`
+        : `「${prevSpecies.name}」已收錄圖鑑，接續培育${pendingHolidayCtx.holiday.name}限定「${pendingHolidayCtx.holiday.plantName}」`;
+      return { state, watered: true, alreadyWatered: false, usedBonusCharge: false, bonusRemaining: state.bonusWaterCharges || 0, message };
+    }
     const ctx = getActiveHolidayContext(todayStr);
 
     if (ctx && state.holiday) {
@@ -1040,7 +1081,9 @@
     const ctx = getActiveHolidayContext(todayStr);
     const wateredToday = isWateredToday(state, todayStr);
     const bonusWaterCharges = state.bonusWaterCharges || 0;
-    const canWaterNow = !wateredToday || bonusWaterCharges > 0;
+    const pendingHolidaySwitch = !state.holiday && state.days >= 14 && !!ctx;
+    const holidayAtCap = !!(ctx && state.holiday && (ctx.phase !== 'prep' || state.holiday.days >= 7));
+    const canWaterNow = (!wateredToday && !holidayAtCap) || (bonusWaterCharges > 0 && !holidayAtCap) || pendingHolidaySwitch;
 
     if (ctx && state.holiday) {
       const h = ctx.holiday;
@@ -1114,6 +1157,8 @@
 
     return {
       isHoliday: false,
+      pendingHolidaySwitch,
+      holidayNoticeName: pendingHolidaySwitch ? ctx.holiday.name : '',
       speciesId: species.id,
       holidayId: null,
       holidayName: '',
@@ -1152,7 +1197,10 @@
   function getDailyCopy(inputState, items, todayStr, nowDate) {
     const state = syncState(inputState, todayStr);
     const view = describeView(state, todayStr);
-    const ctx = getActiveHolidayContext(todayStr);
+    // 新手需先完成至少 1 株一般植物盛開並欣賞完當日盛開，才自動切換為節日限定花朵
+    const hasRegularBloom = state.collection.some(c => c.type === 'regular');
+    const justBloomedRegularToday = !state.holiday && state.days >= 14 && state.lastWateredDate === todayStr;
+    const ctx = (hasRegularBloom && !justBloomedRegularToday) ? getActiveHolidayContext(todayStr) : null;
     const extraDay = getDateDayNotice(todayStr);
     const hour = nowDate instanceof Date ? nowDate.getHours() : 9;
     const greeting = hour < 11 ? '早安' : hour < 18 ? '午後安好' : '晚安';
@@ -2358,9 +2406,14 @@
     let bonusApplied = false;
     if (!alreadyGreetedToday && visitor.bonusGrowth) {
       const ctx = getActiveHolidayContext(todayStr);
-      if (ctx && state.holiday && ctx.phase === 'prep' && state.holiday.days < 7) {
-        state.holiday.days = Math.min(7, state.holiday.days + 1);
-        bonusApplied = true;
+      if (ctx && state.holiday) {
+        if (ctx.phase === 'prep' && state.holiday.days < 7) {
+          state.holiday.days = Math.min(7, state.holiday.days + 1);
+          bonusApplied = true;
+        } else {
+          state.bonusWaterCharges = Math.min(999, (state.bonusWaterCharges || 0) + 1);
+          bonusApplied = true;
+        }
       } else if (!state.holiday && state.days < 14) {
         state.days = Math.min(14, state.days + 1);
         bonusApplied = true;
@@ -2481,25 +2534,67 @@
   // 2. 每日抽籤「今日運勢與生活日籤」（Daily Fortune Draw）
   // ========================================================================
   const WEEKDAY_ZH = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-  // 台灣傳統公廟「六十甲子籤」真實對應籤號、干支、籤等與籤詩（精選 18 首正向吉籤）
+  // 台灣傳統公廟「六十甲子籤」完整 60 首（第 1 籤甲子～第 60 籤癸亥，涵蓋大吉／上吉／中吉／吉／小吉／中平／末吉／小凶／凶／大凶）
   const TEMPLE_FORTUNES = [
     { stickNumber: 1, ganzhi: '甲子', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '雲散見日、前途朗闊，萬事清吉平安', poem: '日出便見風雲散，光明清淨照世間，一向前途通大道，萬事清吉保平安。' },
-    { stickNumber: 2, ganzhi: '甲寅', level: '中吉', score: 4, badgeColor: '#c9882c', tagline: '春意將至、花苞欲吐，順勢而為自得清朗', poem: '於今此景正當時，看看欲吐百花魁，若能遇得春色到，一灑清吉脫塵埃。' },
+    { stickNumber: 2, ganzhi: '甲寅', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '春意將至、花苞欲吐，順勢而為自得清朗', poem: '於今此景正當時，看看欲吐百花魁，若能遇得春色到，一灑清吉脫塵埃。' },
     { stickNumber: 3, ganzhi: '甲辰', level: '上吉', score: 5, badgeColor: '#c9543c', tagline: '定心踏實、衣祿有餘，時來終會遇見好消息', poem: '勸君把定心莫虛，天註衣祿自有餘，和合重重常吉慶，時來終遇得明珠。' },
+    { stickNumber: 4, ganzhi: '甲午', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '先靜後動、穩住心神，小步前進也能見光', poem: '風恬浪靜可行舟，恰是中秋月一輪，凡事不須多憂慮，福祿自有慶家門。' },
+    { stickNumber: 5, ganzhi: '甲申', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '眼前微忙、宜守本分，莫急躁自能轉順', poem: '只恐前途命有變，勸君作急可宜先，且守長江無大事，命逢太白守身邊。' },
+    { stickNumber: 6, ganzhi: '甲戌', level: '小凶', score: 2, badgeColor: '#9e6b55', tagline: '風浪未定、宜守不宜衝，先把手邊事顧穩再說', poem: '風雲致雨落洋洋，天災時氣必有傷，命內此事難和合，更逢一足出外鄉。' },
     { stickNumber: 7, ganzhi: '乙丑', level: '上吉', score: 5, badgeColor: '#c9543c', tagline: '雲開月明、方向清晰，和合順心萬事皆成', poem: '雲開月出正分明，不須進退問前程，婚姻皆由天註定，和合清吉萬事成。' },
+    { stickNumber: 8, ganzhi: '乙卯', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '收成圓滿、家和萬事興，適合把重心放回日常', poem: '禾稻看看結成完，此事必定兩相全，回到家中寬心坐，妻兒鼓舞樂團圓。' },
+    { stickNumber: 9, ganzhi: '乙巳', level: '末吉', score: 2, badgeColor: '#8d7b68', tagline: '暫且緩行、少說多看，待時機成熟再出手', poem: '龍虎相隨在深山，君爾何須背後看，不知此去相愛愉，他日與我卻無干。' },
+    { stickNumber: 10, ganzhi: '乙未', level: '小凶', score: 2, badgeColor: '#9e6b55', tagline: '計畫易生變數，重要決定先緩一緩、多留後路', poem: '花開結子一半枯，可惜今年汝虛度，漸漸日落西山去，勸君不用向前途。' },
+    { stickNumber: 11, ganzhi: '乙酉', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '誠心相待、事緩則圓，踏實做事必有回報', poem: '靈雞漸漸見分明，凡事且看子丑寅，雲開月出照天下，郎君即便見太平。' },
     { stickNumber: 12, ganzhi: '乙亥', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '風浪漸平、安寧得進，身旁自有貴人相助', poem: '長江風浪漸漸靜，于今得進可安寧，必有貴人相扶助，凶事脫出見太平。' },
-    { stickNumber: 15, ganzhi: '丙辰', level: '中吉', score: 4, badgeColor: '#c9882c', tagline: '穩步蓄勢、靜待良機，好運正一步步靠近', poem: '八十原來是太公，看看晚景遇文王，目下緊事休相問，勸君且守待運通。' },
+    { stickNumber: 13, ganzhi: '丙子', level: '大凶', score: 1, badgeColor: '#6e3b3b', tagline: '宜靜不宜動、凡事多留一份謹慎，平安度過即是轉機', poem: '命中正逢羅孛關，用盡心機總未休，作福問神難得過，恰是行舟上高灘。' },
+    { stickNumber: 14, ganzhi: '丙寅', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '平心應對、無須多慮，日常瑣事自有條理', poem: '財中漸漸見分明，花開花謝結子成，寬心且看月中桂，郎君即便見太平。' },
+    { stickNumber: 15, ganzhi: '丙辰', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '穩步蓄勢、靜待良機，好運正一步步靠近', poem: '八十原來是太公，看看晚景遇文王，目下緊事休相問，勸君且守待運通。' },
+    { stickNumber: 16, ganzhi: '丙午', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '先難後易、不必心急，照著進度走自會柳暗花明', poem: '不須作福不須求，用盡心機總未休，陽世不知陰世事，官法如爐不自由。' },
+    { stickNumber: 17, ganzhi: '丙申', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '凡事留心、三思而行，安穩度過便是好日', poem: '舊恨重重未改為，家中禍患不臨身，須當謹防宜作福，龍蛇交會得和合。' },
+    { stickNumber: 18, ganzhi: '丙戌', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '貴人指引、撥雲見日，保持善念自得順遂', poem: '君問中間此言因，看看祿馬拱前程，若得貴人多得利，和合自有兩分明。' },
+    { stickNumber: 19, ganzhi: '丁丑', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '積善致福、心情舒展，細水長流最見安穩', poem: '富貴由命天註定，心高必然誤君期，不然且回依舊路，雲開月出自分明。' },
+    { stickNumber: 20, ganzhi: '丁卯', level: '凶', score: 1, badgeColor: '#8c4a4a', tagline: '心煩易失誤，少做多看、把身體照顧好最重要', poem: '前途功名未得意，只恐命內有交加，兩家必定防損失，勸君且退莫咨嗟。' },
     { stickNumber: 21, ganzhi: '丁巳', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '紅日當空、明亮照耀，貴人與好運悄然臨門', poem: '十方佛法有靈通，大難禍患不相同，紅日當空常照耀，還有貴人到家堂。' },
+    { stickNumber: 22, ganzhi: '丁未', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '順其自然、不強求結果，心情反而更踏實輕鬆', poem: '太公家業八十成，月出光輝四海明，命內自然逢大吉，茅屋中間百事亨。' },
+    { stickNumber: 23, ganzhi: '丁酉', level: '末吉', score: 2, badgeColor: '#8d7b68', tagline: '莫貪快功、先顧好眼前，休養生息反而得福', poem: '欲去長江水闊茫，前途未遂運未通，如今絲綸常在手，只恐魚水不相逢。' },
     { stickNumber: 24, ganzhi: '丁亥', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '月色清朗、浮雲盡散，前路平穩安泰無憂', poem: '月出光輝四海明，前途祿位見太平，浮雲掃退終無事，可保禍患不臨身。' },
+    { stickNumber: 25, ganzhi: '戊子', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '心不定則事難成，先靜下心再做決定最穩當', poem: '總是前途莫心勞，求神問聖枉是多，但看雞犬日過後，不須作福事如何。' },
     { stickNumber: 26, ganzhi: '戊寅', level: '上吉', score: 5, badgeColor: '#c9543c', tagline: '逢春及時、良機在握，看準心意便大方前行', poem: '選出牡丹第一枝，勸君折取莫遲疑，世間若問相知處，萬事逢春正及時。' },
+    { stickNumber: 27, ganzhi: '戊辰', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '寬心自在、無憂無慮，照自己節奏生活最舒服', poem: '君爾寬心且自由，門庭清吉家無憂，財寶自然終吉利，凡事無傷不用求。' },
+    { stickNumber: 28, ganzhi: '戊午', level: '小凶', score: 2, badgeColor: '#9e6b55', tagline: '環境多變、先收斂鋒芒，低調行事可避是非', poem: '於今莫作此當時，虎落平洋被犬欺，世間凡事何難定，千山萬水總相宜。' },
+    { stickNumber: 29, ganzhi: '戊申', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '枯木逢春、轉機已現，過去的努力正慢慢開花', poem: '枯木可惜逢春時，如今還在暗中藏，寬心且守風霜退，還君依舊作乾坤。' },
+    { stickNumber: 30, ganzhi: '戊戌', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '不爭一時、保持彈性，換個角度便見轉圜', poem: '漸漸看此月中和，過後須防未得高，改變顏色前途去，凡事必定見重勞。' },
     { stickNumber: 31, ganzhi: '己丑', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '綠柳蒼蒼、花果豐收，正是大展身手的好時節', poem: '綠柳蒼蒼正當時，任君此去作乾坤，花果結實無殘謝，福祿自有慶家門。' },
+    { stickNumber: 32, ganzhi: '己卯', level: '凶', score: 1, badgeColor: '#8c4a4a', tagline: '莫聽閒言、避開無謂紛擾，早點回家休息最好', poem: '龍虎相交在門前，此事必定兩相連，黃金忽然變成鐵，何用作福問神仙。' },
     { stickNumber: 33, ganzhi: '己巳', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '行舟穩妥、用心經營，不久便見水到渠成', poem: '欲去長江水闊茫，行舟把定未遭風，戶內用心再作福，看看魚水得相逢。' },
+    { stickNumber: 34, ganzhi: '己未', level: '小凶', score: 2, badgeColor: '#9e6b55', tagline: '勿貪小利、先守住本業，謹慎細心就不會出錯', poem: '危險高山行過盡，莫嫌此路有重重，若見蘭桂漸漸發，長蛇反轉變成龍。' },
+    { stickNumber: 35, ganzhi: '己酉', level: '末吉', score: 2, badgeColor: '#8d7b68', tagline: '先整理內部、少做冒險決定，靜待風向轉暖', poem: '此事何須用心機，前途變怪自然知，看看此去得和合，漸漸脫出見太平。' },
     { stickNumber: 36, ganzhi: '己亥', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '福澤深厚、安康順遂，放寬心自會迎來大吉', poem: '福如東海壽如山，君爾何須嘆苦難，命內自然逢大吉，祈保分明得平安。' },
     { stickNumber: 37, ganzhi: '庚子', level: '上吉', score: 5, badgeColor: '#c9543c', tagline: '運勢開朗、諸事有益，專注向前便得清吉', poem: '運逢得意身顯變，君爾身中皆有益，一向前途無難事，決意之中保清吉。' },
+    { stickNumber: 38, ganzhi: '庚寅', level: '末吉', score: 2, badgeColor: '#8d7b68', tagline: '事情尚未明朗，先別急著下結論，多觀察一天', poem: '名顯有意在中央，不須祈禱心自安，看看早晚日過後，即時得意在其間。' },
+    { stickNumber: 39, ganzhi: '庚辰', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '遇事沉著、保持耐心，傍晚後心情會更舒暢', poem: '意中若問神仙路，勸爾且退望高樓，寬心且守寬心坐，必然遇得貴人扶。' },
+    { stickNumber: 40, ganzhi: '庚午', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '平穩即福、少一點比較心，今天會過得很自在', poem: '平生富貴成祿位，君家門戶定光輝，此中必定無損失，夫妻百歲喜相隨。' },
     { stickNumber: 41, ganzhi: '庚申', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '好運到手、喜訊漸近，與人相處格外融洽', poem: '今行到手實難推，歌歌暢飲自徘徊，雞犬相聞消息近，婚姻夙世結成雙。' },
-    { stickNumber: 43, ganzhi: '辛丑', level: '上吉', score: 4, badgeColor: '#c9882c', tagline: '寬心不急、佳音在途，耐心等待必有回響', poem: '一年作事急如飛，君爾寬心莫遲疑，貴人還在千里外，音信月中漸漸知。' },
+    { stickNumber: 42, ganzhi: '庚戌', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '一勤天下無難事，照著步調走便得平安順遂', poem: '一重江水一重山，誰知此去路又難，任他改求終不過，是非終久未得安。' },
+    { stickNumber: 43, ganzhi: '辛丑', level: '上吉', score: 5, badgeColor: '#c9543c', tagline: '寬心不急、佳音在途，耐心等待必有回響', poem: '一年作事急如飛，君爾寬心莫遲疑，貴人還在千里外，音信月中漸漸知。' },
+    { stickNumber: 44, ganzhi: '辛卯', level: '中吉', score: 4, badgeColor: '#4e7c64', tagline: '客到門庭、人緣漸旺，適合聯絡久未見面的親友', poem: '客到前途多得利，君爾何故兩相疑，雖是中間逢進退，月出光輝得運時。' },
+    { stickNumber: 45, ganzhi: '辛巳', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '今日宜減法生活，少一點雜念便多一分清靜', poem: '花開今已結成果，富貴榮華終到老，君子小人相會合，萬事清吉莫煩惱。' },
     { stickNumber: 46, ganzhi: '辛未', level: '上吉', score: 5, badgeColor: '#c9543c', tagline: '明月高照、團圓圓滿，事業與日常皆喜安然', poem: '功名得意與君顯，前途富貴喜安然，若遇一輪明月照，十五團圓照滿天。' },
+    { stickNumber: 47, ganzhi: '辛酉', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '先苦後甘、付出終有回報，別忘了慰勞自己', poem: '君爾何須問聖跡，自己心中皆有益，于今且看月中旬，凶事脫出化成吉。' },
+    { stickNumber: 48, ganzhi: '辛亥', level: '末吉', score: 2, badgeColor: '#8d7b68', tagline: '勿聽流言、照顧好自己，平靜過完今天就是贏', poem: '陽世作事未和同，雲遮月色正朦朧，心中意欲前途去，只恐命內運未通。' },
+    { stickNumber: 49, ganzhi: '壬子', level: '凶', score: 1, badgeColor: '#8c4a4a', tagline: '事緩則圓、忌衝動爭執，退一步海闊天空', poem: '言語雖多不可從，風雲靜處未行龍，暗中終得明消息，君爾何須問重重。' },
+    { stickNumber: 50, ganzhi: '壬寅', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '小確幸藏在細節裡，留意身邊剛好的好消息', poem: '佛前發誓無異心，且看前途得好音，此物原來本是鐵，也能變化得成金。' },
+    { stickNumber: 51, ganzhi: '壬辰', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '正氣相隨、方向明確，踏實推進就有好結果', poem: '東西南北不堪行，前途此事正可當，勸君把定莫煩惱，家門自有保安康。' },
     { stickNumber: 52, ganzhi: '壬午', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '風雲際會、良機眼前，不必掛念自會順心', poem: '功名事業本由天，不須掛念意懸懸，若問中間遲與速，風雲際會在眼前。' },
+    { stickNumber: 53, ganzhi: '壬申', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '看清重點再行動，把力氣留在真正重要的事上', poem: '看君來問心中事，積善之家慶有餘，運亨財子雙雙至，指日喜氣溢門閭。' },
+    { stickNumber: 54, ganzhi: '壬戌', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '心定氣和、好運自然靠攏，適合完成收尾工作', poem: '孤燈寂寂夜沉沉，萬事清吉萬事成，若逢陰中有善果，燒得好香達神明。' },
+    { stickNumber: 55, ganzhi: '癸丑', level: '大凶', score: 1, badgeColor: '#6e3b3b', tagline: '諸事保守為上、暫緩重大決定，好好休息就是護身符', poem: '須知進退總虛言，看看發暗未必全，珠玉深藏還未變，心中但得枉徒然。' },
+    { stickNumber: 56, ganzhi: '癸卯', level: '小凶', score: 2, badgeColor: '#9e6b55', tagline: '心急容易出錯，放慢節奏、把細節多檢查一次', poem: '病中若得苦心勞，到底完全總未遭，去後不須回頭問，心中事務盡消磨。' },
+    { stickNumber: 57, ganzhi: '癸巳', level: '小吉', score: 3, badgeColor: '#6c8fb8', tagline: '勸君莫急、先理清思緒，順著直覺走就對了', poem: '勸君把定心莫虛，前途清吉得運時，到底中間無大事，又遇神仙守身邊。' },
+    { stickNumber: 58, ganzhi: '癸未', level: '中平', score: 3, badgeColor: '#7a756c', tagline: '不強求一步到位，把今天該做的事穩穩完成', poem: '蛇身欲變成龍頭，只恐命內運未通，久病且作寬心坐，言語雖多不可從。' },
+    { stickNumber: 59, ganzhi: '癸酉', level: '吉', score: 4, badgeColor: '#5c8a78', tagline: '有志竟成、專心致志，身邊的人會給你溫暖支持', poem: '有心作福莫遲疑，求名清吉正當時，此事必能成會合，財寶自然喜相隨。' },
     { stickNumber: 60, ganzhi: '癸亥', level: '大吉', score: 5, badgeColor: '#c9543c', tagline: '撥雲見月、本自清吉，用心積福必得大吉利', poem: '月出光輝本清吉，浮雲總是蔽蔭色，戶內用心再作福，當官分明大吉利。' }
   ];
   const LUCKY_COLORS = [
@@ -2564,6 +2659,27 @@
     '在平凡的一天裡替自己留一點秩序與餘裕，就是最好的禮物。'
   ];
 
+  const DAILY_DRAW_SEED_KEY = 'lifespan_daily_draw_seed_v1';
+  function getRandomUint32() {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return buf[0] >>> 0;
+    }
+    return Math.floor(Math.random() * 0x100000000) >>> 0;
+  }
+  function getOrCreateDailyDrawSeeds(dateStr) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(DAILY_DRAW_SEED_KEY) || 'null');
+      if (raw && raw.date === dateStr && Number.isInteger(raw.r1) && Number.isInteger(raw.r2)) {
+        return { r1: raw.r1 >>> 0, r2: raw.r2 >>> 0 };
+      }
+    } catch {}
+    const next = { date: dateStr, r1: getRandomUint32(), r2: getRandomUint32() };
+    try { localStorage.setItem(DAILY_DRAW_SEED_KEY, JSON.stringify(next)); } catch {}
+    return next;
+  }
+
   function generateDailySlip(inputState, items, todayStr, nowDate) {
     const state = syncState(inputState, todayStr);
     const dateStr = validDate(todayStr) ? todayStr : new Date().toISOString().slice(0, 10);
@@ -2588,9 +2704,10 @@
       .sort((a, b) => a.left - b.left);
     const pending = active.filter(it => it.usageState === 'pending');
 
-    const seed = hashSeed(`slip_${dateStr}`);
-    const seed2 = hashSeed(`fortune_${dateStr}_${meta.id}`);
-    // 對應真實公廟六十甲子籤（籤號、干支、籤等、籤詩完全一致）
+    const drawSeeds = getOrCreateDailyDrawSeeds(dateStr);
+    const seed = (hashSeed(`slip_${dateStr}`) ^ drawSeeds.r1) >>> 0;
+    const seed2 = (hashSeed(`fortune_${dateStr}_${meta.id}`) ^ drawSeeds.r2) >>> 0;
+    // 對應真實公廟六十甲子籤（每位使用者每日獨立隨機抽取，當日重複開啟維持一致）
     const fortuneBase = TEMPLE_FORTUNES[seed2 % TEMPLE_FORTUNES.length];
     const stickNumber = fortuneBase.stickNumber;
     const n1 = (seed % 39) + 1;
@@ -2600,7 +2717,7 @@
     const luckyColor = LUCKY_COLORS[(seed + 2) % LUCKY_COLORS.length];
     const luckyTime = LUCKY_TIMES[(seed2 >>> 2) % LUCKY_TIMES.length];
     const luckyDirection = LUCKY_DIRECTIONS[(seed >>> 3) % LUCKY_DIRECTIONS.length];
-    const clampScore = v => Math.max(3, Math.min(5, v));
+    const clampScore = v => Math.max(1, Math.min(5, v));
     const aspects = [
       { label: '整體運勢', score: fortuneBase.score, note: ASPECT_NOTES.overall[seed % ASPECT_NOTES.overall.length] },
       { label: '生活步調', score: clampScore(fortuneBase.score - ((seed2 % 3) === 0 ? 1 : 0)), note: ASPECT_NOTES.life[(seed2 >>> 1) % ASPECT_NOTES.life.length] },
@@ -2927,13 +3044,21 @@
     if (ctx && state.holiday) {
       if (ctx.phase === 'prep' && state.holiday.days < 7) {
         state.holiday.days = Math.min(7, state.holiday.days + 1);
+        const view = describeView(state, todayStr);
+        return {
+          state,
+          granted: true,
+          justFullBloom: view.stage === 'full_bloom',
+          message: `抽籤加碼！「${view.plantName}」澆水次數 +1（第 ${view.days}/${view.maxDays} 天）`
+        };
       }
+      state.bonusWaterCharges = Math.min(999, (state.bonusWaterCharges || 0) + 1);
       const view = describeView(state, todayStr);
       return {
         state,
         granted: true,
-        justFullBloom: view.stage === 'full_bloom',
-        message: `抽籤加碼！「${view.plantName}」澆水次數 +1（第 ${view.days}/${view.maxDays} 天）`
+        justFullBloom: false,
+        message: `抽籤加碼！「${view.plantName}」已達階段上限，已保留 1 次澆水（目前共 ${state.bonusWaterCharges} 次）`
       };
     }
 
@@ -2971,10 +3096,18 @@
     state.sunlightReason = String(reason || '用心照料日常物品').slice(0, 40);
 
     let bonusGrowth = false;
-    const ctx = getActiveHolidayContext(todayStr);
-    if (ctx && state.holiday && ctx.phase === 'prep' && state.holiday.days < 7) {
-      state.holiday.days = Math.min(7, state.holiday.days + 1);
-      bonusGrowth = true;
+    // 新手需先完成至少 1 株一般植物盛開並欣賞完當日盛開，才自動切換為節日限定花朵
+    const hasRegularBloom = state.collection.some(c => c.type === 'regular');
+    const justBloomedRegularToday = !state.holiday && state.days >= 14 && state.lastWateredDate === todayStr;
+    const ctx = (hasRegularBloom && !justBloomedRegularToday) ? getActiveHolidayContext(todayStr) : null;
+    if (ctx && state.holiday) {
+      if (ctx.phase === 'prep' && state.holiday.days < 7) {
+        state.holiday.days = Math.min(7, state.holiday.days + 1);
+        bonusGrowth = true;
+      } else {
+        state.bonusWaterCharges = Math.min(999, (state.bonusWaterCharges || 0) + 1);
+        bonusGrowth = true;
+      }
     } else if (!ctx && state.days < 14) {
       state.days = Math.min(14, state.days + 1);
       bonusGrowth = true;

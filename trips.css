@@ -19,18 +19,19 @@
 :root body .trips-page-root .trips-quick-action-btn {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-width: 0;
-  padding: 10px 10px;
+  padding: 11px 11px;
   background: var(--ios-surface) !important;
   border: 1px solid var(--ios-border) !important;
   border-radius: 22px !important;
   color: var(--ios-text-primary) !important;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
   transition: transform 170ms cubic-bezier(.22, 1, .36, 1), filter 150ms ease, border-color 160ms ease, box-shadow 170ms ease, background-color 160ms ease;
@@ -81,7 +82,8 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 13px 14px;
+  padding: 15px 14px;
+  contain: layout style;
   background: var(--ios-surface);
   border: 1px solid var(--ios-border);
   border-radius: var(--radius-card, 24px);
@@ -145,7 +147,7 @@
 }
 
 .trips-list-card-dates {
-  font-size: 14.4px;
+  font-size: 15.8px;
   color: var(--ios-text-secondary);
   line-height: 1.35;
 }
@@ -165,7 +167,7 @@
   background: var(--ios-surface-elevated);
   border: 1.5px solid var(--ios-border-strong);
   color: var(--ios-text-primary);
-  font-size: 13.2px;
+  font-size: 14.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -297,7 +299,7 @@
 
 .trips-heading-copy {
   margin: 0;
-  font-size: 13.8px;
+  font-size: 15.2px;
   color: var(--ios-text-secondary);
 }
 
@@ -318,8 +320,8 @@
   color: #ffffff !important;
   border: none !important;
   border-radius: 999px !important;
-  padding: 7px 13px;
-  font-size: 14.4px;
+  padding: 8px 14px;
+  font-size: 15.8px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -328,7 +330,7 @@
 }
 
 .trips-sync-pill {
-  font-size: 13.2px;
+  font-size: 14.5px;
   color: var(--ios-text-secondary);
   display: inline-flex;
   align-items: center;
@@ -420,7 +422,7 @@
   background: var(--ios-surface) !important;
   border: 1px solid var(--ios-border-strong) !important;
   color: var(--ios-text-primary) !important;
-  font-size: 14.4px;
+  font-size: 15.8px;
   font-weight: 700;
   font-family: inherit;
   display: inline-flex;
@@ -444,12 +446,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  padding: 8px 13px;
   border-radius: var(--radius-pill, 18px);
   background: var(--ios-surface);
   border: 1px solid var(--ios-border);
   color: var(--ios-text-secondary);
-  font-size: 14.4px;
+  font-size: 15.8px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -469,7 +471,7 @@
   height: 19px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 12.6px;
+  font-size: 15.3px;
   background: var(--ios-surface-elevated);
   color: var(--ios-text-primary);
 }
@@ -479,12 +481,105 @@
 }
 
 /* 免費開源地圖卡片 */
+.trips-map-sticky-slot {
+  width: 100%;
+}
 .trips-map-card {
+  box-sizing: border-box;
+  width: 100%;
   background: var(--ios-surface);
   border: 1px solid var(--ios-border);
   border-radius: var(--radius-card, 26px);
   overflow: hidden;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  transition: box-shadow 260ms cubic-bezier(.22, 1, .36, 1);
+}
+.trips-pinned-map-portal.trips-page-root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 80;
+  isolation: isolate;
+  display: block;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  box-sizing: border-box;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  transform: translate3d(0, var(--pin-top, 0px), 0);
+  will-change: transform;
+  transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.trips-pinned-map-portal.trips-page-root.is-instant {
+  transition: none;
+}
+.trips-pinned-map-portal.trips-page-root::before {
+  content: "";
+  position: absolute;
+  top: -180px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--app-header-background, #121212);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  opacity: 0;
+  transition: opacity 360ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: opacity;
+  transform: translateZ(0);
+}
+.trips-pinned-map-portal.trips-page-root.is-active::before {
+  opacity: 1;
+}
+:root[data-theme="light"] .trips-pinned-map-portal.trips-page-root::before {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22256%22%20height%3D%22256%22%20viewBox%3D%220%200%20256%20256%22%3E%3Cfilter%20id%3D%22paper%22%20x%3D%220%22%20y%3D%220%22%20width%3D%22100%25%22%20height%3D%22100%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.22%20.48%22%20numOctaves%3D%223%22%20seed%3D%2214%22%20stitchTiles%3D%22stitch%22%2F%3E%3CfeDiffuseLighting%20surfaceScale%3D%22.7%22%20diffuseConstant%3D%221%22%20lighting-color%3D%22white%22%3E%3CfeDistantLight%20azimuth%3D%22225%22%20elevation%3D%2255%22%2F%3E%3C%2FfeDiffuseLighting%3E%3CfeComponentTransfer%3E%3CfeFuncR%20type%3D%22linear%22%20slope%3D%223%22%20intercept%3D%22-1.95%22%2F%3E%3CfeFuncG%20type%3D%22linear%22%20slope%3D%223%22%20intercept%3D%22-1.95%22%2F%3E%3CfeFuncB%20type%3D%22linear%22%20slope%3D%223%22%20intercept%3D%22-1.95%22%2F%3E%3CfeFuncA%20type%3D%22linear%22%20slope%3D%22.36%22%2F%3E%3C%2FfeComponentTransfer%3E%3C%2Ffilter%3E%3Cpath%20fill%3D%22white%22%20filter%3D%22url(%23paper)%22%20d%3D%22M0%200h256v256H0z%22%2F%3E%3C%2Fsvg%3E"), linear-gradient(180deg, #e3ebdc 0%, #e3ebdc 1%, #e8eee2 18%, #eef1e8 34%, #f0f1e9 45%, #f3efe6 50%, #f3efe6 100%);
+  background-size: 256px 256px, 100% 100lvh;
+  background-repeat: repeat, no-repeat;
+  background-position: 0 0, 0 0;
+  background-blend-mode: soft-light, normal;
+  background-color: #f3efe6;
+}
+:root[data-platform="android"][data-theme="light"] .trips-pinned-map-portal.trips-page-root::before {
+  background-image: linear-gradient(180deg, #e3ebdc 0%, #e3ebdc 1%, #e8eee2 18%, #eef1e8 34%, #f0f1e9 45%, #f3efe6 50%, #f3efe6 100%);
+  background-size: 100% 100lvh;
+  background-repeat: no-repeat;
+  background-blend-mode: normal;
+}
+:root[data-theme="amoled"] .trips-pinned-map-portal.trips-page-root::before {
+  background-color: #000;
+}
+.trips-pinned-map-portal.trips-page-root[hidden] {
+  display: none !important;
+}
+.trips-pinned-map-portal.trips-page-root > .trips-map-card {
+  box-sizing: border-box;
+  margin-right: 0;
+  pointer-events: auto;
+  box-shadow: 0 10px 24px -6px rgba(61, 77, 54, 0.16);
+}
+:root:not([data-theme="light"]) .trips-pinned-map-portal.trips-page-root > .trips-map-card {
+  box-shadow: 0 10px 26px -6px rgba(0, 0, 0, 0.55);
+}
+@media (prefers-reduced-motion: reduce) {
+  .trips-map-card,
+  .trips-pinned-map-portal.trips-page-root,
+  .trips-pinned-map-portal.trips-page-root::before {
+    transition: none !important;
+  }
+}
+
+/* 行程景點往上滑進地圖下方時的收合景深特效 */
+#tripsPanelSchedule :is(.trips-route-bar, .trips-stop-card, .trips-leg-row, .trips-add-next-btn)[data-dock-tuck="1"] {
+  transform-origin: center top;
+  transform: translate3d(0, var(--dock-y, 0px), 0) scale(var(--dock-scale, 1));
+  opacity: var(--dock-opacity, 1);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 160ms ease !important;
+  will-change: transform, opacity;
 }
 [data-theme="light"] .trips-map-card {
   box-shadow: 0 6px 18px rgba(85, 72, 56, 0.08);
@@ -500,7 +595,7 @@
   flex-wrap: wrap;
 }
 .trips-map-title {
-  font-size: 14.4px;
+  font-size: 15.8px;
   font-weight: 700;
   color: var(--ios-text-secondary);
 }
@@ -517,8 +612,8 @@
   background: var(--ios-surface-elevated);
   color: var(--ios-text-primary);
   border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 13.2px;
+  padding: 6px 11px;
+  font-size: 16.0px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -544,28 +639,137 @@
   padding: 7px 12px;
   background: var(--progress-normal, #355c50);
   color: #ffffff;
-  font-size: 13.8px;
+  font-size: 15.2px;
   text-align: center;
 }
 
+.trips-map-canvas-wrap {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
 .trips-map-canvas {
   width: 100%;
   height: 225px;
-  background: var(--ios-surface-secondary);
+  background: #e8f0f7;
   position: relative;
   z-index: 1;
-  transition: height 280ms cubic-bezier(.22, 1, .36, 1);
   touch-action: none;
 }
-[data-theme="dark"] .trips-map-canvas .leaflet-tile-pane,
-[data-theme="amoled"] .trips-map-canvas .leaflet-tile-pane {
-  filter: brightness(0.84) contrast(1.06) saturate(0.86);
+.trips-map-canvas .leaflet-tile-pane {
+  /* 保留水域淡藍、綠地柔和綠與道路層次，同時微降飽和度避免背景道路與導航路線搶色 */
+  filter: saturate(0.84) brightness(1.03) contrast(0.97);
 }
-.trips-map-card.expanded .trips-map-canvas {
-  height: 380px;
+.trips-map-icon-btn {
+  width: 32px;
+  height: 30px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.trips-map-icon-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+.trips-map-fab-stack {
+  position: absolute;
+  right: 10px;
+  bottom: 24px;
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trips-map-fab {
+  width: 36px;
+  height: 36px;
+  border-radius: 50% !important;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.94);
+  color: #24332d;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+.trips-map-fab svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.trips-map-fab.is-locating {
+  color: #0a84ff;
+  animation: tripsSyncPulse 0.9s ease-in-out infinite alternate;
+}
+.trips-user-loc-dot {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0a84ff;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(10, 132, 255, 0.55);
+  position: relative;
+}
+.trips-user-loc-pulse {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  background: rgba(10, 132, 255, 0.28);
+  animation: tripsLiveHalo 2.2s ease-out infinite;
+  pointer-events: none;
+}
+
+/* 全螢幕地圖模式 */
+body.trips-map-fullscreen-open {
+  overflow: hidden !important;
+}
+.trips-pinned-map-portal.is-fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 11500 !important;
+  padding: 0 !important;
+  transform: none !important;
+  will-change: auto;
+  background: var(--ios-surface, #ffffff);
+  pointer-events: auto !important;
+  display: flex !important;
+  flex-direction: column;
+}
+.trips-pinned-map-portal.is-fullscreen::before {
+  display: none !important;
+}
+.trips-map-card.is-fullscreen {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  display: flex;
+  flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--ios-surface, #ffffff);
+}
+.trips-map-card.is-fullscreen .trips-map-canvas {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+}
+.trips-map-card.is-fullscreen .trips-map-fab-stack {
+  right: 14px;
+  bottom: max(28px, calc(18px + env(safe-area-inset-bottom, 0px)));
 }
 
 .trips-num-marker {
+  box-sizing: border-box;
   background: #355c50;
   border: 2.5px solid #ffffff;
   color: #ffffff;
@@ -576,7 +780,7 @@
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 14.4px;
+  font-size: 15.8px;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
   font-family: 'jf-openhuninn', sans-serif;
   transition: transform 240ms cubic-bezier(.34, 1.56, .64, 1), background-color 180ms ease, box-shadow 220ms ease;
@@ -585,6 +789,29 @@
   background: #0a84ff;
   transform: scale(1.18);
   box-shadow: 0 0 0 6px rgba(10, 132, 255, 0.24), 0 4px 12px rgba(10, 132, 255, 0.45);
+}
+.trips-transit-stop-badge {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.trips-transit-stop-badge svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+.trips-transit-stop-badge.is-dimmed {
+  opacity: 0.55;
+}
+.trips-transit-stop-badge.is-focused {
+  transform: scale(1.12);
 }
 
 /* 交通模式與出發時間 */
@@ -619,8 +846,8 @@
   background: transparent;
   color: var(--ios-text-secondary);
   border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 13.8px;
+  padding: 6px 11px;
+  font-size: 15.2px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -635,13 +862,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13.8px;
+  font-size: 15.2px;
   color: var(--ios-text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
 }
 :root body .trips-page-root .trips-time-input {
-  display: block !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   width: auto !important;
   min-width: 108px;
   height: 34px !important;
@@ -654,11 +883,11 @@
   -webkit-text-fill-color: var(--ios-text-primary) !important;
   border: 1px solid var(--ios-border-strong) !important;
   border-radius: 10px !important;
-  padding: 5px 10px !important;
+  padding: 0 10px !important;
   font-size: 15.5px !important;
   font-weight: 600 !important;
   font-family: inherit;
-  text-align: left !important;
+  text-align: center !important;
   color-scheme: light;
 }
 :root body .trips-page-root .trips-time-input::-webkit-datetime-edit,
@@ -669,10 +898,18 @@
 :root body .trips-page-root .trips-time-input::-webkit-datetime-edit-text {
   color: var(--ios-text-primary) !important;
   -webkit-text-fill-color: var(--ios-text-primary) !important;
+  text-align: center !important;
 }
 :root body .trips-page-root .trips-time-input::-webkit-date-and-time-value {
-  display: block !important;
-  text-align: left !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: normal !important;
+  text-align: center !important;
   color: var(--ios-text-primary) !important;
   -webkit-text-fill-color: var(--ios-text-primary) !important;
 }
@@ -687,14 +924,14 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 13.8px;
+  font-size: 15.2px;
   color: var(--ios-text-secondary);
   padding-top: 6px;
   border-top: 1px solid var(--ios-border);
 }
 
 .trips-provider-pill {
-  font-size: 12.6px;
+  font-size: 15.3px;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--ios-surface-elevated);
@@ -720,11 +957,12 @@
   background: var(--ios-surface);
   border: 1px solid var(--ios-border);
   border-radius: var(--radius-subcard, 18px);
-  padding: 12px 13px;
+  padding: 14px 13px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   cursor: pointer;
+  contain: layout style;
   transition: border-color 0.18s ease;
 }
 .trips-stop-card.active {
@@ -742,7 +980,7 @@
   border-radius: 50%;
   background: var(--progress-normal, #355c50);
   color: #ffffff;
-  font-size: 14.4px;
+  font-size: 15.8px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -764,7 +1002,7 @@
   color: var(--ios-text-primary);
 }
 .trips-stop-time {
-  font-size: 13.2px;
+  font-size: 16.0px;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 999px;
@@ -778,7 +1016,7 @@
   background: rgba(82, 121, 111, 0.14);
 }
 .trips-stop-addr {
-  font-size: 13.8px;
+  font-size: 15.2px;
   color: var(--ios-text-secondary);
   margin-top: 2px;
   white-space: nowrap;
@@ -786,7 +1024,7 @@
   text-overflow: ellipsis;
 }
 .trips-stop-note {
-  font-size: 13.8px;
+  font-size: 15.2px;
   color: var(--ios-text-primary);
   background: var(--ios-surface-secondary);
   padding: 7px 10px;
@@ -815,8 +1053,8 @@
   border: 1px solid var(--ios-border);
   color: var(--ios-text-secondary);
   border-radius: 10px;
-  padding: 5px 10px;
-  font-size: 13.8px;
+  padding: 6px 11px;
+  font-size: 15.2px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -824,8 +1062,8 @@
   touch-action: manipulation;
 }
 .trips-soft-btn.trips-order-btn {
-  min-width: 34px;
-  min-height: 30px;
+  min-width: 38px;
+  min-height: 33px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -839,7 +1077,8 @@
 }
 [data-theme="light"] .trips-soft-btn.gmap { color: #26648e; }
 .trips-soft-btn.danger { color: var(--progress-expired, #d87870); }
-:root body .trips-page-root .trips-soft-btn.danger.confirm-active {
+:root body .trips-page-root .trips-soft-btn.danger.confirm-active,
+:root body #tripsPageRoot .trips-soft-btn.danger.confirm-active {
   background: #d94b43 !important;
   border-color: #d94b43 !important;
   color: #ffffff !important;
@@ -864,7 +1103,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 13.8px;
+  font-size: 15.2px;
 }
 .trips-leg-main {
   display: flex;
@@ -879,19 +1118,58 @@
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
-  font-size: 12.6px;
+  font-size: 15.3px;
   color: var(--ios-text-secondary);
 }
 .trips-transit-chip {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
+  border: none;
   border-radius: 999px;
-  font-size: 12.6px;
+  font-size: 15.3px;
   font-weight: 600;
+  font-family: inherit;
   color: #ffffff;
   background: #3b7ea1;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 160ms ease, box-shadow 160ms ease;
+}
+.trips-transit-chip:active {
+  transform: scale(0.95);
+}
+.trips-transit-chip.is-step-focused {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--progress-normal, #355c50);
+  transform: scale(1.03);
+}
+.trips-transit-chip.is-step-dimmed,
+.trips-walk-chip.is-step-dimmed {
+  opacity: 0.42;
+}
+.trips-walk-chip {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(59, 111, 182, 0.12);
+  color: #3b6fb6;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 160ms ease, box-shadow 160ms ease;
+}
+.trips-walk-chip:active {
+  transform: scale(0.95);
+}
+.trips-walk-chip.is-step-focused {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #3b6fb6;
+  transform: scale(1.03);
 }
 
 .trips-empty-box {
@@ -904,6 +1182,28 @@
   font-size: 15px;
   line-height: 1.6;
 }
+.trips-empty-plus-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  border: 1px solid var(--ios-border-strong);
+  background: var(--ios-surface-elevated);
+  color: var(--progress-normal, #355c50);
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(.22, 1, .36, 1), background-color 160ms ease;
+}
+.trips-empty-plus-btn:active {
+  transform: scale(0.94);
+}
+.trips-empty-hint {
+  margin: 0;
+  color: var(--ios-text-secondary);
+  font-size: 14.5px;
+}
 :root body .trips-page-root .trips-empty-cta,
 :root body #tripsSheetsHost .trips-btn-primary {
   background: var(--progress-normal, #355c50) !important;
@@ -913,7 +1213,7 @@
 .trips-empty-cta {
   margin-top: 12px;
   border-radius: 999px;
-  padding: 9px 18px;
+  padding: 10px 20px;
   font-size: 15.5px;
   font-weight: 600;
   font-family: inherit;
@@ -923,7 +1223,7 @@
 :root body .trips-page-root .trips-add-next-btn {
   width: 100%;
   margin-top: 4px;
-  padding: 13px 16px;
+  padding: 15px 18px;
   border-radius: var(--radius-subcard, 18px);
   border: 1.5px dashed var(--ios-border-strong) !important;
   background: var(--ios-surface) !important;
@@ -952,9 +1252,7 @@
 .trips-sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.42);
   z-index: 12000;
   display: none;
   align-items: flex-end;
@@ -962,18 +1260,18 @@
 }
 .trips-sheet-backdrop.open {
   display: flex;
-  animation: tripsScrimIn 190ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: tripsScrimIn var(--motion-exit, 160ms) var(--motion-ease, cubic-bezier(.22, .72, .18, 1)) both;
 }
 .trips-sheet-backdrop.open .trips-sheet {
-  animation: tripsSheetSlideUp 240ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: tripsSheetSlideUp var(--motion-duration, 220ms) var(--motion-ease, cubic-bezier(.22, .72, .18, 1)) both;
 }
 .trips-sheet-backdrop.is-closing {
   display: flex;
   pointer-events: none !important;
-  animation: tripsScrimOut 160ms ease-in forwards !important;
+  animation: tripsScrimOut var(--motion-exit, 160ms) ease-in forwards !important;
 }
 .trips-sheet-backdrop.is-closing .trips-sheet:not(.trips-sheet-gesture) {
-  animation: tripsSheetSlideDown 160ms cubic-bezier(.4, 0, 1, 1) forwards !important;
+  animation: tripsSheetSlideDown var(--motion-exit, 160ms) cubic-bezier(.4, 0, 1, 1) forwards !important;
 }
 .trips-sheet.trips-sheet-gesture {
   animation: none !important;
@@ -1041,39 +1339,53 @@
   padding: 10px 12px;
   font-size: 16.1px;
   font-family: inherit;
+  text-align: center;
   outline: none;
 }
 :root body #tripsSheetsHost input[type="date"].trips-input,
 :root body #tripsSheetsHost input[type="time"].trips-input {
-  display: block !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   height: 42px !important;
   min-height: 42px !important;
   line-height: normal !important;
-  padding: 8px 12px !important;
+  padding: 0 12px !important;
   background: var(--ios-surface-elevated) !important;
   background-color: var(--ios-surface-elevated) !important;
   color: var(--ios-text-primary) !important;
   -webkit-text-fill-color: var(--ios-text-primary) !important;
   border: 1px solid var(--ios-border-strong) !important;
   border-radius: 14px !important;
-  text-align: left !important;
+  text-align: center !important;
   color-scheme: light;
 }
 :root body #tripsSheetsHost input[type="date"].trips-input::-webkit-datetime-edit,
-:root body #tripsSheetsHost input[type="time"].trips-input::-webkit-datetime-edit,
-:root body #tripsSheetsHost input[type="date"].trips-input::-webkit-date-and-time-value,
-:root body #tripsSheetsHost input[type="time"].trips-input::-webkit-date-and-time-value {
-  display: block !important;
-  text-align: left !important;
+:root body #tripsSheetsHost input[type="time"].trips-input::-webkit-datetime-edit {
+  text-align: center !important;
   color: var(--ios-text-primary) !important;
   -webkit-text-fill-color: var(--ios-text-primary) !important;
 }
-.trips-textarea { min-height: 76px; resize: vertical; }
+:root body #tripsSheetsHost input[type="date"].trips-input::-webkit-date-and-time-value,
+:root body #tripsSheetsHost input[type="time"].trips-input::-webkit-date-and-time-value {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: normal !important;
+  text-align: center !important;
+  color: var(--ios-text-primary) !important;
+  -webkit-text-fill-color: var(--ios-text-primary) !important;
+}
+.trips-textarea { min-height: 76px; resize: vertical; text-align: left; }
 .trips-input:focus, .trips-textarea:focus { border-color: var(--progress-normal, #355c50); }
 
 .trips-btn-primary {
   border-radius: 14px;
-  padding: 10px 15px;
+  padding: 11px 17px;
   font-size: 15.5px;
   font-weight: 600;
   font-family: inherit;
@@ -1085,7 +1397,7 @@
   color: var(--ios-text-primary);
   border: 1px solid var(--ios-border-strong);
   border-radius: 14px;
-  padding: 10px 14px;
+  padding: 11px 16px;
   font-size: 15px;
   font-weight: 600;
   font-family: inherit;
@@ -1145,9 +1457,11 @@
 .trips-field {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 5px;
-  font-size: 14.4px;
+  font-size: 15.8px;
   color: var(--ios-text-secondary);
+  text-align: left;
 }
 
 .trips-member-manage-row {
@@ -1162,7 +1476,7 @@
 }
 
 .trips-hint {
-  font-size: 13.8px;
+  font-size: 15.2px;
   color: var(--ios-text-secondary);
   line-height: 1.5;
 }
@@ -1348,17 +1662,25 @@
 
 /* 4. 卡片、時間軸、路段、搜尋結果與狀態微動效 */
 .trips-list-card.is-entering {
-  animation: tripsCardEnter 230ms cubic-bezier(.22, 1, .36, 1) var(--stagger-delay, 0ms) both;
+  animation: tripsCardEnter var(--motion-duration, 220ms) var(--motion-ease, cubic-bezier(.22, .72, .18, 1)) var(--stagger-delay, 0ms) both;
 }
 .trips-stop-card {
-  transition: transform 170ms cubic-bezier(.22, 1, .36, 1), border-color 180ms ease, box-shadow 180ms ease, background-color 160ms ease;
+  transition: scale var(--motion-press, 120ms) var(--motion-ease, cubic-bezier(.22, .72, .18, 1)), transform var(--motion-press, 120ms) var(--motion-ease, cubic-bezier(.22, .72, .18, 1)), border-color var(--motion-exit, 160ms) ease, box-shadow var(--motion-exit, 160ms) ease, background-color var(--motion-exit, 160ms) ease;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.trips-stop-card.is-dragging {
+  touch-action: none;
+  position: relative;
+  z-index: 20;
 }
 .trips-stop-card:hover {
   border-color: var(--ios-border-strong);
 }
 .trips-stop-card:active {
-  transform: scale(0.988);
-  scale: 1 !important;
+  scale: 0.995 !important;
+  transform: none;
 }
 .trips-stop-card.active {
   border-color: var(--progress-normal, #355c50);
@@ -1804,8 +2126,8 @@
   background: transparent;
   color: var(--ios-text-secondary);
   border-radius: 999px;
-  padding: 7px 6px;
-  font-size: 14.4px;
+  padding: 8px 7px;
+  font-size: 15.8px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
@@ -1824,7 +2146,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 12.1px;
+  font-size: 14.6px;
   font-weight: 700;
   background: var(--ios-surface-elevated);
   color: var(--ios-text-secondary);
@@ -1869,6 +2191,71 @@
 }
 
 /* 快速停留時間膠囊與選擇器 */
+.trips-edit-place-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-top: 2px;
+}
+.trips-edit-place-results:empty {
+  display: none;
+}
+.trips-stop-card {
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+.trips-stop-card.is-dragging {
+  position: relative;
+  z-index: 30;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
+  border-color: var(--progress-normal, #355c50);
+  opacity: 0.96;
+  touch-action: none;
+  transition: box-shadow 150ms ease, border-color 150ms ease !important;
+}
+.trips-stop-card.is-drag-shifted {
+  opacity: 0.88;
+}
+.trips-stop-card.is-drop-before {
+  border-top-color: var(--progress-normal, #355c50);
+  box-shadow: 0 -4px 0 0 var(--progress-normal, #355c50), 0 6px 16px rgba(53, 92, 80, 0.14);
+}
+.trips-stop-card.is-drop-after {
+  border-bottom-color: var(--progress-normal, #355c50);
+  box-shadow: 0 4px 0 0 var(--progress-normal, #355c50), 0 6px 16px rgba(53, 92, 80, 0.14);
+}
+.trips-stay-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#tripsEditStay {
+  width: 64px;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 7px 8px;
+}
+.trips-stay-row .trips-stay-chips {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.trips-stay-row .trips-stay-chips::-webkit-scrollbar {
+  display: none;
+}
+.trips-stay-row .trips-stay-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 7px 10.5px;
+  font-size: 14px;
+}
 .trips-stay-chips {
   display: flex;
   align-items: center;
@@ -1884,7 +2271,7 @@
   color: var(--ios-text-secondary);
   border-radius: 999px;
   padding: 5px 11px;
-  font-size: 13.8px;
+  font-size: 15.2px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -1915,7 +2302,16 @@
   padding: 10px 12px;
   font-size: 16.1px;
   font-family: inherit;
+  text-align: center;
+  text-align-last: center;
   outline: none;
+}
+#tripsEditDaySelect {
+  width: auto;
+  min-width: 168px;
+  max-width: 100%;
+  align-self: flex-start;
+  padding: 8px 14px;
 }
 
 /* 行前清單與期效管家串接 */
@@ -2021,7 +2417,7 @@
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
-  font-size: 13.2px;
+  font-size: 14.5px;
   color: var(--ios-text-secondary);
 }
 .trips-expiry-badge {
@@ -2030,7 +2426,7 @@
   gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 12.1px;
+  font-size: 14.6px;
   font-weight: 700;
   background: rgba(53, 92, 80, 0.12);
   color: #2c5b4c;
@@ -2122,7 +2518,7 @@
   border-radius: 11px;
   background: var(--ios-surface-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 14.4px;
+  font-size: 15.8px;
   font-weight: 700;
 }
 
@@ -2281,7 +2677,7 @@
   gap: 6px;
 }
 .trips-day-manage-sub {
-  font-size: 13.2px;
+  font-size: 14.5px;
   color: var(--ios-text-secondary);
 }
 :root body #tripsSheetsHost .trips-soft-btn.danger.confirm-active {
@@ -2316,4 +2712,87 @@
   .trips-day-manage-row.is-stop-leaving {
     animation: none !important;
   }
+}
+
+/* Apple 裝置導航地圖選擇與偏好設定 Sheet */
+.trips-nav-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.trips-nav-choice-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ios-border, rgba(0, 0, 0, 0.1));
+  background: var(--trips-card-sub, rgba(120, 120, 128, 0.08));
+  text-decoration: none;
+  color: var(--trips-text-main, inherit);
+  transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+.trips-nav-choice-btn:active {
+  transform: scale(0.985);
+}
+.trips-nav-choice-btn.gmap {
+  border-color: rgba(38, 100, 142, 0.28);
+  background: rgba(38, 100, 142, 0.08);
+}
+.trips-nav-choice-btn.apple {
+  border-color: rgba(45, 138, 99, 0.28);
+  background: rgba(45, 138, 99, 0.08);
+}
+.trips-nav-choice-main {
+  font-size: 15px;
+  font-weight: 700;
+  color: inherit;
+}
+.trips-nav-choice-sub {
+  font-size: 12.5px;
+  color: var(--ios-text-secondary, #6b7280);
+  line-height: 1.4;
+}
+.trips-nav-pref-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ios-border, rgba(0, 0, 0, 0.08));
+}
+.trips-nav-pref-label {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: var(--trips-text-main, inherit);
+}
+.trips-nav-pref-seg {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-nav-choice-btn.gmap {
+  background: rgba(37, 137, 255, 0.16);
+  border-color: rgba(130, 198, 255, 0.34);
+  color: #e8f3ff;
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-nav-choice-btn.apple {
+  background: rgba(72, 187, 136, 0.16);
+  border-color: rgba(143, 218, 180, 0.34);
+  color: #e6f8ef;
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-nav-choice-sub {
+  color: rgba(235, 240, 246, 0.72);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-nav-pref-seg {
+  background: var(--trips-card-sub);
+  border-color: var(--trips-border-soft);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-nav-pref-seg .trips-mode-btn {
+  background: transparent !important;
+  color: var(--trips-text-sub) !important;
+  -webkit-text-fill-color: var(--trips-text-sub) !important;
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-nav-pref-seg .trips-mode-btn.active {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
 }

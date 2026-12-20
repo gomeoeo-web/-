@@ -201,6 +201,7 @@ function animateModalClose(modal, onClosed) {
   animations.push(...modal.getAnimations());
   // Completion follows the browser's animation timeline at any refresh rate.
   Promise.all(animations.map(animation => animation.finished.catch(() => {}))).then(() => {
+    if (!modal.classList.contains('modal-closing')) return;
     modal.style.display = 'none';
     animations.forEach(animation => animation.cancel());
     controller?.reset();
@@ -211,8 +212,26 @@ function animateModalClose(modal, onClosed) {
 
 function containModalScroll(backdrop) {
   let lastY = null;
+  let scrollEl = null;
+  let bypassTouch = false;
   backdrop.addEventListener('touchstart', event => {
-    lastY = event.touches.length === 1 ? event.touches[0].clientY : null;
+    if (event.touches.length !== 1) {
+      lastY = null;
+      scrollEl = null;
+      bypassTouch = false;
+      return;
+    }
+    lastY = event.touches[0].clientY;
+    bypassTouch = !!event.target.closest?.('input[type="range"], canvas.is-painting');
+    scrollEl = null;
+    if (!bypassTouch) {
+      for (let el = event.target; el && el !== backdrop; el = el.parentElement) {
+        if (el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+          scrollEl = el;
+          break;
+        }
+      }
+    }
   }, { passive: true });
   backdrop.addEventListener('touchmove', event => {
     if (lastY === null || event.touches.length !== 1 || event.defaultPrevented) return;
@@ -220,12 +239,8 @@ function containModalScroll(backdrop) {
     const dy = y - lastY;
     lastY = y;
     if (!backdrop.classList.contains('modal-closing')) {
-      if (event.target.closest('input[type="range"], canvas.is-painting')) return;
-      // Allow the nearest scroll area that has room in the requested direction.
-      for (let el = event.target; el && el !== backdrop; el = el.parentElement) {
-        if (el.scrollHeight <= el.clientHeight || !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
-        if ((dy > 0 && el.scrollTop > 0) || (dy < 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return;
-      }
+      if (bypassTouch) return;
+      if (scrollEl && ((dy > 0 && scrollEl.scrollTop > 0) || (dy < 0 && scrollEl.scrollTop + scrollEl.clientHeight < scrollEl.scrollHeight - 1))) return;
     }
     if (event.cancelable) event.preventDefault();
   }, { passive: false });
@@ -234,29 +249,40 @@ function containModalScroll(backdrop) {
 window.SheetGestures = { bindSheetDrag, animateModalClose, containModalScroll };
 
 // Safari's browser chrome must follow the same dimmed field as the safe area.
+// Avoid per-frame :root custom-property mutations during modal entry animations,
+// which trigger full-document style recalculation and frame drops.
+let syncingStatusBar = false;
 function syncStatusBar() {
-  const root = document.documentElement;
-  const base = getComputedStyle(root).getPropertyValue('--app-header-background').trim();
-  const channels = base.match(/^#([\da-f]{6}|[\da-f]{3})$/i);
-  if (!channels) return;
-  let hex = channels[1];
-  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-  let rgb = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
-  for (const modal of document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop, .cloud-consent-overlay')) {
-    const style = getComputedStyle(modal);
-    if (style.display === 'none' || style.visibility === 'hidden') continue;
-    const tint = style.backgroundColor.match(/[\d.]+/g)?.map(Number);
-    if (!tint || tint.length < 3) continue;
-    const alpha = tint[3] ?? 1;
-    rgb = rgb.map((value, i) => Math.round(value * (1 - alpha) + tint[i] * alpha));
+  if (syncingStatusBar) return;
+  syncingStatusBar = true;
+  try {
+    const root = document.documentElement;
+    const base = getComputedStyle(root).getPropertyValue('--app-header-background').trim();
+    const channels = base.match(/^#([\da-f]{6}|[\da-f]{3})$/i);
+    if (!channels) return;
+    let hex = channels[1];
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    let rgb = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
+    for (const modal of document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop, .cloud-consent-overlay')) {
+      if (modal.classList.contains('modal-closing') || modal.classList.contains('is-closing')) continue;
+      const style = getComputedStyle(modal);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const dimValue = style.getPropertyValue('--overlay-dim').trim() || style.backgroundColor;
+      const tint = dimValue.match(/[\d.]+/g)?.map(Number);
+      if (!tint || tint.length < 3) continue;
+      const alpha = tint[3] ?? 1;
+      rgb = rgb.map((value, i) => Math.round(value * (1 - alpha) + tint[i] * alpha));
+    }
+    const color = '#' + rgb.map(value => value.toString(16).padStart(2, '0')).join('');
+    if (root.style.getPropertyValue('--status-bar-background') !== color) {
+      root.style.setProperty('--status-bar-background', color);
+      root.style.backgroundColor = color;
+    }
+    const meta = document.getElementById('metaThemeColor');
+    if (meta && meta.content !== color) meta.content = color;
+  } finally {
+    syncingStatusBar = false;
   }
-  const color = '#' + rgb.map(value => value.toString(16).padStart(2, '0')).join('');
-  if (root.style.getPropertyValue('--status-bar-background') !== color) {
-    root.style.setProperty('--status-bar-background', color);
-    root.style.backgroundColor = color;
-  }
-  const meta = document.getElementById('metaThemeColor');
-  if (meta && meta.content !== color) meta.content = color;
 }
 function observeStatusBar() {
   const observer = new MutationObserver(syncStatusBar);
@@ -274,15 +300,6 @@ function observeStatusBar() {
     }
     syncStatusBar();
   }).observe(document.body, { childList: true });
-  document.addEventListener('animationstart', event => {
-    if (!event.target.matches('.ios-modal-backdrop, .ios-action-backdrop')) return;
-    const overlay = event.target;
-    const followAnimation = () => {
-      syncStatusBar();
-      if (overlay.getAnimations().some(animation => animation.playState === 'running')) requestAnimationFrame(followAnimation);
-    };
-    requestAnimationFrame(followAnimation);
-  });
   syncStatusBar();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observeStatusBar, { once: true });

@@ -17,7 +17,7 @@
   --dock-inset: 6px;
   --radius-dock-inner: max(0px, calc(var(--radius-container) - var(--dock-inset) - 1px));
 }
-:root body :where(button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, [role="button"]) {
+:root body :where(button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, [role="button"]:not(.leaflet-marker-icon)) {
   border-radius: var(--radius-control) !important;
 }
 :root body :is(.ios-item-card, .pending-card, .ios-modal-card, .ios-action-sheet, .nlp-confirm-dialog, .cloud-consent-dialog, .icon-picker-dialog, .dropdown-menu, .sort-menu, .category-dropdown-menu) {
@@ -44,7 +44,7 @@
 
 /* Circular arcs remain concentric when the inner radius subtracts the inset.
    Use the same geometry on older WebViews and browsers with corner-shape. */
-:root body :is(button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, [role="button"], .ios-item-card, .pending-card, .ios-modal-card, .ios-action-sheet, .nlp-confirm-dialog, .cloud-consent-dialog, .icon-picker-dialog, .dropdown-menu, .sort-menu, .category-dropdown-menu, .card-icon-box, .sheet-emoji, .avatar-preview-box, .order-item-thumb, .picker-item-thumb, .nlp-confirm-icon-preview, #nlpConfirmImagePreview, .floating-island-dock, .dock-tab) {
+:root body :is(button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, [role="button"]:not(.leaflet-marker-icon), .ios-item-card, .pending-card, .ios-modal-card, .ios-action-sheet, .nlp-confirm-dialog, .cloud-consent-dialog, .icon-picker-dialog, .dropdown-menu, .sort-menu, .category-dropdown-menu, .card-icon-box, .sheet-emoji, .avatar-preview-box, .order-item-thumb, .picker-item-thumb, .nlp-confirm-icon-preview, #nlpConfirmImagePreview, .floating-island-dock, .dock-tab) {
   corner-shape: round;
 }
 :root body .floating-island-dock {
@@ -88,9 +88,9 @@ body, button, input, textarea, select {
    the home-indicator inset inside the sheet so no backdrop-colored strip
    remains at the bottom of the screen. */
 #actionSheet.ios-action-backdrop {
-  background: rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(10px) saturate(115%) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(115%) !important;
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   padding-bottom: 0.75rem;
 }
 
@@ -99,7 +99,6 @@ body, button, input, textarea, select {
 html {
   width: auto;
   max-width: none;
-  scrollbar-gutter: stable;
 }
 
 /* Animate the sheet itself; fading the transparent parent makes its content
@@ -428,7 +427,7 @@ html {
 #customCategoryModal .category-create-card > summary span,
 #customCategoryModal .category-list-title span {
   color: var(--ios-text-secondary);
-  font-size: .75rem;
+  font-size: 0.83rem;
   font-weight: 400;
 }
 #customCategoryModal .category-create-card[open] > summary { margin-bottom: .9rem; }
@@ -454,7 +453,7 @@ html {
 #customCategoryModal .cat-manage-copy { display:flex; flex:1; flex-direction:column; justify-content:center; gap:.15rem; min-width:0; }
 #customCategoryModal .cat-manage-title-wrap { flex:0 1 auto; width:100%; gap:.3rem; }
 #customCategoryModal .cat-manage-subcount { line-height:1.1; }
-#customCategoryModal .group-page-badge { font-size:.7rem; padding:.15rem .4rem; }
+#customCategoryModal .group-page-badge { font-size:0.77rem; padding:.15rem .4rem; }
 #customCategoryModal .cat-manage-actions { display:flex; flex:0 0 auto; align-items:center; justify-content:flex-end; }
 #customCategoryModal .cat-manage-item .btn-edit-cat { min-width:56px; min-height:36px; justify-content:center; padding:.35rem .55rem; }
 #customCategoryModal .cat-manage-item .cat-badge-default { display:none; }
@@ -1018,7 +1017,7 @@ html {
   --motion-press: 120ms;
   --transition-ios: var(--motion-press) var(--motion-ease);
 }
-:root body :is(button, [role="button"], summary, .ios-item-card, .pending-card) {
+:root body :is(button, [role="button"]:not(.leaflet-marker-icon), summary, .ios-item-card, .pending-card) {
   transition: scale var(--motion-press) var(--motion-ease),
     transform var(--motion-press) var(--motion-ease),
     opacity var(--motion-press) var(--motion-ease),
@@ -1026,7 +1025,7 @@ html {
     color var(--motion-press) var(--motion-ease),
     border-color var(--motion-press) var(--motion-ease);
 }
-:root body :is(button, [role="button"], summary, .ios-item-card, .pending-card):active:not(:disabled):not([aria-disabled="true"]) {
+:root body :is(button, [role="button"]:not(.leaflet-marker-icon), summary, .ios-item-card, .pending-card):active:not(:disabled):not([aria-disabled="true"]) {
   scale: .985;
 }
 :root body :is(input, textarea, select) {
@@ -1220,8 +1219,8 @@ html {
   color: inherit !important;
   -webkit-text-fill-color: currentColor !important;
 }
-:root body :is(#btnSheetDelete, .btn-clean-expired, .btn-modal-delete-item, .danger, #btnRestoreDemoData),
-:root body :is(#btnSheetDelete, .btn-clean-expired, .btn-modal-delete-item, .danger, #btnRestoreDemoData) span {
+:root body :is(#btnSheetDelete, .btn-clean-expired, .btn-modal-delete-item, .danger:not(.confirm-active), #btnRestoreDemoData),
+:root body :is(#btnSheetDelete, .btn-clean-expired, .btn-modal-delete-item, .danger:not(.confirm-active), #btnRestoreDemoData) span {
   color: var(--button-danger-ink) !important;
   -webkit-text-fill-color: currentColor !important;
 }
@@ -1417,7 +1416,7 @@ html {
 :root body .ios-modal-backdrop :is(input[type="date"], input[type="time"])::-webkit-datetime-edit {
   color: var(--ios-text-primary) !important;
   -webkit-text-fill-color: currentColor !important;
-  text-align: left;
+  text-align: center;
 }
 :root body .nlp-reminder-time-grid {
   display: grid;
@@ -1443,8 +1442,14 @@ html {
 :root body .icon-picker-option { flex-shrink: 0; min-height: var(--form-control-height); padding: 12px 16px; gap: 12px; }
 :root body :is(.ios-modal-header, .icon-picker-dialog header) .btn-modal-close { width: 40px; height: 40px; }
 :root body .ios-modal-backdrop :is(input[type="date"], input[type="time"])::-webkit-date-and-time-value {
-  text-align: left !important;
-  justify-content: flex-start !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 /* One moving background; all original content stays above it. The white
@@ -1497,7 +1502,7 @@ html {
 }
 
 /* Motion hierarchy: tactile controls, stable navigation, solid modal surfaces. */
-:root body :is(button, [role="button"], summary, .ios-item-card, .pending-card):active:not(:disabled):not([aria-disabled="true"]) {
+:root body :is(button, [role="button"]:not(.leaflet-marker-icon), summary, .ios-item-card, .pending-card):active:not(:disabled):not([aria-disabled="true"]) {
   transform: none;
   transition-duration: 70ms;
 }
@@ -1518,19 +1523,27 @@ html {
 :root body :is(.ios-modal-backdrop, .ios-action-backdrop) {
   --overlay-dim: rgba(0, 0, 0, .42);
   animation-name: premiumScrimIn;
-  animation-duration: 160ms !important;
+  animation-duration: var(--motion-exit) !important;
+  animation-fill-mode: both;
 }
 :root body #actionSheet.ios-action-backdrop:not(.modal-closing) {
-  animation: premiumScrimIn 160ms var(--motion-ease) !important;
+  animation: premiumScrimIn var(--motion-exit) var(--motion-ease) both !important;
 }
 :root body :is(.ios-modal-backdrop, .ios-action-backdrop).modal-closing {
   animation: premiumScrimOut var(--motion-exit) ease-in forwards !important;
 }
-:root body .ios-modal-card { animation-name: premiumDialogIn; }
+:root body .ios-modal-card {
+  animation-name: premiumDialogIn;
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
 :root body .ios-modal-backdrop.modal-closing .ios-modal-card {
   animation: premiumDialogOut var(--motion-exit) ease-in forwards !important;
 }
-:root body .ios-action-sheet { animation-name: premiumSheetIn; }
+:root body .ios-action-sheet {
+  animation-name: premiumSheetIn;
+  animation-fill-mode: both;
+}
 :root body .ios-action-backdrop.modal-closing .ios-action-sheet {
   animation: premiumSheetOut var(--motion-exit) cubic-bezier(.4, 0, 1, 1) forwards !important;
 }
@@ -1685,15 +1698,31 @@ html {
     transform: translate3d(0, var(--nav-offset, 0px), 0);
     transition: none;
   }
-  /* The status-bar mask stays in place while the toolbar leaves the viewport. */
+  /* The status-bar mask stays in place while the toolbar leaves the viewport.
+     Keep at least 1px height so iOS Safari samples the page tint (#e3ebdc)
+     instead of the white floating search bar (.ios-header) for its status bar. */
   body::before {
     content: "";
     position: fixed;
     inset: 0 0 auto;
-    height: env(safe-area-inset-top, 0px);
-    background: var(--app-header-background);
+    height: max(1px, calc(env(safe-area-inset-top, 0px) + 10px));
+    background-color: var(--status-bar-background, var(--app-header-background));
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 max(1px, env(safe-area-inset-top, 0px)), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 max(1px, env(safe-area-inset-top, 0px)), transparent 100%);
     pointer-events: none;
     z-index: 30000;
+  }
+  :root[data-theme="light"] body::before {
+    background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22256%22%20height%3D%22256%22%20viewBox%3D%220%200%20256%20256%22%3E%3Cfilter%20id%3D%22paper%22%20x%3D%220%22%20y%3D%220%22%20width%3D%22100%25%22%20height%3D%22100%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.22%20.48%22%20numOctaves%3D%223%22%20seed%3D%2214%22%20stitchTiles%3D%22stitch%22%2F%3E%3CfeDiffuseLighting%20surfaceScale%3D%22.7%22%20diffuseConstant%3D%221%22%20lighting-color%3D%22white%22%3E%3CfeDistantLight%20azimuth%3D%22225%22%20elevation%3D%2255%22%2F%3E%3C%2FfeDiffuseLighting%3E%3CfeComponentTransfer%3E%3CfeFuncR%20type%3D%22linear%22%20slope%3D%223%22%20intercept%3D%22-1.95%22%2F%3E%3CfeFuncG%20type%3D%22linear%22%20slope%3D%223%22%20intercept%3D%22-1.95%22%2F%3E%3CfeFuncB%20type%3D%22linear%22%20slope%3D%223%22%20intercept%3D%22-1.95%22%2F%3E%3CfeFuncA%20type%3D%22linear%22%20slope%3D%22.36%22%2F%3E%3C%2FfeComponentTransfer%3E%3C%2Ffilter%3E%3Cpath%20fill%3D%22white%22%20filter%3D%22url(%23paper)%22%20d%3D%22M0%200h256v256H0z%22%2F%3E%3C%2Fsvg%3E"), linear-gradient(180deg, #e3ebdc 0%, #e3ebdc 100%);
+    background-size: 256px 256px, 100% 100%;
+    background-repeat: repeat, no-repeat;
+    background-blend-mode: soft-light, normal;
+  }
+  :root[data-platform="android"][data-theme="light"] body::before {
+    background-image: linear-gradient(180deg, #e3ebdc 0%, #e3ebdc 100%);
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    background-blend-mode: normal;
   }
 }
 
@@ -1759,7 +1788,7 @@ html {
   box-sizing: border-box;
 }
 :root body .floating-island-dock .dock-label {
-  font-size: 0.69rem;
+  font-size: 0.76rem;
 }
 :root body .floating-island-dock .dock-tab:focus-visible { outline: none; }
 :root body .floating-island-dock.keyboard-navigation .dock-tab:focus-visible {
@@ -1783,6 +1812,15 @@ html {
   background-repeat: repeat, no-repeat;
   background-blend-mode: soft-light, normal;
   background-color: #f3efe6;
+  transform: translateZ(0);
+  contain: strict;
+}
+/* Avoid live SVG feTurbulence + soft-light blending on Android 120Hz WebView fixed layers. */
+:root[data-platform="android"][data-theme="light"]::before {
+  background-image: linear-gradient(180deg, #e3ebdc 0%, #e3ebdc 1%, #e8eee2 18%, #eef1e8 34%, #f0f1e9 45%, #f3efe6 50%, #f3efe6 100%);
+  background-size: 100% 100lvh;
+  background-repeat: no-repeat;
+  background-blend-mode: normal;
 }
 
 /* Give equal flex cells a stable containing width instead of intrinsic shrink-to-fit. */
@@ -1805,7 +1843,7 @@ html {
 .journal-eyebrow {
   display: block;
   color: var(--ios-text-secondary);
-  font-size: 8px;
+  font-size: 8.8px;
   letter-spacing: .18em;
   margin-bottom: 3px;
 }
@@ -1818,7 +1856,7 @@ html {
 }
 .journal-heading p {
   color: var(--ios-text-secondary);
-  font-size: 11px;
+  font-size: 12.1px;
   line-height: 1.6;
   margin-top: 3px;
 }
@@ -1864,7 +1902,7 @@ html {
 :root body :is(#segmentedPillsBar, #sharedSegmentedPillsBar) .filter-btn-badge {
   border: 0 !important;
   background: rgba(128, 128, 128, .09) !important;
-  font-size: 12px;
+  font-size: 13.2px;
   min-width: 23px;
   height: 23px;
 }
@@ -1879,12 +1917,12 @@ html {
   -webkit-text-fill-color: #fff !important;
 }
 :root body :is(#homeSortToolbar, #sharedSortToolbar) { padding-inline: 4px; margin-bottom: 2px; }
-:root body :is(#sortToolbarCount, #sharedSortCount) { font-size: 12px; font-weight: 400; letter-spacing: .04em; }
+:root body :is(#sortToolbarCount, #sharedSortCount) { font-size: 13.2px; font-weight: 400; letter-spacing: .04em; }
 :root body :is(#btnOpenCustomSort, #btnOpenInventorySort, #sharedSort) {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
-  font-size: 12px;
+  font-size: 13.2px;
   min-height: 44px;
   padding-inline: 10px;
   color: var(--ios-text-secondary) !important;
@@ -1918,7 +1956,7 @@ html {
 :root[data-theme="light"] body :is(#segmentedPillsBar, #sharedSegmentedPillsBar) .home-filter-btn.active { background: #3f5b4b !important; }
 @media (max-width: 350px) {
   .journal-botanical { width: 55px; }
-  .journal-heading p { font-size: 11px; }
+  .journal-heading p { font-size: 12.1px; }
   :root body :is(#segmentedPillsBar, #sharedSegmentedPillsBar) .home-filter-btn { gap: 3px; font-size: 13px; }
 }
 
@@ -1951,7 +1989,7 @@ html {
   gap: 6px;
 }
 :root body .home-overview-frame :is(#statusNoticeCard, #sharedStatusNoticeCard) .notice-title {
-  font-size: 12px;
+  font-size: 13.2px;
   font-weight: 500;
 }
 :root body .home-overview-frame :is(#statusNoticeCard, #sharedStatusNoticeCard) .notice-num { font-size: 14px; }
@@ -2318,28 +2356,14 @@ html {
   background-color: var(--form-surface) !important;
 }
 
-/* Hide all scrollbars on mobile/touch devices while keeping native scrolling intact. */
-@media (max-width: 900px), (hover: none) and (pointer: coarse) {
-  html, body, * {
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
-  }
-  html::-webkit-scrollbar,
-  body::-webkit-scrollbar,
-  *::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
-    background: transparent !important;
-  }
-}
-:root[data-platform="android"],
-:root[data-platform="android"] * {
+/* Hide all scrollbars across all platforms and viewports while keeping native scrolling intact. */
+html, body, *, *::before, *::after {
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
 }
-:root[data-platform="android"]::-webkit-scrollbar,
-:root[data-platform="android"] *::-webkit-scrollbar {
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
   height: 0 !important;
@@ -2347,15 +2371,15 @@ html {
 }
 
 /* ==========================================================================
-   統一視窗開關過渡動畫（補齊 featuresDialog、同意視窗、圖示選擇器、辨識遮罩、Toast 與選單）
+   統一視窗開關過渡動畫（與 MOTION-DESIGN.md 的 --motion-* 節奏一致）
    ========================================================================== */
 @keyframes uiPopIn {
-  from { opacity: 0; transform: translateY(10px) scale(0.965); }
+  from { opacity: 0; transform: translateY(16px) scale(.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes uiPopOut {
   from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 0; transform: translateY(12px) scale(.985); }
 }
 @keyframes uiScrimFadeIn {
   from { opacity: 0; }
@@ -2366,27 +2390,27 @@ html {
   to { opacity: 0; }
 }
 @keyframes uiMenuDropIn {
-  from { opacity: 0; transform: translateY(-6px) scale(0.96); }
+  from { opacity: 0; transform: translateY(-6px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes uiToastLeave {
   from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(-8px) scale(0.96); }
+  to { opacity: 0; transform: translateY(-8px) scale(0.985); }
 }
 
 /* 1. #featuresDialog（植物圖鑑、運勢籤、月度生活誌、共享設定等 8 種功能視窗）開啟補齊進場動畫 */
 :root body #featuresDialog[open]:not(.modal-closing) {
-  animation: premiumScrimIn 200ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: premiumScrimIn var(--motion-exit) var(--motion-ease) both;
 }
 :root body #featuresDialog[open]:not(.modal-closing) > .ios-modal-card {
-  animation: uiPopIn 240ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: premiumDialogIn var(--motion-duration) var(--motion-ease) both;
 }
 @keyframes featureViewForwardIn {
-  from { opacity: 0; transform: translateX(22px) scale(0.985); }
+  from { opacity: 0; transform: translateX(18px) scale(0.985); }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
 @keyframes featureViewBackIn {
-  from { opacity: 0; transform: translateX(-22px) scale(0.985); }
+  from { opacity: 0; transform: translateX(-18px) scale(0.985); }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
 @keyframes featureTitleSwap {
@@ -2394,94 +2418,90 @@ html {
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes specimenBloomIn {
-  from { opacity: 0; transform: scale(0.86) translateY(6px); }
+  from { opacity: 0; transform: scale(0.94) translateY(6px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 :root body #featuresDialog #featureDialogBody.is-view-forward {
-  animation: featureViewForwardIn 240ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: featureViewForwardIn var(--motion-duration) var(--motion-ease) both;
 }
 :root body #featuresDialog #featureDialogBody.is-view-back {
-  animation: featureViewBackIn 240ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: featureViewBackIn var(--motion-duration) var(--motion-ease) both;
 }
 :root body #featuresDialog #featureDialogTitle.is-title-swap {
-  animation: featureTitleSwap 200ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: featureTitleSwap var(--motion-exit) var(--motion-ease) both;
 }
 :root body #featuresDialog #featureDialogBody.is-view-forward .botanical-specimen-portrait {
-  animation: specimenBloomIn 300ms cubic-bezier(.22, 1, .36, 1) 40ms both;
+  animation: specimenBloomIn var(--motion-duration) var(--motion-ease) 40ms both;
 }
 :root body #featuresDialog #featureDialogBody.is-view-forward .botanical-specimen-scene {
-  animation: specimenBloomIn 320ms cubic-bezier(.22, 1, .36, 1) 70ms both;
+  animation: specimenBloomIn var(--motion-duration) var(--motion-ease) 60ms both;
 }
 
 /* 2. 雲端拍照同意視窗（開／關動畫） */
 .cloud-consent-overlay {
-  animation: uiScrimFadeIn 180ms ease-out both;
+  animation: uiScrimFadeIn var(--motion-exit) var(--motion-ease) both;
 }
 .cloud-consent-overlay .cloud-consent-dialog {
-  animation: uiPopIn 220ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: uiPopIn var(--motion-duration) var(--motion-ease) both;
 }
 .cloud-consent-overlay.is-closing {
-  animation: uiScrimFadeOut 150ms ease-in forwards;
+  animation: uiScrimFadeOut var(--motion-exit) ease-in forwards;
   pointer-events: none;
 }
 .cloud-consent-overlay.is-closing .cloud-consent-dialog {
-  animation: uiPopOut 150ms ease-in forwards;
+  animation: uiPopOut var(--motion-exit) ease-in forwards;
 }
 
 /* 3. AI 辨識中遮罩（開／關動畫） */
 #aiScanLoadingModal.active {
-  animation: uiScrimFadeIn 180ms ease-out both;
+  animation: uiScrimFadeIn var(--motion-exit) var(--motion-ease) both;
 }
 #aiScanLoadingModal.active .ai-scan-loading-card,
 #aiScanLoadingModal.active .ios-modal-card {
-  animation: uiPopIn 220ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: uiPopIn var(--motion-duration) var(--motion-ease) both;
 }
 #aiScanLoadingModal.is-hiding {
-  animation: uiScrimFadeOut 165ms ease-in forwards;
+  animation: uiScrimFadeOut var(--motion-exit) ease-in forwards;
   pointer-events: none;
 }
 #aiScanLoadingModal.is-hiding .ai-scan-loading-card,
 #aiScanLoadingModal.is-hiding .ios-modal-card {
-  animation: uiPopOut 165ms ease-in forwards;
+  animation: uiPopOut var(--motion-exit) ease-in forwards;
 }
 
 /* 4. 圖示選擇器 <dialog> 開啟進場動畫 */
 .icon-picker-dialog[open] {
-  animation: uiPopIn 220ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: uiPopIn var(--motion-duration) var(--motion-ease) both;
 }
 .icon-picker-dialog[open]::backdrop {
-  animation: uiScrimFadeIn 180ms ease-out both;
+  animation: uiScrimFadeIn var(--motion-exit) var(--motion-ease) both;
 }
 
 /* 5. Toast 提示退場動畫、下拉選單與歷史紀錄展開過渡 */
 .toast.toast-leaving {
-  animation: uiToastLeave 200ms cubic-bezier(.4, 0, 1, 1) forwards !important;
+  animation: uiToastLeave var(--motion-exit) cubic-bezier(.4, 0, 1, 1) forwards !important;
 }
 .sort-menu.show,
 .category-dropdown-menu.show,
 .dropdown-menu.show {
   transform-origin: top right;
-  animation: uiMenuDropIn 180ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: uiMenuDropIn var(--motion-exit) var(--motion-ease) both;
 }
 #sheetHistoryList {
-  animation: uiMenuDropIn 190ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: uiMenuDropIn var(--motion-exit) var(--motion-ease) both;
 }
 
 /* ==========================================================================
-   全站按鈕微按壓點擊回饋（克制彈跳感，不影響絕對定位偏移）
+   全站按鈕微按壓回饋：維持單一 scale 擁有者，避免與上方 scale: .985 疊加造成抖動
    ========================================================================== */
-:root body :is(button, [role="button"], .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .btn-modal-close, .icon-picker-option, .sort-option-card) {
-  transition: transform 170ms cubic-bezier(.22, 1, .36, 1), filter 150ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 170ms ease, opacity 150ms ease;
+:root body :is(button, [role="button"]:not(.leaflet-marker-icon), .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .btn-modal-close, .icon-picker-option, .sort-option-card) {
+  transition: scale var(--motion-press) var(--motion-ease), transform var(--motion-press) var(--motion-ease), filter var(--motion-press) ease, background-color var(--motion-exit) ease, border-color var(--motion-exit) ease, box-shadow var(--motion-press) ease, opacity var(--motion-press) ease;
 }
-:root body :is(button, [role="button"], .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .icon-picker-option, .sort-option-card):not(:disabled):not([aria-disabled="true"]):not(#btnCameraScan):not(#btnHeaderUploadScan):not(#btnClearSearch):not(#btnClearInventorySearch):not(#btnBotanicalVisitor):active {
-  transform: scale(0.962);
+:root body :is(button, [role="button"]:not(.leaflet-marker-icon), .home-filter-btn, .category-chip, .subcat-pill, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .icon-picker-option, .sort-option-card):not(:disabled):not([aria-disabled="true"]):not(#btnCameraScan):not(#btnHeaderUploadScan):not(#btnClearSearch):not(#btnClearInventorySearch):not(#btnBotanicalVisitor):active {
   filter: brightness(0.96);
 }
-:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(button, [role="button"], .home-filter-btn, .category-chip, .subcat-pill, .dock-tab, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .icon-picker-option, .sort-option-card):not(:disabled):not([aria-disabled="true"]):not(#btnCameraScan):not(#btnHeaderUploadScan):not(#btnClearSearch):not(#btnClearInventorySearch):not(#btnBotanicalVisitor):active {
+:root:is([data-theme="dark"], [data-theme="amoled"]) body :is(button, [role="button"]:not(.leaflet-marker-icon), .home-filter-btn, .category-chip, .subcat-pill, .studio-pill-btn, .btn-sheet-action, .feature-button, .btn-ios-primary, .btn-ios-secondary, .icon-picker-option, .sort-option-card):not(:disabled):not([aria-disabled="true"]):not(#btnCameraScan):not(#btnHeaderUploadScan):not(#btnClearSearch):not(#btnClearInventorySearch):not(#btnBotanicalVisitor):active {
   filter: brightness(1.04);
-}
-:root body :is(.btn-modal-close, #btnOpenSettings, #btnOpenAddModal, .btn-add-cat, #btnCameraScan, #btnHeaderUploadScan, #btnClearSearch, #btnClearInventorySearch):not(:disabled):active {
-  transform: scale(0.91);
 }
 @media (prefers-reduced-motion: reduce) {
   :root body #featuresDialog[open],
@@ -2500,7 +2520,8 @@ html {
     animation: none !important;
   }
   :root body button:active,
-  :root body [role="button"]:active {
+  :root body [role="button"]:not(.leaflet-marker-icon):active {
+    scale: 1 !important;
     transform: none !important;
   }
 }
