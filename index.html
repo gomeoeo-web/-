@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6aY/vmwuV8INdCETp5CL4NxytLlG38akBC7OOGinGFg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-nAJVwamN9PkGVXbUp2U6Z7kVULCL25uaw/z7jEGQ3fE=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6aY/vmwuV8INdCETp5CL4NxytLlG38akBC7OOGinGFg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-V4wd0+cWY8ZS6Fk32bDG6EMqXEbJWT62c2n8s4MAV1o=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -5195,17 +5195,229 @@
         if (seed) { seed.name = '全脂鮮乳(範例)'; saveItems(); }
       }
 
-      function saveItems() {
-        try {
-          items.forEach(item => window.ExpiryLifecycle.normalize(item));
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-          document.dispatchEvent(new Event('expiry-data-change'));
-          return true;
-        } catch (e) {
-          console.error('Save failed:', e);
-          showToast('儲存失敗，可能超過儲存空間上限');
-          return false;
+      // ==========================================
+      // 本機大圖片 IndexedDB 卸載與空間保護 (避免 Android WebView 5MB localStorage 上限)
+      // ==========================================
+      const LOCAL_IMG_PREFIX = 'idb-img://';
+      const localImageStore = (() => {
+        const DB_NAME = 'lifespan_local_images_v1', STORE = 'imgs';
+        let dbPromise = null;
+        function withTimeout(promise, ms, fallback) {
+          let timer;
+          return Promise.race([
+            promise.finally(() => clearTimeout(timer)),
+            new Promise(resolve => { timer = setTimeout(() => resolve(fallback), ms); })
+          ]);
         }
+        function openDb() {
+          if (dbPromise) return dbPromise;
+          if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+          dbPromise = withTimeout(new Promise(resolve => {
+            try {
+              const req = indexedDB.open(DB_NAME, 1);
+              req.onupgradeneeded = () => {
+                if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+              };
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => { dbPromise = null; resolve(null); };
+              req.onblocked = () => { dbPromise = null; resolve(null); };
+            } catch { dbPromise = null; resolve(null); }
+          }), 3000, null);
+          return dbPromise;
+        }
+        async function get(key) {
+          const db = await openDb();
+          if (!db) return null;
+          return withTimeout(new Promise(resolve => {
+            try {
+              const tx = db.transaction(STORE, 'readonly');
+              const req = tx.objectStore(STORE).get(key);
+              req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : null);
+              req.onerror = () => resolve(null);
+              tx.onabort = () => resolve(null);
+            } catch { resolve(null); }
+          }), 3000, null);
+        }
+        async function putMany(entries) {
+          if (!entries.length) return true;
+          const db = await openDb();
+          if (!db) return false;
+          return withTimeout(new Promise(resolve => {
+            try {
+              const tx = db.transaction(STORE, 'readwrite');
+              const store = tx.objectStore(STORE);
+              for (const [k, v] of entries) store.put(v, k);
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+              tx.onabort = () => resolve(false);
+            } catch { resolve(false); }
+          }), 4000, false);
+        }
+        return { get, putMany, available: typeof indexedDB !== 'undefined' };
+      })();
+
+      function evictDisposableStorageCaches() {
+        const disposable = [
+          OLD_STORAGE_KEY_V9,
+          'lifespan_tracker_ios_v8',
+          'lifespan_tracker_ios_v7',
+          'lifespan_tracker_items',
+          'lifespan_recovery_v1',
+          'trips_route_cache_v1',
+          'trips_place_cache_v1'
+        ];
+        for (const k of disposable) {
+          try { localStorage.removeItem(k); } catch {}
+        }
+      }
+
+      function prepareListWithIdbImages(list) {
+        const entries = [];
+        let inlineBytes = 0;
+        const compact = list.map(item => {
+          if (!item || typeof item !== 'object') return item;
+          if (typeof item.image === 'string' && item.image.startsWith('data:image/') && item.image.length > 4096 && item.id) {
+            inlineBytes += item.image.length;
+            const imgKey = String(item.id);
+            entries.push([imgKey, item.image]);
+            return { ...item, image: LOCAL_IMG_PREFIX + imgKey };
+          }
+          return item;
+        });
+        return { compact, entries, inlineBytes };
+      }
+
+      function saveListToLocalStorage(storageKey, list, showErrorToast = false) {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(list));
+          return true;
+        } catch (firstErr) {
+          evictDisposableStorageCaches();
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(list));
+            return true;
+          } catch (secondErr) {
+            if (localImageStore.available) {
+              const { compact, entries, inlineBytes } = prepareListWithIdbImages(list);
+              if (entries.length > 0 && inlineBytes > 32768) {
+                try {
+                  localStorage.setItem(storageKey, JSON.stringify(compact));
+                  localImageStore.putMany(entries).catch(() => {});
+                  return true;
+                } catch {}
+              }
+            }
+            console.error('Save failed:', secondErr);
+            if (showErrorToast) showToast('儲存失敗，可能超過儲存空間上限');
+            return false;
+          }
+        }
+      }
+
+      window.__offloadLocalImagesForStorage = function (data) {
+        if (!localImageStore.available || !data || typeof data !== 'object') return null;
+        const allEntries = [];
+        let totalInlineBytes = 0;
+        const out = { ...data };
+        for (const col of ['items', 'archivedItems', 'recentlyDeletedItems']) {
+          if (!Array.isArray(data[col])) continue;
+          const { compact, entries, inlineBytes } = prepareListWithIdbImages(data[col]);
+          out[col] = compact;
+          allEntries.push(...entries);
+          totalInlineBytes += inlineBytes;
+        }
+        if (!allEntries.length || totalInlineBytes <= 32768) return null;
+        return {
+          compactData: out,
+          persistImages: () => localImageStore.putMany(allEntries)
+        };
+      };
+
+      async function hydrateLocalImagesFromIdb() {
+        if (!localImageStore.available) return;
+        const collections = [items, archivedItems, recentlyDeletedItems];
+        let hydrated = false;
+        for (const list of collections) {
+          if (!Array.isArray(list)) continue;
+          for (const item of list) {
+            if (item && typeof item.image === 'string' && item.image.startsWith(LOCAL_IMG_PREFIX)) {
+              const key = item.image.slice(LOCAL_IMG_PREFIX.length);
+              const dataUrl = await localImageStore.get(key);
+              if (dataUrl) {
+                item.image = dataUrl;
+                hydrated = true;
+              } else {
+                item.image = null;
+              }
+            }
+          }
+        }
+        if (hydrated) {
+          try { renderApp(); } catch {}
+        }
+      }
+
+      async function optimizeOversizedLocalImages() {
+        const collections = [
+          { list: items, save: () => saveListToLocalStorage(STORAGE_KEY, items, false) },
+          { list: archivedItems, save: () => saveListToLocalStorage(ARCHIVE_KEY, archivedItems, false) },
+          { list: recentlyDeletedItems, save: () => saveListToLocalStorage(RECENTLY_DELETED_KEY, recentlyDeletedItems, false) }
+        ];
+        const recompress = dataUrl => new Promise(resolve => {
+          const img = new Image();
+          const timer = setTimeout(() => resolve(null), 3000);
+          img.onload = () => {
+            clearTimeout(timer);
+            try {
+              const maxSide = 256;
+              let w = img.naturalWidth || img.width;
+              let h = img.naturalHeight || img.height;
+              if (!w || !h) { resolve(null); return; }
+              const ratio = Math.min(1, maxSide / w, maxSide / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              let hasAlpha = false;
+              try {
+                const pixels = ctx.getImageData(0, 0, w, h).data;
+                const step = Math.max(4, Math.floor(pixels.length / 4096) * 4);
+                for (let i = 3; i < pixels.length; i += step) {
+                  if (pixels[i] < 250) { hasAlpha = true; break; }
+                }
+              } catch { hasAlpha = true; }
+              const next = hasAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.80);
+              resolve(next && next.length < dataUrl.length ? next : null);
+            } catch { resolve(null); }
+          };
+          img.onerror = () => { clearTimeout(timer); resolve(null); };
+          img.src = dataUrl;
+        });
+        for (const col of collections) {
+          let changedAny = false;
+          for (const item of col.list) {
+            if (!item || typeof item.image !== 'string') continue;
+            const isBigPng = /^data:image\/png;base64,/i.test(item.image) && item.image.length > 45000;
+            const isBigJpeg = /^data:image\/jpe?g;base64,/i.test(item.image) && item.image.length > 120000;
+            if (!isBigPng && !isBigJpeg) continue;
+            const smaller = await recompress(item.image);
+            if (smaller) {
+              item.image = smaller;
+              changedAny = true;
+            }
+          }
+          if (changedAny) col.save();
+        }
+      }
+
+      function saveItems() {
+        items.forEach(item => window.ExpiryLifecycle.normalize(item));
+        const ok = saveListToLocalStorage(STORAGE_KEY, items, true);
+        if (ok) document.dispatchEvent(new Event('expiry-data-change'));
+        return ok;
       }
 
       // ==========================================
@@ -5236,11 +5448,8 @@
       }
 
       function saveRecentlyDeleted(notifyBadge = true) {
-        try {
-          localStorage.setItem(RECENTLY_DELETED_KEY, JSON.stringify(recentlyDeletedItems));
+        if (saveListToLocalStorage(RECENTLY_DELETED_KEY, recentlyDeletedItems, false)) {
           document.dispatchEvent(new Event('expiry-data-change'));
-        } catch (e) {
-          console.error('Failed to save recently deleted items:', e);
         }
         if (notifyBadge) {
           updateTrashBadge();
@@ -5446,11 +5655,8 @@
       }
 
       function saveArchivedItems(notifyBadge = true) {
-        try {
-          localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archivedItems));
+        if (saveListToLocalStorage(ARCHIVE_KEY, archivedItems, false)) {
           document.dispatchEvent(new Event('expiry-data-change'));
-        } catch (e) {
-          console.error('Failed to save archived items:', e);
         }
         if (notifyBadge) {
           updateArchiveBadge();
@@ -7184,7 +7390,12 @@
                 if (pixels[i] < 250) { hasAlpha = true; break; }
               }
             } catch { hasAlpha = true; }
-            const dataUrl = hasAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82);
+            const pngUrl = canvas.toDataURL('image/png');
+            let dataUrl = pngUrl;
+            if (!hasAlpha) {
+              const jpegUrl = canvas.toDataURL('image/jpeg', 0.82);
+              if (jpegUrl.length < pngUrl.length) dataUrl = jpegUrl;
+            }
             callback(dataUrl);
           };
           img.src = e.target.result;
@@ -10774,13 +10985,25 @@
       function showToast(message) {
         if (!toastContainer) return;
         clearTimeout(toastTimer);
+        if (typeof toastContainer.showPopover === 'function') {
+          if (!toastContainer.hasAttribute('popover')) toastContainer.setAttribute('popover', 'manual');
+          try {
+            if (toastContainer.matches(':popover-open')) toastContainer.hidePopover();
+            toastContainer.showPopover();
+          } catch {}
+        }
         const toast = document.createElement('div');
         toast.className = 'toast';
         toast.textContent = String(message);
         toastContainer.replaceChildren(toast);
         toastTimer = setTimeout(() => {
           toast.classList.add('toast-leaving');
-          setTimeout(() => toast.remove(), 210);
+          setTimeout(() => {
+            toast.remove();
+            if (typeof toastContainer.hidePopover === 'function' && !toastContainer.childElementCount) {
+              try { if (toastContainer.matches(':popover-open')) toastContainer.hidePopover(); } catch {}
+            }
+          }, 210);
         }, 2200);
       }
 
@@ -12737,6 +12960,14 @@
       loadItems();
       loadRecentlyDeleted();
       loadArchivedItems();
+      if (localStorage.getItem(STORAGE_KEY) !== null) {
+        for (const legacyKey of [OLD_STORAGE_KEY_V9, 'lifespan_tracker_ios_v8', 'lifespan_tracker_ios_v7', 'lifespan_tracker_items']) {
+          try { localStorage.removeItem(legacyKey); } catch {}
+        }
+      }
+      hydrateLocalImagesFromIdb().then(() => {
+        setTimeout(() => { optimizeOversizedLocalImages().catch(() => {}); }, 2500);
+      }).catch(() => {});
       updateTrashBadge();
       updateArchiveBadge();
       updateSmartLensQuotaDisplays();

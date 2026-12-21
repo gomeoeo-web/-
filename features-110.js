@@ -70,50 +70,61 @@ window.installExpiry110 = function (app) {
   const largeStore=(()=>{
     const DB_NAME='lifespan_large_store_v1', STORE='kv';
     let dbPromise=null;
+    function withTimeout(promise,ms,fallback) {
+      let timer;
+      return Promise.race([
+        promise.finally(()=>clearTimeout(timer)),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})
+      ]);
+    }
     function openDb() {
       if(dbPromise)return dbPromise;
       if(typeof indexedDB==='undefined')return Promise.resolve(null);
-      dbPromise=new Promise(resolve=>{
+      dbPromise=withTimeout(new Promise(resolve=>{
         try {
           const req=indexedDB.open(DB_NAME,1);
           req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};
           req.onsuccess=()=>resolve(req.result);
           req.onerror=()=>{dbPromise=null;resolve(null);};
+          req.onblocked=()=>{dbPromise=null;resolve(null);};
         } catch {dbPromise=null;resolve(null);}
-      });
+      }),3000,null);
       return dbPromise;
     }
     async function get(key) {
       const db=await openDb();if(!db)return null;
-      return new Promise(resolve=>{
+      return withTimeout(new Promise(resolve=>{
         try {
           const tx=db.transaction(STORE,'readonly'),req=tx.objectStore(STORE).get(key);
           req.onsuccess=()=>resolve(req.result??null);
           req.onerror=()=>resolve(null);
+          tx.onabort=()=>resolve(null);
         } catch {resolve(null);}
-      });
+      }),3000,null);
     }
     async function set(key,value) {
       const db=await openDb();if(!db)return false;
-      return new Promise(resolve=>{
+      return withTimeout(new Promise(resolve=>{
         try {
           const tx=db.transaction(STORE,'readwrite');
           tx.objectStore(STORE).put(value,key);
           tx.oncomplete=()=>resolve(true);
           tx.onerror=()=>resolve(false);
+          tx.onabort=()=>resolve(false);
         } catch {resolve(false);}
-      });
+      }),4000,false);
     }
     async function delPrefixes(prefixes) {
       const db=await openDb();if(!db)return;
-      await new Promise(resolve=>{
+      await withTimeout(new Promise(resolve=>{
         try {
           const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.getAllKeys();
           req.onsuccess=()=>{for(const k of req.result||[])if(typeof k==='string'&&prefixes.some(p=>k.startsWith(p)))store.delete(k);};
           tx.oncomplete=()=>resolve();
           tx.onerror=()=>resolve();
+          tx.onabort=()=>resolve();
         } catch {resolve();}
-      });
+      }),3000,undefined);
     }
     return {get,set,delPrefixes,available:typeof indexedDB!=='undefined'};
   })();
@@ -372,7 +383,7 @@ window.installExpiry110 = function (app) {
       if(largeStore.available) {
         if(connection&&sharedData)await largeStore.set(SHARED_DATA+connection.id,sharedData);
         if(connection&&sharedBase)await largeStore.set(SHARED_BASE+connection.id,sharedBase);
-        for(const k of Object.keys(localStorage))if(k.startsWith(SHARED_DATA)||k.startsWith(SHARED_BASE)||k===RECOVERY)try{localStorage.removeItem(k);}catch{}
+        for(const k of Object.keys(localStorage))if(k.startsWith(SHARED_DATA)||k.startsWith(SHARED_BASE)||k===RECOVERY||k==='trips_route_cache_v1'||k==='trips_place_cache_v1')try{localStorage.removeItem(k);}catch{}
       }
       try {
         writeLocal(data);
@@ -381,8 +392,19 @@ window.installExpiry110 = function (app) {
           data=L.validateSnapshot((await normalizeSnapshotImages(data,{strict:false,maxSide:256,quality:0.72})).data);
           writeLocal(data);
         } catch {
-          rollback();
-          throw new Error('儲存空間不足，原有資料已保留');
+          const offloaded=typeof window.__offloadLocalImagesForStorage==='function'?window.__offloadLocalImagesForStorage(data):null;
+          if(offloaded) {
+            try {
+              writeLocal(offloaded.compactData);
+              await offloaded.persistImages();
+            } catch {
+              rollback();
+              throw new Error('儲存空間不足，原有資料已保留');
+            }
+          } else {
+            rollback();
+            throw new Error('儲存空間不足，原有資料已保留');
+          }
         }
       }
     }
@@ -752,6 +774,18 @@ window.installExpiry110 = function (app) {
   }
   let syncFlight=null;
   let syncRetryCount=0;
+  let manualSyncRequested=false;
+  function updateSharedSyncUi() {
+    const btn=$('sharedLiveSyncNow'), label=$('sharedLiveSyncLabel');
+    const syncing=!!(busy||syncFlight);
+    if(btn)btn.disabled=syncing;
+    if(label)label.textContent=syncing?'同步中…':'立即同步';
+  }
+  function showSharedSyncError(message) {
+    if(dialog.open&&dialogPurpose==='sharedSettings'&&$('featureDialogError')) {
+      $('featureDialogError').textContent=message||'';
+    }
+  }
   function retryPendingSync(current) {
     if(connection!==current||conflict||liveBlockedKey===liveIdentity()||!navigator.onLine||(!current.dirty&&liveRevision<=current.revision))return;
     const delay=Math.max(Math.min(300000,1000*2**Math.min(syncRetryCount++,9)),(current.retryAfter||0)-Date.now());
@@ -803,20 +837,39 @@ window.installExpiry110 = function (app) {
     };
   }
   function sync(manual=false) {
-    if(syncFlight)return syncFlight;
+    if(manual)manualSyncRequested=true;
+    if(syncFlight){
+      updateSharedSyncUi();
+      if(manual)app.toast('正在同步中，請稍候');
+      return syncFlight;
+    }
     syncFlight=performSync(manual).finally(()=>{
       syncFlight=null;
+      manualSyncRequested=false;
+      updateSharedSyncUi();
       if(connection&&!conflict&&!(connection.retryAfter>Date.now())&&['已同步','本機變更待同步'].includes(connection.status)&&liveRevision>connection.revision){clearTimeout(syncTimer);syncTimer=setTimeout(()=>sync(false),250);}
-    });return syncFlight;
+    });
+    updateSharedSyncUi();
+    return syncFlight;
   }
   async function performSync(manual=false) {
+    const isManual=()=>manual||manualSyncRequested;
     await idbReady;
     cleanupSharedDeleted();
-    if(!connection){if(manual)app.toast('請先在共享空間頁建立或加入空間');return;}
-    if(connection.retryAfter>Date.now()){retryPendingSync(connection);if(manual)app.toast('同步暫停，請稍後再試');return;}
-    if(busy)return;if(conflict){if(manual)showConflict();return;}
-    if(!navigator.onLine){connection.status='離線，變更已保存在本機';persistConnection();refresh();return;}
-    busy=true;const current=connection;let again=false;current.status='同步中';refresh();
+    if(!connection){if(isManual()){showSharedSyncError('請先建立或加入共享空間');app.toast('請先在共享空間頁建立或加入空間');}return;}
+    if(connection.retryAfter>Date.now()){
+      retryPendingSync(connection);
+      if(isManual()){
+        const waitSec=Math.max(1,Math.ceil((connection.retryAfter-Date.now())/1000));
+        const msg=`同步暫停中，請約 ${waitSec} 秒後再試`;
+        showSharedSyncError(msg);app.toast(msg);
+      }
+      return;
+    }
+    if(busy){if(isManual())app.toast('正在同步中，請稍候');return;}
+    if(conflict){if(isManual())showConflict();return;}
+    if(!navigator.onLine){connection.status='離線，變更已保存在本機';persistConnection();refresh();if(isManual()){showSharedSyncError(connection.status);app.toast(connection.status);}return;}
+    busy=true;const current=connection;let again=false;current.status='同步中';updateSharedSyncUi();refresh();
     try {
       for(let attempt=0;attempt<3;attempt++) {
       const version=generation;
@@ -840,10 +893,10 @@ window.installExpiry110 = function (app) {
       if(again)continue;
       break;
       }
-      current.status=current.dirty?'本機變更待同步':'已同步';current.lastSyncedAt=Date.now();if(manual)app.toast(current.status);
+      current.status=current.dirty?'本機變更待同步':'已同步';current.lastSyncedAt=Date.now();showSharedSyncError('');if(isManual())app.toast(current.status);
       syncRetryCount=0;
-    } catch(error) {again=false;if(connection===current)current.status=error.message+'；本機資料保留';if(manual||current.dirty)app.toast(error.message);if(![400,401,403,404,410,413,415].includes(error.status))retryPendingSync(current);}
-    finally {busy=false;if(connection===current){persistConnection();if(again&&!conflict){clearTimeout(syncTimer);syncTimer=setTimeout(()=>sync(false),250);}}refresh();}
+    } catch(error) {again=false;if(connection===current)current.status=error.message+'；本機資料保留';if(isManual())showSharedSyncError(error.message);if(isManual()||current.dirty)app.toast(error.message);if(![400,401,403,404,410,413,415].includes(error.status))retryPendingSync(current);}
+    finally {busy=false;if(connection===current){persistConnection();if(again&&!conflict){clearTimeout(syncTimer);syncTimer=setTimeout(()=>sync(false),250);}}updateSharedSyncUi();refresh();}
   }
   function showConflict() {
     const remote=conflict;if(!remote?.snapshot){app.toast('同步衝突，請稍後再試');return;}
@@ -1040,10 +1093,10 @@ window.installExpiry110 = function (app) {
     const deleted=settingsRow('btnOpenRecentlyDeleted','sharedDeletedRecords','最近刪除共享空間物品','保留 7 天內刪除之物品，7 天後自動清除');
     const profile=settingsRow('sharedEditorProfileSettings','sharedEditorProfile','共享空間編輯人',editorProfile?.name||'自訂編輯人名稱與頭像',editorAvatar(editorProfile).outerHTML);
     const members=settingsRow('btnOpenArchive','sharedMembers','查看共享空間成員','查看成員與編輯人資訊','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5.65"/></svg>');
-    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','立即同步')}</div>`,'sharedSettings');
+    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
     const syncTime=document.createElement('span');syncTime.id='sharedLastSyncTime';syncTime.setAttribute('aria-live','polite');
-    $('sharedLiveSyncNow').append(syncTime);updateSharedSyncTime();
-    $('sharedLiveSyncNow').onclick=()=>sync(true);
+    $('sharedLiveSyncNow').append(syncTime);updateSharedSyncTime();updateSharedSyncUi();
+    $('sharedLiveSyncNow').onclick=()=>{showSharedSyncError('');sync(true);};
     $('sharedMembers').onclick=openSharedMembers;
     $('sharedEditorProfile').onclick=()=>editProfile(true);
     const deletedCount=sharedData.recentlyDeletedItems.length;

@@ -2293,6 +2293,15 @@ html {
   max-width: min(360px, calc(100vw - 40px));
   z-index: 25000;
 }
+:root body .toast-container[popover] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  inset: auto auto calc(env(safe-area-inset-bottom, 0px) + 92px) 50%;
+  transform: translateX(-50%);
+}
 :root body .toast {
   background: #f5f5f7;
   color: #202124;

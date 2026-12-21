@@ -769,7 +769,8 @@ window.installExpiryTrips = function (app) {
   }
 
   async function pullTripFromCloud(trip, silent = true) {
-    if (!trip?.cloud || syncBusy) return;
+    if (!trip?.cloud) { if (!silent) app.toast('尚未啟用雲端同步'); return; }
+    if (syncBusy) { if (!silent) app.toast('正在同步中，請稍候'); return; }
     syncBusy = true;
     syncState = 'syncing';
     updateSyncBadge();
@@ -785,7 +786,12 @@ window.installExpiryTrips = function (app) {
         app.toast(res.data?.message || '已中斷此共享行程連線');
         return;
       }
-      if (!res.ok || !res.data?.snapshot) { syncState = 'error'; updateSyncBadge(); return; }
+      if (!res.ok || !res.data?.snapshot) {
+        syncState = 'error';
+        updateSyncBadge();
+        if (!silent) app.toast(res.data?.message || '同步失敗，請檢查網路連線');
+        return;
+      }
       if (!trip.cloud) return;
       const changedDuringPull = (trip.data.updatedAt || 0) > beforePullUpdatedAt;
       if (trip.cloud.dirty || changedDuringPull) {
@@ -796,7 +802,8 @@ window.installExpiryTrips = function (app) {
         trip.cloud.dirty = true;
         persistStore();
         syncBusy = false;
-        await pushTripToCloud(trip);
+        const pushed = await pushTripToCloud(trip);
+        if (!silent) app.toast(pushed?.ok ? '已同步最新行程' : (pushed?.message || '同步失敗，請稍後再試'));
         return;
       }
       trip.data = res.data.snapshot;
@@ -814,6 +821,7 @@ window.installExpiryTrips = function (app) {
     } catch {
       syncState = 'error';
       updateSyncBadge();
+      if (!silent) app.toast('同步失敗，請檢查網路連線');
     } finally {
       syncBusy = false;
       updateSyncBadge();
