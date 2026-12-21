@@ -498,8 +498,10 @@
   border: 1px solid var(--ios-border);
   border-radius: var(--radius-card, 26px);
   overflow: hidden;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-  transition: box-shadow 260ms cubic-bezier(.22, 1, .36, 1);
+  box-shadow: 0 calc(6px + 4px * var(--map-dock-progress, 0)) calc(20px + 6px * var(--map-dock-progress, 0)) calc(-6px * var(--map-dock-progress, 0)) rgba(0, 0, 0, calc(0.12 + 0.36 * var(--map-dock-progress, 0)));
+  transition: box-shadow 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 .trips-pinned-map-portal.trips-page-root {
   position: fixed;
@@ -567,6 +569,7 @@
   box-sizing: border-box;
   margin-right: 0;
   pointer-events: auto;
+  will-change: transform;
   box-shadow: 0 10px 24px -6px rgba(61, 77, 54, 0.16);
 }
 :root:not([data-theme="light"]) .trips-pinned-map-portal.trips-page-root > .trips-map-card {
@@ -589,7 +592,7 @@
   will-change: transform, opacity;
 }
 [data-theme="light"] .trips-map-card {
-  box-shadow: 0 6px 18px rgba(85, 72, 56, 0.08);
+  box-shadow: 0 calc(6px + 4px * var(--map-dock-progress, 0)) calc(18px + 6px * var(--map-dock-progress, 0)) calc(-6px * var(--map-dock-progress, 0)) rgba(61, 77, 54, calc(0.08 + 0.08 * var(--map-dock-progress, 0)));
 }
 
 .trips-map-toolbar {
@@ -2820,6 +2823,36 @@ body.trips-map-fullscreen-open {
 /* 窄螢幕／大字體排版保護：防止按鈕拆行、裁切或橫向溢出 */
 .trips-sheet .trips-input-row:has(.trips-btn-danger, .trips-btn-secondary + .trips-btn-primary) {
   flex-wrap: wrap;
+}
+.trips-stop-pref-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  vertical-align: middle;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: rgba(53, 92, 80, 0.14);
+  color: #2f5b4d;
+  border: 1px solid rgba(53, 92, 80, 0.28);
+}
+.trips-stop-pref-badge.is-leg {
+  margin-left: 0;
+  font-size: 11px;
+  padding: 1px 6px;
+}
+:root:not([data-theme="light"]) .trips-stop-pref-badge {
+  background: rgba(143, 218, 180, 0.16);
+  color: #9de2c2;
+  border-color: rgba(143, 218, 180, 0.30);
+}
+.trips-transit-pref-chips {
+  flex-wrap: wrap;
+  gap: 6px;
 }
 @media (max-width: 400px) {
   .trips-detail-topbar {

@@ -4074,30 +4074,239 @@ window.installExpiry110 = function (app) {
       stage.className = 'image-viewer-stage';
       const img = document.createElement('img');
       img.className = 'image-viewer-img';
+      img.draggable = false;
       stage.append(img);
       const hint = document.createElement('p');
       hint.className = 'image-viewer-hint';
-      hint.textContent = '點擊圖片可放大／還原，點擊空白處關閉';
+      hint.textContent = '兩指縮放可放大／還原，點擊空白處關閉';
       shell.append(bar, stage, hint);
       dialog.append(shell);
       document.body.append(dialog);
+
+      const MIN_SCALE = 1;
+      const MAX_SCALE = 4;
+      let scale = 1;
+      let tx = 0;
+      let ty = 0;
+      let gestureMode = 'none'; // 'none' | 'pinch' | 'pan' | 'mouse-pan'
+      let startDist = 0;
+      let startMidX = 0;
+      let startMidY = 0;
+      let startScale = 1;
+      let startTx = 0;
+      let startTy = 0;
+      let panStartX = 0;
+      let panStartY = 0;
+      let panMoved = false;
+      let suppressCloseClickUntil = 0;
+
+      const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+      const getStageCenter = () => {
+        const rect = stage.getBoundingClientRect();
+        return { cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2 };
+      };
+      const clampTranslation = (nextTx, nextTy, nextScale) => {
+        if (nextScale <= 1.001) return { x: 0, y: 0 };
+        const baseW = img.offsetWidth || 0;
+        const baseH = img.offsetHeight || 0;
+        const stageW = stage.clientWidth || 0;
+        const stageH = stage.clientHeight || 0;
+        const maxX = Math.max(0, (baseW * nextScale - stageW) / 2);
+        const maxY = Math.max(0, (baseH * nextScale - stageH) / 2);
+        return { x: clamp(nextTx, -maxX, maxX), y: clamp(nextTy, -maxY, maxY) };
+      };
+      const applyTransform = (animate = false) => {
+        img.classList.toggle('is-gesturing', !animate);
+        img.classList.toggle('is-zoomed', scale > 1.02);
+        img.dataset.zoomScale = scale.toFixed(2);
+        if (scale === 1 && tx === 0 && ty === 0) {
+          img.style.transform = '';
+        } else {
+          img.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        }
+      };
+      const resetZoom = (animate = false) => {
+        gestureMode = 'none';
+        scale = 1;
+        tx = 0;
+        ty = 0;
+        applyTransform(animate);
+      };
+      const settleZoom = () => {
+        gestureMode = 'none';
+        if (scale <= 1.02) {
+          scale = 1;
+          tx = 0;
+          ty = 0;
+        } else {
+          scale = clamp(scale, MIN_SCALE, MAX_SCALE);
+          const clamped = clampTranslation(tx, ty, scale);
+          tx = clamped.x;
+          ty = clamped.y;
+        }
+        applyTransform(true);
+      };
+      const touchDistance = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const touchMidpoint = (t1, t2) => ({ x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 });
+
+      stage.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          e.preventDefault();
+          const [t1, t2] = [e.touches[0], e.touches[1]];
+          const mid = touchMidpoint(t1, t2);
+          const { cx, cy } = getStageCenter();
+          gestureMode = 'pinch';
+          startDist = Math.max(10, touchDistance(t1, t2));
+          startMidX = mid.x - cx;
+          startMidY = mid.y - cy;
+          startScale = scale;
+          startTx = tx;
+          startTy = ty;
+          suppressCloseClickUntil = Date.now() + 400;
+          img.classList.add('is-gesturing');
+        } else if (e.touches.length === 1 && scale > 1.02) {
+          e.preventDefault();
+          gestureMode = 'pan';
+          panStartX = e.touches[0].clientX;
+          panStartY = e.touches[0].clientY;
+          startTx = tx;
+          startTy = ty;
+          panMoved = false;
+          img.classList.add('is-gesturing');
+        }
+      }, { passive: false });
+
+      stage.addEventListener('touchmove', (e) => {
+        if (gestureMode === 'pinch' && e.touches.length === 2) {
+          e.preventDefault();
+          const [t1, t2] = [e.touches[0], e.touches[1]];
+          const dist = Math.max(10, touchDistance(t1, t2));
+          const mid = touchMidpoint(t1, t2);
+          const { cx, cy } = getStageCenter();
+          const curMidX = mid.x - cx;
+          const curMidY = mid.y - cy;
+          const nextScale = clamp(startScale * (dist / startDist), 0.85, MAX_SCALE + 0.5);
+          const ratio = nextScale / startScale;
+          scale = nextScale;
+          tx = curMidX - (startMidX - startTx) * ratio;
+          ty = curMidY - (startMidY - startTy) * ratio;
+          if (scale > 1.001) {
+            const clamped = clampTranslation(tx, ty, Math.min(scale, MAX_SCALE));
+            tx = clamped.x;
+            ty = clamped.y;
+          }
+          suppressCloseClickUntil = Date.now() + 400;
+          applyTransform(false);
+        } else if (gestureMode === 'pan' && e.touches.length === 1 && scale > 1.02) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - panStartX;
+          const dy = e.touches[0].clientY - panStartY;
+          if (Math.hypot(dx, dy) > 6) {
+            panMoved = true;
+            suppressCloseClickUntil = Date.now() + 400;
+          }
+          const clamped = clampTranslation(startTx + dx, startTy + dy, scale);
+          tx = clamped.x;
+          ty = clamped.y;
+          applyTransform(false);
+        }
+      }, { passive: false });
+
+      const onTouchEnd = (e) => {
+        if (gestureMode === 'pinch') {
+          suppressCloseClickUntil = Date.now() + 400;
+          if (e.touches.length === 1 && scale > 1.02) {
+            scale = clamp(scale, MIN_SCALE, MAX_SCALE);
+            const clamped = clampTranslation(tx, ty, scale);
+            tx = clamped.x;
+            ty = clamped.y;
+            gestureMode = 'pan';
+            panStartX = e.touches[0].clientX;
+            panStartY = e.touches[0].clientY;
+            startTx = tx;
+            startTy = ty;
+            panMoved = true;
+            applyTransform(false);
+          } else if (e.touches.length === 0) {
+            settleZoom();
+          }
+        } else if (gestureMode === 'pan' && e.touches.length === 0) {
+          if (panMoved) suppressCloseClickUntil = Date.now() + 400;
+          settleZoom();
+        }
+      };
+      stage.addEventListener('touchend', onTouchEnd, { passive: true });
+      stage.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = Math.exp(-e.deltaY * 0.0025);
+        const nextScale = clamp(scale * factor, MIN_SCALE, MAX_SCALE);
+        if (nextScale <= 1.02) {
+          resetZoom(true);
+          return;
+        }
+        const { cx, cy } = getStageCenter();
+        const cursorX = e.clientX - cx;
+        const cursorY = e.clientY - cy;
+        const ratio = nextScale / scale;
+        const nextTx = cursorX - (cursorX - tx) * ratio;
+        const nextTy = cursorY - (cursorY - ty) * ratio;
+        scale = nextScale;
+        const clamped = clampTranslation(nextTx, nextTy, scale);
+        tx = clamped.x;
+        ty = clamped.y;
+        applyTransform(false);
+      }, { passive: false });
+
+      stage.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || scale <= 1.02) return;
+        e.preventDefault();
+        gestureMode = 'mouse-pan';
+        panStartX = e.clientX;
+        panStartY = e.clientY;
+        startTx = tx;
+        startTy = ty;
+        panMoved = false;
+        img.classList.add('is-gesturing');
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (gestureMode !== 'mouse-pan') return;
+        const dx = e.clientX - panStartX;
+        const dy = e.clientY - panStartY;
+        if (Math.hypot(dx, dy) > 6) {
+          panMoved = true;
+          suppressCloseClickUntil = Date.now() + 300;
+        }
+        const clamped = clampTranslation(startTx + dx, startTy + dy, scale);
+        tx = clamped.x;
+        ty = clamped.y;
+        applyTransform(false);
+      });
+      window.addEventListener('mouseup', () => {
+        if (gestureMode !== 'mouse-pan') return;
+        if (panMoved) suppressCloseClickUntil = Date.now() + 300;
+        settleZoom();
+      });
+
+      dialog._resetViewerZoom = resetZoom;
       closeBtn.addEventListener('click', () => dialog.close());
       img.addEventListener('click', (e) => {
         e.stopPropagation();
-        img.classList.toggle('is-zoomed');
       });
       dialog.addEventListener('click', (e) => {
+        if (Date.now() < suppressCloseClickUntil) return;
         if (e.target === dialog || e.target === shell || e.target === stage || e.target === bar || e.target === hint) {
           dialog.close();
         }
       });
       dialog.addEventListener('close', () => {
-        img.classList.remove('is-zoomed');
+        resetZoom(false);
       });
     }
     const img = dialog.querySelector('.image-viewer-img');
     const caption = dialog.querySelector('.image-viewer-caption');
-    img.classList.remove('is-zoomed');
+    if (typeof dialog._resetViewerZoom === 'function') dialog._resetViewerZoom(false);
     img.src = cleanSrc;
     img.alt = title || '圖片檢視';
     caption.textContent = title || '';

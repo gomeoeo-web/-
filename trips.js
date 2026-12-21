@@ -5174,6 +5174,11 @@ window.installExpiryTrips = function (app) {
   let lastAppliedPinTop = null;
   let lastPinWidth = null;
   let lastPinLeft = null;
+  let lastMapScrollY = window.scrollY || 0;
+  let lastMapScrollTs = performance.now();
+  let mapScrollVel = 0;
+  let lastPinHapticTs = 0;
+  const PRE_DOCK_RANGE = 56;
   function getPinnedMapTopOffset() {
     const appContainer = document.querySelector('.ios-app-container');
     const safeTop = appContainer ? (parseFloat(getComputedStyle(appContainer).paddingTop) || 12) : 12;
@@ -5259,6 +5264,7 @@ window.installExpiryTrips = function (app) {
   }
   function unpinMapCard(slot, card) {
     const wasPinned = card && slot && card.parentElement !== slot;
+    cancelStopAutoSnap();
     resetScheduleScrollEffects(document.getElementById('tripsPanelSchedule'));
     if (wasPinned) {
       cancelMapPinAnim();
@@ -5270,6 +5276,7 @@ window.installExpiryTrips = function (app) {
       card.style.marginLeft = '';
       pinnedMapPortal.hidden = true;
       pinnedMapPortal.style.removeProperty('--pin-top');
+      card.style.removeProperty('--map-dock-progress');
       lastAppliedPinTop = null;
       lastPinWidth = null;
       lastPinLeft = null;
@@ -5313,23 +5320,38 @@ window.installExpiryTrips = function (app) {
     }
     const slotRect = slot.getBoundingClientRect();
     const maxViewportW = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+    // 追蹤真實捲動速度（px/ms），相容三星 120Hz 高更新率與 iOS 慣性回彈捲動
+    const nowTs = performance.now();
+    const curScrollY = window.scrollY || 0;
+    const dt = Math.max(4, Math.min(120, nowTs - lastMapScrollTs));
+    const instVel = (curScrollY - lastMapScrollY) / dt;
+    mapScrollVel = (nowTs - lastMapScrollTs) > 90 ? instVel : (mapScrollVel * 0.45 + instVel * 0.55);
+    lastMapScrollY = curScrollY;
+    lastMapScrollTs = nowTs;
+
     // 僅在真的大幅水平滑向其他分頁（超過螢幕寬度 20%）時才解除置頂，避免上下捲動時的輕微斜向手勢或縮放誤差導致地圖取消置頂
     const slotCenterX = slotRect.left + slotRect.width / 2;
     const viewportCenterX = maxViewportW / 2;
     const isHorizontallyCentered = slotRect.width > 0 && Math.abs(slotCenterX - viewportCenterX) <= Math.max(48, maxViewportW * 0.2);
     const pinTop = getPinnedMapTopOffset();
-    if (isHorizontallyCentered && slotRect.top < pinTop) {
+    const distToPin = slotRect.top - pinTop;
+
+    // iOS 頂部橡皮筋回彈（scrollY <= 0）時絕不誤觸吸頂
+    if (isHorizontallyCentered && curScrollY > 0 && distToPin < 0) {
       const exactWidth = +Math.min(slotRect.width, maxViewportW).toFixed(2);
       const exactLeft = +Math.max(0, slotRect.left).toFixed(2);
       if (card.parentElement !== pinnedMapPortal) {
         cancelMapPinAnim();
         const cardRect = card.getBoundingClientRect();
-        const rawDelta = cardRect.top - pinTop;
-        const isFastFlick = rawDelta < -18;
-        const dy = Math.max(-28, Math.min(28, rawDelta));
+        const rawDelta = cardRect.top - pinTop; // 負值表示已越過吸頂線的距離
+        // 綜合捲動速度與單幀越線距離計算動能係數 impulse (0 = 慢滑貼合, 1 = 急甩磁吸緩衝)
+        const effectiveSpeed = Math.max(mapScrollVel, Math.max(0, -rawDelta) / 16);
+        const impulse = Math.max(0, Math.min(1, (effectiveSpeed - 0.3) / 1.5));
+
         slot.style.minHeight = `${cardRect.height}px`;
         card.style.width = `${exactWidth}px`;
         card.style.marginLeft = `${exactLeft}px`;
+        card.style.setProperty('--map-dock-progress', '1');
         lastPinWidth = exactWidth;
         lastPinLeft = exactLeft;
         pinnedMapPortal.classList.add('is-instant');
@@ -5337,37 +5359,41 @@ window.installExpiryTrips = function (app) {
         pinnedMapPortal.hidden = false;
         pinnedMapPortal.appendChild(card);
         lastAppliedPinTop = pinTop;
-        // 避免在 120Hz 捲動幀中強制同步排版（offsetHeight），改於下一幀切換過渡狀態並啟動彈性置頂動畫
+
+        // 同一幀立即啟動磁吸緩衝動畫，消除「先硬停在 0px 一幀再跳回」的撞牆感
+        if (!prefersReducedMotion() && typeof card.animate === 'function') {
+          card.style.transformOrigin = 'center top';
+          const startY = +Math.max(-10, Math.min(0, rawDelta * 0.25)).toFixed(2);
+          const cushionY = +(2.5 + 7.5 * impulse).toFixed(2); // 慢滑 2.5px 微承接，急甩 10px 柔性下沉緩衝
+          const scaleX = +(1 + 0.007 * impulse).toFixed(4);
+          const scaleY = +(1 - 0.016 * impulse).toFixed(4);
+          const reboundY = +(-1.2 * impulse).toFixed(2);
+          const keyframes = [
+            { transform: `translate3d(0, ${startY}px, 0) scale(1, 1)`, offset: 0 },
+            { transform: `translate3d(0, ${cushionY}px, 0) scale(${scaleX}, ${scaleY})`, offset: 0.34 },
+            { transform: `translate3d(0, ${reboundY}px, 0) scale(${+(1 - 0.002 * impulse).toFixed(4)}, ${+(1 + 0.004 * impulse).toFixed(4)})`, offset: 0.72 },
+            { transform: 'translate3d(0, 0, 0) scale(1, 1)', offset: 1 }
+          ];
+          mapPinAnim = card.animate(keyframes, {
+            duration: 320 + Math.round(140 * impulse),
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+          });
+          const curAnim = mapPinAnim;
+          curAnim.finished.finally(() => {
+            if (mapPinAnim === curAnim) mapPinAnim = null;
+            card.style.transformOrigin = '';
+          });
+        }
+        // Android（三星 S25 FE 等）快甩吸頂時給予極短 8ms 觸覺回饋；iOS Safari 不支援 vibrate 會安全略過
+        if (impulse >= 0.45 && (nowTs - lastPinHapticTs) > 400 && typeof navigator.vibrate === 'function') {
+          lastPinHapticTs = nowTs;
+          try { navigator.vibrate(8); } catch {}
+        }
+        // 下一幀僅淡入頂部遮罩並恢復 pin-top 位移過渡（不觸發同步排版）
         requestAnimationFrame(() => {
           if (card.parentElement !== pinnedMapPortal) return;
           pinnedMapPortal.classList.remove('is-instant');
           pinnedMapPortal.classList.add('is-active');
-          if (!prefersReducedMotion()) {
-            cancelMapPinAnim();
-            card.style.transformOrigin = 'center top';
-            const keyframes = isFastFlick
-              ? [
-                  { transform: 'translate3d(0, -16px, 0) scale(0.986, 1.014)', opacity: 0.94, offset: 0 },
-                  { transform: 'translate3d(0, 4px, 0) scale(1.01, 0.982)', opacity: 1, offset: 0.45 },
-                  { transform: 'translate3d(0, -1.5px, 0) scale(0.998, 1.003)', opacity: 1, offset: 0.74 },
-                  { transform: 'translate3d(0, 0, 0) scale(1, 1)', opacity: 1, offset: 1 }
-                ]
-              : [
-                  { transform: 'translate3d(0, -10px, 0) scale(0.992, 1.008)', opacity: 0.96, offset: 0 },
-                  { transform: 'translate3d(0, 3px, 0) scale(1.008, 0.988)', opacity: 1, offset: 0.46 },
-                  { transform: 'translate3d(0, -1px, 0) scale(0.999, 1.002)', opacity: 1, offset: 0.76 },
-                  { transform: 'translate3d(0, 0, 0) scale(1, 1)', opacity: 1, offset: 1 }
-                ];
-            mapPinAnim = card.animate(keyframes, {
-              duration: isFastFlick ? 520 : 460,
-              easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
-            });
-            const curAnim = mapPinAnim;
-            curAnim.finished.finally(() => {
-              if (mapPinAnim === curAnim) mapPinAnim = null;
-              card.style.transformOrigin = '';
-            });
-          }
         });
       } else {
         if (lastPinWidth !== exactWidth) {
@@ -5386,10 +5412,236 @@ window.installExpiryTrips = function (app) {
       updateScheduleScrollEffects(panel, card);
     } else {
       unpinMapCard(slot, card);
+      // 吸頂前 56px 預吸震區：隨捲動進度連續加深陰影，消除 0→1 突兀感
+      if (isHorizontallyCentered && distToPin >= 0 && distToPin <= PRE_DOCK_RANGE) {
+        const t = 1 - distToPin / PRE_DOCK_RANGE;
+        const smooth = t * t * (3 - 2 * t);
+        card.style.setProperty('--map-dock-progress', smooth.toFixed(3));
+      } else {
+        card.style.removeProperty('--map-dock-progress');
+      }
     }
   }
+  const STOP_SNAP_GAP = 10;
+  const STOP_SNAP_PROXIMITY = 72;
+  const STOP_SNAP_SETTLE_MS = 200;
+  let stopSnapTimer = null;
+  let autoSnapClearTimer = null;
+  let isAutoSnapping = false;
+  let suppressAutoSnapUntil = 0;
+  let isPointerDown = false;
+  let pendingSnapOnPointerUp = false;
+  let lastSnapScrollY = window.scrollY || 0;
+  let lastSnapScrollDir = 0; // 1: 卡片往上滑（往下捲動）, -1: 卡片往下滑（往回捲動）
+
+  function cancelStopAutoSnap() {
+    if (stopSnapTimer) { clearTimeout(stopSnapTimer); stopSnapTimer = null; }
+    if (autoSnapClearTimer) { clearTimeout(autoSnapClearTimer); autoSnapClearTimer = null; }
+    isAutoSnapping = false;
+  }
+
+  function runNativeSnapScrollTo(targetY) {
+    cancelStopAutoSnap();
+    const startY = window.scrollY || 0;
+    const diff = targetY - startY;
+    if (Math.abs(diff) < 3) return;
+    isAutoSnapping = true;
+    suppressAutoSnapUntil = performance.now() + 600;
+    window.scrollTo({
+      top: targetY,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+    });
+    autoSnapClearTimer = setTimeout(() => {
+      autoSnapClearTimer = null;
+      isAutoSnapping = false;
+    }, prefersReducedMotion() ? 60 : 520);
+  }
+
+  function computeStopSnapScrollY(target, card, slot) {
+    const appContainer = document.querySelector('.ios-app-container');
+    const safeTop = appContainer ? (parseFloat(getComputedStyle(appContainer).paddingTop) || 12) : 12;
+    const isMobile = window.matchMedia('(max-width: 600px)').matches;
+    const header = document.querySelector('.ios-header');
+    const headerVisibleTop = (() => {
+      if (!header) return Math.round(Math.max(8, safeTop));
+      const ht = parseFloat(getComputedStyle(header).top);
+      const hh = header.offsetHeight;
+      return (hh > 0 && Number.isFinite(ht)) ? Math.round(ht + hh + 8) : Math.round(Math.max(8, safeTop));
+    })();
+
+    // 扣除目前收合景深動畫的暫時位移，取得真實排版位置
+    const prevDockY = parseFloat(target.style.getPropertyValue('--dock-y')) || 0;
+    const targetTop = target.getBoundingClientRect().top - prevDockY;
+    const mapHeight = card.offsetHeight || 270;
+    const currentPinTop = card.parentElement === pinnedMapPortal
+      ? card.getBoundingClientRect().top
+      : getPinnedMapTopOffset();
+    const approxDestBottom = currentPinTop + mapHeight + STOP_SNAP_GAP;
+    const approxDelta = targetTop - approxDestBottom;
+
+    let predictedPinTop = currentPinTop;
+    if (isMobile) {
+      const destScrollY = Math.max(0, window.scrollY + approxDelta);
+      if (destScrollY <= 8) predictedPinTop = headerVisibleTop;
+      else if (approxDelta > 12 && destScrollY > 32) predictedPinTop = Math.round(Math.max(8, safeTop));
+      else if (approxDelta < -12) predictedPinTop = headerVisibleTop;
+    }
+
+    const slotTopAfter = (slot ? slot.getBoundingClientRect().top : 0) - approxDelta;
+    const destBottom = (slotTopAfter < predictedPinTop ? predictedPinTop : currentPinTop) + mapHeight + STOP_SNAP_GAP;
+    const finalScrollY = Math.max(0, Math.round(window.scrollY + (targetTop - destBottom)));
+    return { finalScrollY, slotTopAfter, predictedPinTop };
+  }
+
+  function autoSnapStopCardBelowMap() {
+    stopSnapTimer = null;
+    if (isAutoSnapping || mapExpanded || mapFullscreenAnim) return;
+    if (performance.now() < suppressAutoSnapUntil) return;
+    // 只在卡片往上滑時順勢吸附，往回滑時交給原生捲動不干擾
+    if (lastSnapScrollDir <= 0) return;
+    if (isPointerDown) {
+      pendingSnapOnPointerUp = true;
+      return;
+    }
+    const panel = document.getElementById('tripsPanelSchedule');
+    const card = document.getElementById('tripsMapCard');
+    const slot = document.getElementById('tripsMapStickySlot');
+    const detail = document.getElementById('tripsDetailView');
+    if (!panel || !card || !slot || !detail) return;
+    const isVisible = app.page?.() === 'trips'
+      && viewMode === 'detail'
+      && detail.style.display !== 'none'
+      && !panel.hidden;
+    if (!isVisible) return;
+    // 僅在地圖已吸頂時啟用磁吸，並避開展開中的 Sheet 與長按拖曳排序
+    if (card.parentElement !== pinnedMapPortal) return;
+    if (document.querySelector('.trips-sheet-backdrop.open')) return;
+    if (panel.querySelector('.trips-stop-card.is-dragging')) return;
+
+    const slotRect = slot.getBoundingClientRect();
+    const maxViewportW = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+    const slotCenterX = slotRect.left + slotRect.width / 2;
+    const isHorizontallyCentered = slotRect.width > 0
+      && Math.abs(slotCenterX - maxViewportW / 2) <= Math.max(48, maxViewportW * 0.2);
+    if (!isHorizontallyCentered) return;
+
+    // 接近頂部解除地圖吸頂臨界區時不磁吸
+    const pinTop = getPinnedMapTopOffset();
+    if (slotRect.top > pinTop - 48) return;
+
+    const curScrollY = window.scrollY || 0;
+    const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    // 已滑到頁面最底端時自然停住，不硬拉
+    if (maxScrollY <= 0 || curScrollY >= maxScrollY - 4) return;
+
+    const stopEls = [...panel.querySelectorAll('.trips-stop-card')];
+    if (!stopEls.length) return;
+
+    const mapBottom = card.getBoundingClientRect().bottom;
+    const dockLine = mapBottom + STOP_SNAP_GAP;
+    const metrics = stopEls.map((el) => {
+      const prevDockY = parseFloat(el.style.getPropertyValue('--dock-y')) || 0;
+      const r = el.getBoundingClientRect();
+      const top = r.top - prevDockY;
+      const bottom = r.bottom - prevDockY;
+      return { el, top, bottom, height: Math.max(1, bottom - top) };
+    });
+
+    const isMobile = window.matchMedia('(max-width: 600px)').matches;
+    const header = document.querySelector('.ios-header');
+    const isMobileHeaderHidden = isMobile && !!header && (
+      header.classList.contains('header-hidden') || header.dataset.navigationState === 'hidden'
+    );
+
+    let targetMetric = null;
+    const clippedIdx = metrics.findIndex((m) => m.top < dockLine - 2 && m.bottom > dockLine + 2);
+    if (clippedIdx >= 0) {
+      const cur = metrics[clippedIdx];
+      const next = metrics[clippedIdx + 1] || null;
+      const coveredRatio = (dockLine - cur.top) / cur.height;
+      const maxAdvanceDist = Math.max(260, window.innerHeight * 0.45);
+      if (coveredRatio >= 0.38 && next && (next.top - dockLine) <= maxAdvanceDist) {
+        // 卡片已被地圖遮蓋超過 38%：順勢把下一張卡片推上來貼齊
+        targetMetric = next;
+      } else if (!isMobileHeaderHidden || (dockLine - cur.top) <= 12) {
+        // 桌機版或不會觸發行動版頂部列彈出時：溫柔拉回完整顯示這張卡片
+        targetMetric = cur;
+      }
+    } else {
+      // 沒有卡片被切到時，離地圖下緣 72px 內的第一張卡片輕柔貼齊
+      const firstBelow = metrics.find((m) => m.top >= dockLine - 2);
+      if (firstBelow) {
+        const dist = firstBelow.top - dockLine;
+        if (dist > 3 && dist <= STOP_SNAP_PROXIMITY) {
+          targetMetric = firstBelow;
+        }
+      }
+    }
+    if (!targetMetric) return;
+
+    const { finalScrollY, slotTopAfter, predictedPinTop } = computeStopSnapScrollY(targetMetric.el, card, slot);
+    if (slotTopAfter >= predictedPinTop - 8) return;
+    if (finalScrollY > maxScrollY - 2 && finalScrollY > curScrollY) return;
+    if (Math.abs(finalScrollY - curScrollY) < 3) return;
+
+    runNativeSnapScrollTo(finalScrollY);
+  }
+
+  function scheduleStopAutoSnap(delayMs = STOP_SNAP_SETTLE_MS) {
+    if (stopSnapTimer) { clearTimeout(stopSnapTimer); stopSnapTimer = null; }
+    stopSnapTimer = setTimeout(autoSnapStopCardBelowMap, delayMs);
+  }
+
+  function handleTripWindowScroll() {
+    scheduleSyncPinnedMap();
+    if (isAutoSnapping) return;
+    const curY = window.scrollY || 0;
+    const dy = curY - lastSnapScrollY;
+    if (Math.abs(dy) >= 2) {
+      lastSnapScrollDir = dy > 0 ? 1 : -1;
+      lastSnapScrollY = curY;
+    }
+    pendingSnapOnPointerUp = false;
+    // 連續滑動期間不斷重設停穩延遲，確保滑動過程完全原生流暢不卡頓
+    if (stopSnapTimer) { clearTimeout(stopSnapTimer); stopSnapTimer = null; }
+    if (app.page?.() !== 'trips' || viewMode !== 'detail') return;
+    if (lastSnapScrollDir > 0) {
+      scheduleStopAutoSnap(STOP_SNAP_SETTLE_MS);
+    }
+  }
+
+  function handleTripWindowScrollEnd() {
+    scheduleSyncPinnedMap();
+    if (isAutoSnapping) {
+      isAutoSnapping = false;
+      if (autoSnapClearTimer) { clearTimeout(autoSnapClearTimer); autoSnapClearTimer = null; }
+      return;
+    }
+    if (app.page?.() !== 'trips' || viewMode !== 'detail') return;
+    if (lastSnapScrollDir > 0) {
+      scheduleStopAutoSnap(STOP_SNAP_SETTLE_MS);
+    }
+  }
+
+  function handlePointerDownForSnap() {
+    isPointerDown = true;
+    pendingSnapOnPointerUp = false;
+    cancelStopAutoSnap();
+  }
+
+  function handlePointerUpForSnap() {
+    if (!isPointerDown) return;
+    isPointerDown = false;
+    if (pendingSnapOnPointerUp && lastSnapScrollDir > 0) {
+      pendingSnapOnPointerUp = false;
+      scheduleStopAutoSnap(STOP_SNAP_SETTLE_MS);
+    }
+  }
+
   function snapStopCardBelowMap(stopId) {
     if (!stopId) return;
+    cancelStopAutoSnap();
+    suppressAutoSnapUntil = performance.now() + 900;
     requestAnimationFrame(() => {
       const panel = document.getElementById('tripsPanelSchedule');
       const card = document.getElementById('tripsMapCard');
@@ -5397,39 +5649,7 @@ window.installExpiryTrips = function (app) {
       const target = panel?.querySelector(`.trips-stop-card[data-stop-id="${CSS.escape(stopId)}"]`);
       if (!panel || !card || !target) return;
 
-      const appContainer = document.querySelector('.ios-app-container');
-      const safeTop = appContainer ? (parseFloat(getComputedStyle(appContainer).paddingTop) || 12) : 12;
-      const isMobile = window.matchMedia('(max-width: 600px)').matches;
-      const header = document.querySelector('.ios-header');
-      const headerVisibleTop = (() => {
-        if (!header) return Math.round(Math.max(8, safeTop));
-        const ht = parseFloat(getComputedStyle(header).top);
-        const hh = header.offsetHeight;
-        return (hh > 0 && Number.isFinite(ht)) ? Math.round(ht + hh + 8) : Math.round(Math.max(8, safeTop));
-      })();
-
-      // 扣除目前收合景深動畫的暫時位移，取得真實排版位置
-      const prevDockY = parseFloat(target.style.getPropertyValue('--dock-y')) || 0;
-      const targetTop = target.getBoundingClientRect().top - prevDockY;
-      const mapHeight = card.offsetHeight || 270;
-      const currentPinTop = card.parentElement === pinnedMapPortal
-        ? card.getBoundingClientRect().top
-        : getPinnedMapTopOffset();
-      const approxDestBottom = currentPinTop + mapHeight + 10;
-      const approxDelta = targetTop - approxDestBottom;
-
-      let predictedPinTop = currentPinTop;
-      if (isMobile) {
-        const destScrollY = Math.max(0, window.scrollY + approxDelta);
-        if (destScrollY <= 8) predictedPinTop = headerVisibleTop;
-        else if (approxDelta > 12 && destScrollY > 32) predictedPinTop = Math.round(Math.max(8, safeTop));
-        else if (approxDelta < -12) predictedPinTop = headerVisibleTop;
-      }
-
-      const slotTopAfter = (slot ? slot.getBoundingClientRect().top : 0) - approxDelta;
-      const destBottom = (slotTopAfter < predictedPinTop ? predictedPinTop : currentPinTop) + mapHeight + 10;
-      const finalScrollY = Math.max(0, Math.round(window.scrollY + (targetTop - destBottom)));
-
+      const { finalScrollY } = computeStopSnapScrollY(target, card, slot);
       window.scrollTo({
         top: finalScrollY,
         behavior: prefersReducedMotion() ? 'auto' : 'smooth'
@@ -5441,8 +5661,15 @@ window.installExpiryTrips = function (app) {
     if (app.page?.() !== 'trips' && pinnedMapPortal.hidden) return;
     if (!mapPinRaf) mapPinRaf = requestAnimationFrame(syncPinnedMapPosition);
   }
-  window.addEventListener('scroll', scheduleSyncPinnedMap, { passive: true });
-  window.addEventListener('scrollend', scheduleSyncPinnedMap, { passive: true });
+  window.addEventListener('scroll', handleTripWindowScroll, { passive: true });
+  window.addEventListener('scrollend', handleTripWindowScrollEnd, { passive: true });
+  window.addEventListener('touchstart', handlePointerDownForSnap, { passive: true });
+  window.addEventListener('touchend', handlePointerUpForSnap, { passive: true });
+  window.addEventListener('touchcancel', handlePointerUpForSnap, { passive: true });
+  window.addEventListener('pointerdown', handlePointerDownForSnap, { passive: true });
+  window.addEventListener('pointerup', handlePointerUpForSnap, { passive: true });
+  window.addEventListener('pointercancel', handlePointerUpForSnap, { passive: true });
+  window.addEventListener('wheel', cancelStopAutoSnap, { passive: true });
   window.addEventListener('resize', scheduleSyncPinnedMap, { passive: true });
   window.addEventListener('app:navigation-reveal', scheduleSyncPinnedMap, { passive: true });
   window.addEventListener('app:tab-changed', scheduleSyncPinnedMap, { passive: true });
