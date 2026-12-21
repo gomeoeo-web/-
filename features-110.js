@@ -124,25 +124,58 @@ window.installExpiry110 = function (app) {
     const settings={}; for(const key of L.SETTINGS) {const value=localStorage.getItem(key);if(value!==null)settings[key]=value;}
     return {schemaVersion:1,version:'2.0.1',exportedAt:Date.now(),...app.data(),shoppingList:shopping,settings};
   }
-  async function sharedSnapshot(source=sharedData) {
+  async function normalizeSnapshotImages(source,{strict=true}={}) {
+    if(!source||typeof source!=='object')return {data:source,droppedImages:0};
     const data=structuredClone(source);
+    const lists=Array.isArray(data)?[data]:L.COLLECTIONS.map(key=>Array.isArray(data[key])?data[key]:[]);
+    let droppedImages=0;
+    for(const list of lists)for(const item of list) {
+      if(!item||typeof item!=='object'||!item.image)continue;
+      if(typeof item.image!=='string'){
+        if(strict)throw new Error('「'+(item.name||'物品')+'」的照片無法同步，請重新選取照片');
+        continue;
+      }
+      if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(item.image))continue;
+      const trimmed=item.image.trim();
+      if(!trimmed){item.image=null;continue;}
+      const base64Match=trimmed.match(/^data:image\/(jpg|jpeg|png|webp)(?:;[^;,]+)*;base64,([\s\S]+)$/i);
+      if(base64Match){
+        const mime=base64Match[1].toLowerCase()==='jpg'?'jpeg':base64Match[1].toLowerCase();
+        const cleaned=base64Match[2].replace(/\s+/g,'');
+        if(/^[A-Za-z0-9+/=]+$/.test(cleaned)){item.image=`data:image/${mime};base64,${cleaned}`;continue;}
+      }
+      if(!/^data:image\/(svg\+xml|gif|bmp|avif|heic|heif|x-icon|vnd\.microsoft\.icon|jpg|jpeg|png|webp)[;,]/i.test(trimmed)){
+        if(strict)throw new Error('「'+(item.name||'物品')+'」的照片無法同步，請重新選取照片');
+        continue;
+      }
+      try {
+        const image=new Image();
+        await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>{image.src='';reject(new Error('「'+(item.name||'物品')+'」的照片讀取逾時'));},5000);
+          image.onload=()=>{clearTimeout(timer);resolve();};
+          image.onerror=()=>{clearTimeout(timer);reject(new Error('「'+(item.name||'物品')+'」的照片無法讀取，請重新選取照片'));};
+          image.src=trimmed;
+        });
+        const isSvg=/^data:image\/svg\+xml/i.test(trimmed);
+        const width=image.naturalWidth||image.width||(isSvg?256:0);
+        const height=image.naturalHeight||image.height||(isSvg?256:0);
+        if(!width||!height)throw new Error('「'+(item.name||'物品')+'」的照片尺寸不正確');
+        const ratio=Math.min(1,2048/width,2048/height),canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
+        canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+        item.image=canvas.toDataURL('image/png');
+      } catch(error) {
+        if(strict)throw error;
+        item.image=null;
+        droppedImages++;
+      }
+    }
+    return {data,droppedImages};
+  }
+  async function sharedSnapshot(source=sharedData) {
+    const {data}=await normalizeSnapshotImages(source,{strict:true});
     data.settings=Object.fromEntries(Object.entries(data.settings).filter(([key])=>SHARED_SETTINGS.includes(key)));
     data.settings[L.BOARD_SETTING_KEY]=L.packBoardSetting(data.boardMessages||[],data.sharedGarden||null);
-    for(const key of L.COLLECTIONS)for(const item of data[key]||[]) {
-      if(!item.image||/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(item.image))continue;
-      if(typeof item.image!=='string'||!/^data:image\/(svg\+xml|gif|bmp|avif|jpg|jpeg|png|webp)[;,]/i.test(item.image))throw new Error('「'+item.name+'」的照片無法同步，請重新選取照片');
-      const image=new Image();
-      await new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{image.src='';reject(new Error('「'+item.name+'」的照片讀取逾時'));},5000);
-        image.onload=()=>{clearTimeout(timer);resolve();};
-        image.onerror=()=>{clearTimeout(timer);reject(new Error('「'+item.name+'」的照片無法讀取，請重新選取照片'));};
-        image.src=item.image;
-      });
-      if(!image.naturalWidth||!image.naturalHeight)throw new Error('「'+item.name+'」的照片尺寸不正確');
-      const ratio=Math.min(1,2048/image.naturalWidth,2048/image.naturalHeight),canvas=document.createElement('canvas');
-      canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
-      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);item.image=canvas.toDataURL('image/png');
-    }
     return L.validateSnapshot(data);
   }
   function downloadable(data,name) {
@@ -159,14 +192,38 @@ window.installExpiry110 = function (app) {
     exportingBackup=true;
     let writable;
     try {
-      const data=snapshot(), name='期效管家備份_'+app.today()+'.json';
+      const rawData=snapshot(), name='期效管家備份_'+app.today()+'.json';
+      const plugin=window.Capacitor?.Plugins?.ExpiryWidget;
+      const isNative=!!(window.Capacitor&&(typeof window.Capacitor.isNativePlatform==='function'?window.Capacitor.isNativePlatform():false));
+      if(isNative||typeof plugin?.exportBackupFile==='function') {
+        const data=(await normalizeSnapshotImages(rawData,{strict:false})).data;
+        const jsonText=JSON.stringify(data,null,2);
+        if(typeof plugin?.exportBackupFile==='function') {
+          const res=await plugin.exportBackupFile({fileName:name,content:jsonText});
+          recordBackup(Date.now());
+          const savedLocation=res?.location||('下載/期效管家/'+name);
+          const shareBtn=typeof plugin?.shareBackupFile==='function'?button('backupShareNative','分享 / 另存備份檔'):'';
+          open('備份已儲存',`<p>備份檔案已儲存至「${esc(savedLocation)}」。</p><p>上次備份時間已更新。若要傳送到其他裝置或雲端，也可點擊下方分享。</p><div class="feature-actions">${shareBtn}${button('backupDoneClose','完成')}</div>`,'backupDoneClose');
+          $('backupDoneClose').onclick=()=>dialog.close();
+          if($('backupShareNative'))$('backupShareNative').onclick=caught(async()=>{await plugin.shareBackupFile({fileName:name,content:jsonText,title:'分享期效管家備份'});});
+          return;
+        }
+        downloadable(data,name);
+        open('確認備份已儲存',`<p>請先確認「${esc(name)}」已成功下載並儲存在裝置上。</p><p>若裝置無法直接下載，也可點擊「複製備份內容」貼到記事本保存。</p><div class="feature-actions">${button('backupCopyJson','複製備份內容')}${button('backupNotSaved','尚未儲存')}${button('backupSaved','已確認儲存')}</div>`,'backupSaved');
+        $('backupCopyJson').onclick=caught(async()=>{await navigator.clipboard.writeText(jsonText);app.toast('已複製備份 JSON 內容');});
+        $('backupNotSaved').onclick=()=>dialog.close();
+        $('backupSaved').onclick=()=>{recordBackup(Date.now());dialog.close();};
+        return;
+      }
       if(typeof window.showSaveFilePicker==='function') {
         const handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'JSON 備份檔案',accept:{'application/json':['.json']}}]});
+        const data=(await normalizeSnapshotImages(rawData,{strict:false})).data;
         writable=await handle.createWritable();
         await writable.write(JSON.stringify(data,null,2));
         await writable.close();writable=null;
         recordBackup(Date.now());
       } else {
+        const data=(await normalizeSnapshotImages(rawData,{strict:false})).data;
         downloadable(data,name);
         open('確認備份已儲存',`<p>請先確認「${esc(name)}」已成功下載並儲存在裝置上。</p><p>確認已儲存後，才會更新上次備份時間。</p><div class="feature-actions">${button('backupNotSaved','尚未儲存')}${button('backupSaved','已確認儲存')}</div>`,'backupSaved');
         $('backupNotSaved').onclick=()=>dialog.close();
@@ -178,7 +235,7 @@ window.installExpiry110 = function (app) {
     } finally {exportingBackup=false;}
   }
   async function applySnapshot(data,{recovery=true}={}) {
-    data=L.validateSnapshot(data);
+    data=L.validateSnapshot((await normalizeSnapshotImages(data,{strict:false})).data);
     const before=snapshot(), stored={};
     const keys=[...L.SETTINGS,'lifespan_tracker_ios_v10','lifespan_archive_items_v1','lifespan_recently_deleted_v1',SHOP];
     for(const key of keys)stored[key]=localStorage.getItem(key);
@@ -255,10 +312,12 @@ window.installExpiry110 = function (app) {
   function caught(action) {return async()=>{try{await action();}catch(e){$('featureDialogError').textContent=e.message;app.toast(e.message);}};}
   function counts(data) {return `使用中／待用 ${data.items.length} 件 · 封存 ${data.archivedItems.length} 件 · 最近刪除 ${data.recentlyDeletedItems.length} 件`;}
   async function previewImport(raw) {
-    importData=L.validateSnapshot(raw);
+    const {data:normalized,droppedImages}=await normalizeSnapshotImages(raw,{strict:false});
+    importData=L.validateSnapshot(normalized);
     if(Array.isArray(raw)||!Object.hasOwn(raw,'settings')) importData.settings=snapshot().settings;
-    open('匯入備份',`<p>${counts(importData)}</p><p>目前資料：${counts(snapshot())}</p><p>合併會保留其他物品，同識別碼採用備份內容；取代會還原整份備份。套用前會保存本機復原點。</p><div class="feature-actions">${button('importMerge','合併')}${button('importReplace','取代')}</div>`,'import');
-    $('importMerge').onclick=caught(async()=>{await applySnapshot(L.mergeSnapshots(snapshot(),importData));changed();dialog.close();app.toast('備份已合併');});
+    const dropNote=droppedImages?`<p>有 ${droppedImages} 張無法讀取的舊照片已略過，其餘物品資料會完整保留。</p>`:'';
+    open('匯入備份',`<p>${counts(importData)}</p><p>目前資料：${counts(snapshot())}</p>${dropNote}<p>合併會保留其他物品，同識別碼採用備份內容；取代會還原整份備份。套用前會保存本機復原點。</p><div class="feature-actions">${button('importMerge','合併')}${button('importReplace','取代')}</div>`,'import');
+    $('importMerge').onclick=caught(async()=>{const {data:localNormalized}=await normalizeSnapshotImages(snapshot(),{strict:false});await applySnapshot(L.mergeSnapshots(localNormalized,importData));changed();dialog.close();app.toast('備份已合併');});
     $('importReplace').onclick=caught(async()=>{await applySnapshot(importData);changed();dialog.close();app.toast('備份已還原');});
   }
   // Add opened-life and provenance controls to both creation paths.
@@ -653,6 +712,7 @@ window.installExpiry110 = function (app) {
   function sheet(item) {
     if(!item)return;
     $('btnSheetAddShared').hidden=app.sheetScope()==='shared';
+    if($('btnSheetAddLocal'))$('btnSheetAddLocal').hidden=app.sheetScope()!=='shared';
     $('btnSheetPending').hidden=app.sheetScope()==='shared';
     const useBtn=$('btnSheetUseToday');
     if(useBtn){
@@ -716,6 +776,58 @@ window.installExpiry110 = function (app) {
     } catch(error){app.toast(error.message);}
     finally {addingToShared=false;$('btnSheetAddShared').disabled=false;}
   };
+  let addingToLocal=false;
+  const SHARED_ONLY_FIELDS=['claimedBy','claimedAt','createdBy','createdByAt','lastEditedBy','lastEditedAt','lastOperation','lastOperationAt','lastOperationBy'];
+  async function copySharedItemsToLocal(sourceItems) {
+    if(!Array.isArray(sourceItems)||!sourceItems.length)throw new Error('共享空間目前沒有可加入的物品');
+    const localSnap=snapshot();
+    const localCats=structuredClone(app.categories());
+    const sharedCats=sharedCategories();
+    const customKey='lifespan_tracker_custom_categories_v1';
+    let customCats={};
+    try {customCats=JSON.parse(localSnap.settings[customKey]||'{}');}catch {customCats={};}
+    let customChanged=false;
+    const matchedCatBySignature=new Map();
+    for(const [id,val] of Object.entries(localCats))matchedCatBySignature.set(JSON.stringify(val),id);
+    const now=Date.now();
+    for(let i=sourceItems.length-1;i>=0;i--) {
+      const source=sourceItems[i];
+      if(!source||typeof source!=='object')continue;
+      const copy=structuredClone(source);
+      for(const k of SHARED_ONLY_FIELDS)delete copy[k];
+      copy.id=crypto.randomUUID();
+      copy.createdAt=copy.updatedAt=now;
+      const cat=structuredClone(sharedCats[source.category]||{label:'其他',emoji:'📦',items:[]});
+      const existing=localCats[copy.category];
+      if(!existing||JSON.stringify(existing)!==JSON.stringify(cat)) {
+        const sig=JSON.stringify(cat);
+        if(matchedCatBySignature.has(sig)) {
+          copy.category=matchedCatBySignature.get(sig);
+        } else {
+          const id='local_'+crypto.randomUUID();
+          customCats[id]=cat;
+          localCats[id]=cat;
+          matchedCatBySignature.set(sig,id);
+          copy.category=id;
+          customChanged=true;
+        }
+      }
+      localSnap.items.unshift(copy);
+    }
+    if(customChanged)localSnap.settings[customKey]=JSON.stringify(customCats);
+    await applySnapshot(localSnap,{recovery:true});
+    changed();
+  }
+  if($('btnSheetAddLocal'))$('btnSheetAddLocal').onclick=async()=>{
+    if(addingToLocal||app.sheetScope()!=='shared')return;
+    const source=sharedData.items.find(item=>item.id===app.activeId());if(!source)return;
+    addingToLocal=true;$('btnSheetAddLocal').disabled=true;
+    try {
+      await copySharedItemsToLocal([source]);
+      app.closeSheet();app.toast('已加入本機物品，共享物品保留');
+    } catch(error){app.toast(error.message);}
+    finally {addingToLocal=false;$('btnSheetAddLocal').disabled=false;}
+  };
   function sharedCategories() {
     const cats=structuredClone(window.DEFAULT_CATEGORIES||{other:{label:'其他'}});
     for(const key of SHARED_SETTINGS) {
@@ -776,11 +888,12 @@ window.installExpiry110 = function (app) {
       return row.outerHTML;
     };
     const manage=settingsRow('btnOpenArchive','sharedSpaceManage','設定共享空間','管理共享空間與邀請碼',sharedSettings.querySelector('svg').outerHTML);
+    const copyAllLocal=settingsRow('btnOpenArchive','sharedCopyAllToLocal','全部加入本機物品',sharedData.items.length?`將共享空間的 ${sharedData.items.length} 項物品複製到本機（共享物品保留）`:'共享空間目前沒有物品','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9M6 15l6-6 6 6M4 7V3h16v4"/></svg>');
     const archive=settingsRow('btnOpenArchive','sharedArchivedRecords','已封存共享空間物品','永久封存不刪除，隨時可解除封存');
     const deleted=settingsRow('btnOpenRecentlyDeleted','sharedDeletedRecords','最近刪除共享空間物品','保留 7 天內刪除之物品，7 天後自動清除');
     const profile=settingsRow('sharedEditorProfileSettings','sharedEditorProfile','共享空間編輯人',editorProfile?.name||'自訂編輯人名稱與頭像',editorAvatar(editorProfile).outerHTML);
     const members=settingsRow('btnOpenArchive','sharedMembers','查看共享空間成員','查看成員與編輯人資訊','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5.65"/></svg>');
-    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','立即同步')}</div>`,'sharedSettings');
+    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','立即同步')}</div>`,'sharedSettings');
     const syncTime=document.createElement('span');syncTime.id='sharedLastSyncTime';syncTime.setAttribute('aria-live','polite');
     $('sharedLiveSyncNow').append(syncTime);updateSharedSyncTime();
     $('sharedLiveSyncNow').onclick=()=>sync(true);
@@ -789,6 +902,20 @@ window.installExpiry110 = function (app) {
     const deletedCount=sharedData.recentlyDeletedItems.length;
     if(deletedCount){const badge=document.createElement('span');badge.id='sharedTrashBadgeCount';badge.className='trash-badge-count';badge.textContent=deletedCount;badge.setAttribute('aria-label',`最近刪除 ${deletedCount} 項`);$('sharedDeletedRecords').querySelector('.settings-row-actions').prepend(badge);}
     $('sharedSpaceManage').onclick=openShared;
+    $('sharedCopyAllToLocal').onclick=()=>{
+      if(!sharedData.items.length){app.toast('共享空間目前沒有物品');return;}
+      const count=sharedData.items.length;
+      open('全部加入本機物品',`<p>將共享空間目前的 ${count} 項物品複製到本機物品清單？</p><p>共享空間原有物品會保留，不會被刪除；本機既有物品也會保留。</p><div class="feature-actions">${button('sharedCopyAllCancel','取消')}${button('sharedCopyAllConfirm','確認加入本機')}</div>`,'sharedCopyAllToLocal');
+      $('sharedCopyAllCancel').onclick=openSharedSettings;
+      $('sharedCopyAllConfirm').onclick=caught(async()=>{
+        if(addingToLocal)return;
+        addingToLocal=true;$('sharedCopyAllConfirm').disabled=true;
+        try {
+          await copySharedItemsToLocal(sharedData.items);
+          dialog.close();app.toast(`已將 ${count} 項共享物品加入本機`);
+        } finally {addingToLocal=false;if($('sharedCopyAllConfirm'))$('sharedCopyAllConfirm').disabled=false;}
+      });
+    };
     $('sharedDeletedRecords').onclick=()=>openSharedRecords('deleted');
     $('sharedArchivedRecords').onclick=()=>openSharedRecords('archived');
   }

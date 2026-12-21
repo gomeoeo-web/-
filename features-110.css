@@ -101,7 +101,7 @@
 .features-dialog{overscroll-behavior:contain}
 :root body #itemModal{align-items:center;justify-content:center;padding:16px}
 :root body #itemModal .ios-modal-card{margin:0;height:min(90dvh,calc(var(--android-viewport-height,100dvh) - 32px));max-height:min(90dvh,calc(var(--android-viewport-height,100dvh) - 32px))}
-#btnSheetAddShared[hidden]{display:none!important}
+#btnSheetAddShared[hidden],#btnSheetAddLocal[hidden]{display:none!important}
 @media(max-width:360px){.shared-space-summary{padding:14px;margin-inline:12px}.shared-space-summary h2{font-size:17px}.shared-space-summary .feature-button{padding-inline:10px}.shared-filters{gap:5px}.shared-filters .feature-button{font-size:13.2px;padding-inline:10px}}
 
 #sharedSettingsButton{display:flex;position:static;flex-shrink:0;align-items:center;justify-content:center;cursor:pointer}
