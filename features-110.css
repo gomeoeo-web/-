@@ -316,14 +316,14 @@
 @keyframes petalDrift{0%{transform:translate(0,0) rotate(0deg) scale(.6);opacity:0}18%{opacity:.88}82%{opacity:.62}100%{transform:translate(var(--px,-40px),var(--py,56px)) rotate(var(--pr,150deg)) scale(.9);opacity:0}}
 
 .botanical-action-row{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-:root body #btnWaterPlant.botanical-name-btn,:root body #btnSharedPlantName.botanical-name-btn{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:2px 9px 2px 7px!important;border-radius:999px!important;border:1px solid color-mix(in srgb,var(--botanical-accent,#52796f) 18%,transparent)!important;background:color-mix(in srgb,var(--botanical-accent,#52796f) 7%,transparent)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:12.1px;font-weight:500;letter-spacing:.02em;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:background-color .55s ease,border-color .55s ease,color .45s ease}
+:root body #btnWaterPlant.botanical-name-btn,:root body #btnSharedPlantName.botanical-name-btn{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:2px 9px 2px 7px!important;border-radius:999px!important;border:1px solid color-mix(in srgb,var(--botanical-accent,#52796f) 18%,transparent)!important;background:color-mix(in srgb,var(--botanical-accent,#52796f) 7%,transparent)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:12.1px;font-weight:500;letter-spacing:.02em;white-space:nowrap;flex-shrink:0;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:background-color .55s ease,border-color .55s ease,color .45s ease}
 #homeJournalHeading.is-watered #btnWaterPlant.botanical-name-btn,#sharedJournalHeading.is-watered #btnSharedPlantName.botanical-name-btn{background:color-mix(in srgb,var(--botanical-bloom,#c9a97c) 18%,color-mix(in srgb,var(--botanical-accent,#52796f) 8%,transparent))!important;border-color:color-mix(in srgb,var(--botanical-bloom,#c9a97c) 34%,color-mix(in srgb,var(--botanical-accent,#52796f) 18%,transparent))!important;color:var(--ios-text-primary)!important}
 .botanical-water-dot{width:6px;height:6px;border-radius:50%;background:var(--botanical-accent,var(--ink-green,var(--ios-green)));flex-shrink:0;transition:background-color .45s ease,opacity .45s ease}
 #homeJournalHeading.is-watered .botanical-water-dot,#sharedJournalHeading.is-watered .botanical-water-dot{background:var(--botanical-bloom,var(--botanical-accent,#52796f));opacity:.92}
 #homeJournalHeading.is-unwatered .botanical-water-dot,#sharedJournalHeading.is-unwatered .botanical-water-dot{opacity:.58}
 .botanical-water-pill:focus-visible{outline:2px solid var(--ios-blue);outline-offset:2px}
 /* 特殊八角矩形御守／籤牌造型抽籤按鈕（八邊完整閉合、自然融入水彩植物背景） */
-:root body #btnDailySlip.fortune-draw-trigger{position:relative;display:inline-flex!important;align-items:center!important;gap:5px;min-height:27px;padding:2px 12px 2px 9px!important;margin:0!important;border:0!important;border-radius:0!important;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 15%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 10%,transparent) 100%)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:12.7px;font-weight:600;letter-spacing:.04em;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:background .55s ease,transform .18s ease,opacity .35s ease}
+:root body #btnDailySlip.fortune-draw-trigger{position:relative;display:inline-flex!important;align-items:center!important;gap:5px;min-height:27px;padding:2px 12px 2px 9px!important;margin:0!important;border:0!important;border-radius:0!important;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 15%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 10%,transparent) 100%)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:12.7px;font-weight:600;letter-spacing:.04em;white-space:nowrap;flex-shrink:0;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:background .55s ease,transform .18s ease,opacity .35s ease}
 .fortune-octagon-frame{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:color-mix(in srgb,var(--botanical-accent,#52796f) 38%,transparent);transition:color .45s ease}
 #homeJournalHeading.is-watered #btnDailySlip.fortune-draw-trigger{background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 24%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 13%,transparent) 100%)!important}
 #homeJournalHeading.is-watered .fortune-octagon-frame{color:color-mix(in srgb,var(--botanical-bloom,#c9a97c) 56%,color-mix(in srgb,var(--botanical-accent,#52796f) 24%,transparent))}
@@ -339,7 +339,7 @@
 .botanical-modal-stage .journal-botanical-svg{width:230px;height:126px}
 .botanical-modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .botanical-modal-head h3{margin:0;font-size:18px;font-weight:600}
-.botanical-stage-tag{font-size:13.2px;padding:3px 10px;border-radius:999px;background:var(--ios-surface-elevated);color:var(--ios-text-secondary)}
+.botanical-stage-tag{font-size:13.2px;padding:3px 10px;border-radius:999px;background:var(--ios-surface-elevated);color:var(--ios-text-secondary);white-space:nowrap;flex-shrink:0}
 .botanical-detail-sub{margin:0 0 12px;font-size:13px;color:var(--ios-text-secondary)}
 .botanical-progress-track{height:7px;border-radius:999px;background:var(--ios-surface-elevated);overflow:hidden;margin-bottom:10px}
 .botanical-progress-fill{height:100%;border-radius:999px;transition:width .35s ease}
@@ -354,7 +354,7 @@
 .botanical-gallery-section{margin-top:14px;padding-top:12px;border-top:1px solid var(--ios-border)}
 .botanical-gallery-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .botanical-gallery-header h4{margin:0;font-size:14px;font-weight:600}
-.botanical-gallery-progress{font-size:12.7px;padding:2px 9px;border-radius:999px;background:var(--ios-surface-elevated);color:var(--ios-text-secondary);font-variant-numeric:tabular-nums}
+.botanical-gallery-progress{font-size:12.7px;padding:2px 9px;border-radius:999px;background:var(--ios-surface-elevated);color:var(--ios-text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}
 .botanical-gallery-subhead{margin:12px 0 8px;font-size:13.2px;font-weight:600;color:var(--ios-text-secondary);letter-spacing:.02em}
 .botanical-gallery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 :root body .botanical-card{display:flex!important;flex-direction:column!important;align-items:center!important;gap:6px;padding:10px 9px 11px!important;margin:0!important;border-radius:18px!important;border:1px solid var(--ios-border)!important;background:var(--ios-surface-secondary)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;text-align:center;cursor:pointer;transition:transform .16s ease,border-color .2s ease}
@@ -378,9 +378,12 @@
 .botanical-specimen-scene{flex:1;height:130px;min-width:0;display:flex;align-items:center;justify-content:flex-end}
 .botanical-specimen-scene .journal-botanical-svg{width:210px;height:122px}
 
-/* 獨立每日澆水提醒設定列 */
+/* 獨立每日澆水提醒設定列：開關對齊第一列右側，時間選擇器獨立於下方避免標題擠成直行 */
 .watering-reminder-controls{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.watering-time-input{font:inherit;font-size:13px;padding:5px 8px;border-radius:10px;border:1px solid var(--ios-border-strong);background:var(--ios-surface-elevated);color:var(--ios-text-primary);min-height:34px;font-variant-numeric:tabular-nums}
+.settings-row:has(.watering-reminder-controls) .watering-reminder-controls{display:contents}
+.settings-row:has(.watering-reminder-controls) .watering-reminder-controls .ios-switch{grid-column:3;grid-row:1;justify-self:end}
+.settings-row:has(.watering-reminder-controls) .watering-reminder-controls .watering-time-input{grid-column:2/-1;grid-row:3;justify-self:start;margin-top:6px;min-height:38px;padding:6px 12px}
+.watering-time-input{font:inherit;font-size:13.5px;padding:5px 10px;border-radius:12px;border:1px solid var(--ios-border-strong);background:var(--ios-surface-elevated);color:var(--ios-text-primary);min-height:36px;font-variant-numeric:tabular-nums}
 .watering-time-input:disabled{opacity:.45}
 
 /* ==========================================================================
@@ -401,14 +404,14 @@
 
 /* 展開式空間留言板彈窗與雙分頁 */
 .board-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:12px;border-radius:16px;background:var(--ios-surface-secondary);border:1px solid var(--ios-border)}
-:root body .board-tab-btn{min-height:34px;padding:5px 10px!important;margin:0!important;border:0!important;border-radius:12px!important;background:transparent!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;transition:background-color .2s ease,color .2s ease}
+:root body .board-tab-btn{min-height:34px;padding:5px 10px!important;margin:0!important;border:0!important;border-radius:12px!important;background:transparent!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .2s ease,color .2s ease}
 :root body .board-tab-btn.active{background:var(--ios-surface)!important;color:var(--ios-text-primary)!important;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08)!important}
 #sharedBoardComposer[hidden],#groupBotanicalDev[hidden]{display:none!important}
 .board-quick-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.board-quick-chip{font:inherit;font-size:13.2px;padding:6px 12px;border-radius:999px;border:1px solid var(--ios-border-strong);background:var(--ios-surface-elevated);color:var(--ios-text-primary);cursor:pointer;min-height:32px}
+.board-quick-chip{font:inherit;font-size:13.2px;padding:6px 12px;border-radius:999px;border:1px solid var(--ios-border-strong);background:var(--ios-surface-elevated);color:var(--ios-text-primary);white-space:nowrap;cursor:pointer;min-height:32px}
 .board-input-row{display:flex;gap:8px;margin-bottom:14px;align-items:center}
 .board-input-row input{flex:1;min-width:0}
-.board-send-btn{flex-shrink:0;padding-inline:16px}
+.board-send-btn{flex-shrink:0;padding-inline:16px;white-space:nowrap}
 .board-msg-list{display:flex;flex-direction:column;gap:8px}
 .board-msg-row{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:16px;background:var(--ios-surface-secondary);border:1px solid var(--ios-border)}
 .board-msg-main{display:flex;align-items:flex-start;gap:9px}
@@ -424,7 +427,7 @@
 :root body .board-msg-del:hover,:root body .board-msg-del.active{color:var(--ios-red)!important}
 .board-delete-confirm{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px dashed color-mix(in srgb,var(--ios-red) 30%,var(--ios-border));font-size:13.2px;color:var(--ios-text-secondary)}
 .board-delete-confirm-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
-:root body .board-confirm-cancel,:root body .board-confirm-apply{min-height:28px;padding:3px 10px!important;margin:0!important;border-radius:999px!important;font:inherit;font-size:12.7px;font-weight:600;cursor:pointer;box-shadow:none!important}
+:root body .board-confirm-cancel,:root body .board-confirm-apply{min-height:28px;padding:3px 10px!important;margin:0!important;border-radius:999px!important;font:inherit;font-size:12.7px;font-weight:600;white-space:nowrap;cursor:pointer;box-shadow:none!important}
 :root body .board-confirm-cancel{background:var(--ios-surface-elevated)!important;border:1px solid var(--ios-border)!important;color:var(--ios-text-secondary)!important}
 :root body .board-confirm-apply{background:var(--ios-red)!important;border:1px solid transparent!important;color:#ffffff!important;-webkit-text-fill-color:#ffffff!important}
 .board-empty-hint{text-align:center;color:var(--ios-text-secondary);padding:18px 0}
@@ -436,7 +439,7 @@
 .shared-claim-avatar{width:16px;height:16px;font-size:9.9px}
 
 @media(prefers-reduced-motion:reduce){
-  .journal-botanical-bg,.journal-botanical-bg.watering-pulse,.botanical-drop-hint,.botanical-drop-hint.is-first-guide::after,.botanical-splash-fx i,.journal-botanical-svg .botanical-vitality-motes circle,.journal-botanical-svg .botanical-dewdrops,#homeJournalHeading.watering-burst::after,#sharedJournalHeading.watering-burst::after,.journal-botanical-svg .sway-branch,.journal-botanical-svg .sway-leaf,.journal-botanical-svg .sway-bloom,.journal-botanical-svg .grow-emerge,.journal-botanical-svg .fullbloom-ring,.journal-botanical-svg .fb-spark,.journal-botanical-svg .fb-petal,.botanical-visitor-btn .botanical-visitor-svg,#btnDailySlip .fortune-trigger-icon *,.fortune-draw-stage *,.paper-slip-card.is-just-drawn{animation:none!important;transition:none!important}
+  .journal-botanical-bg,.journal-botanical-bg.watering-pulse,.botanical-drop-hint,.botanical-drop-hint.is-first-guide::after,.botanical-splash-fx i,.journal-botanical-svg .botanical-vitality-motes circle,.journal-botanical-svg .botanical-dewdrops,#homeJournalHeading.watering-burst::after,#sharedJournalHeading.watering-burst::after,.journal-botanical-svg .sway-branch,.journal-botanical-svg .sway-leaf,.journal-botanical-svg .sway-bloom,.journal-botanical-svg .grow-emerge,.journal-botanical-svg .fullbloom-ring,.journal-botanical-svg .fb-spark,.journal-botanical-svg .fb-petal,.botanical-visitor-btn .botanical-visitor-svg,.visitor-fx-burst *,#btnDailySlip .fortune-trigger-icon *,.fortune-draw-stage *,.paper-slip-card.is-just-drawn{animation:none!important;transition:none!important}
 }
 
 /* ==========================================================================
@@ -447,16 +450,96 @@
 :root body #btnBotanicalVisitor.botanical-visitor-btn.is-rare{filter:drop-shadow(0 0 8px rgba(240,194,76,.58))}
 :root body #btnBotanicalVisitor.botanical-visitor-btn.is-greeted{opacity:.88}
 :root body #btnBotanicalVisitor.botanical-visitor-btn .botanical-visitor-svg{animation:visitorFloat 3.6s ease-in-out infinite}
-:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-flutter .botanical-visitor-svg{animation:visitorFlutter .85s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-flutter .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-flutter .botanical-visitor-svg{animation:visitorFlutter .85s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-honeybee .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-honeybee .botanical-visitor-svg{animation:visitorAnimBee .92s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-ladybug .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-ladybug .botanical-visitor-svg{animation:visitorAnimLadybug .82s cubic-bezier(.34,1.56,.64,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-blue_butterfly .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-blue_butterfly .botanical-visitor-svg{animation:visitorAnimButterfly 1.05s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-white_eye .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-white_eye .botanical-visitor-svg{animation:visitorAnimBird .88s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-firefly .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-firefly .botanical-visitor-svg{animation:visitorAnimFirefly 1.1s ease-in-out}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-tree_frog .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-tree_frog .botanical-visitor-svg{animation:visitorAnimFrog .86s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-luna_moth .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-luna_moth .botanical-visitor-svg{animation:visitorAnimLuna 1.18s cubic-bezier(.22,1,.36,1)}
+:root body #btnBotanicalVisitor.botanical-visitor-btn.visitor-anim-golden_finch .botanical-visitor-svg,
+.botanical-specimen-portrait.visitor-portrait.visitor-anim-golden_finch .botanical-visitor-svg{animation:visitorAnimFinch 1.05s cubic-bezier(.22,1,.36,1)}
 :root body #btnBotanicalVisitor.botanical-visitor-btn:focus-visible{outline:2px solid var(--ios-blue);outline-offset:2px}
 .botanical-visitor-svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 3px rgba(32,42,34,.18))}
 .is-locked-silhouette .botanical-visitor-svg{filter:grayscale(1) brightness(.32);opacity:.17}
 [data-theme="dark"] .is-locked-silhouette .botanical-visitor-svg,[data-theme="amoled"] .is-locked-silhouette .botanical-visitor-svg{filter:grayscale(1) brightness(1.65);opacity:.16}
 .visitor-card-art{padding:4px}
-.botanical-specimen-stage.visitor-stage{justify-content:center}
-.botanical-specimen-portrait.visitor-portrait{width:112px;height:112px}
+.botanical-specimen-stage.visitor-stage{position:relative;justify-content:center}
+.botanical-specimen-portrait.visitor-portrait{width:112px;height:112px;cursor:pointer}
 @keyframes visitorFloat{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-4.5px) rotate(3deg)}}
 @keyframes visitorFlutter{0%{transform:scale(1)}30%{transform:translateY(-10px) scale(1.18) rotate(-10deg)}65%{transform:translateY(-3px) scale(1.06) rotate(8deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes visitorAnimBee{0%{transform:translate(0,0) scale(1)}20%{transform:translate(-7px,-10px) rotate(-14deg) scale(1.14)}48%{transform:translate(8px,-12px) rotate(14deg) scale(1.18)}75%{transform:translate(-4px,-4px) rotate(-6deg) scale(1.06)}100%{transform:translate(0,0) scale(1)}}
+@keyframes visitorAnimLadybug{0%{transform:scale(1) rotate(0)}22%{transform:scale(1.2,.86) rotate(-12deg)}48%{transform:translateY(-9px) scale(.94,1.16) rotate(12deg)}74%{transform:scale(1.08,.94) rotate(-6deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes visitorAnimButterfly{0%{transform:translateY(0) scaleX(1)}25%{transform:translate(-5px,-12px) scaleX(.72) scaleY(1.16) rotate(-8deg)}55%{transform:translate(6px,-15px) scaleX(1.18) scaleY(1.06) rotate(9deg)}80%{transform:translate(-2px,-5px) scaleX(.92) rotate(-3deg)}100%{transform:translate(0,0) scale(1)}}
+@keyframes visitorAnimBird{0%{transform:translateY(0) rotate(0)}22%{transform:translateY(-10px) rotate(-12deg) scale(1.1)}42%{transform:translateY(-2px) rotate(8deg) scale(1.05)}65%{transform:translateY(-8px) rotate(-10deg) scale(1.12)}100%{transform:translateY(0) rotate(0) scale(1)}}
+@keyframes visitorAnimFirefly{0%{transform:scale(1);filter:drop-shadow(0 2px 3px rgba(32,42,34,.18))}35%{transform:translateY(-9px) scale(1.18);filter:drop-shadow(0 0 14px rgba(212,245,88,.95))}70%{transform:translateY(-4px) scale(1.08);filter:drop-shadow(0 0 10px rgba(246,220,96,.8))}100%{transform:scale(1);filter:drop-shadow(0 2px 3px rgba(32,42,34,.18))}}
+@keyframes visitorAnimFrog{0%{transform:scale(1,1) translateY(0)}18%{transform:scale(1.18,.82) translateY(3px)}46%{transform:scale(.88,1.2) translateY(-16px) rotate(-6deg)}74%{transform:scale(1.1,.9) translateY(1px)}100%{transform:scale(1,1) translateY(0)}}
+@keyframes visitorAnimLuna{0%{transform:scale(1) rotate(0);filter:drop-shadow(0 0 6px rgba(154,235,212,.4))}35%{transform:translateY(-14px) scale(1.22) rotate(-8deg);filter:drop-shadow(0 0 16px rgba(176,246,228,.95))}70%{transform:translateY(-7px) scale(1.1) rotate(6deg);filter:drop-shadow(0 0 12px rgba(214,242,255,.85))}100%{transform:scale(1) rotate(0);filter:drop-shadow(0 0 6px rgba(154,235,212,.4))}}
+@keyframes visitorAnimFinch{0%{transform:scale(1) rotate(0);filter:drop-shadow(0 0 6px rgba(248,198,64,.45))}30%{transform:translateY(-13px) scale(1.22) rotate(10deg);filter:drop-shadow(0 0 18px rgba(255,215,92,.95))}62%{transform:translateY(-6px) scale(1.12) rotate(-8deg);filter:drop-shadow(0 0 12px rgba(255,196,72,.82))}100%{transform:scale(1) rotate(0);filter:drop-shadow(0 0 6px rgba(248,198,64,.45))}}
+
+/* 8 位花間訪客專屬粒子與光暈特效 */
+.visitor-fx-burst{position:absolute;width:0;height:0;pointer-events:none;z-index:4}
+.visitor-fx-burst i{position:absolute;left:0;top:0;font-style:normal;pointer-events:none}
+.visitor-fx-burst .vfx-ring{width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;border:2px solid var(--vfx-c1,#f0b94b);opacity:0;animation:vfxRingOut .95s cubic-bezier(.16,.84,.44,1) forwards}
+.visitor-fx-burst .vfx-ring.r2{border-width:1.4px;border-style:dashed;border-color:var(--vfx-c2,#ffe29a);animation-delay:.12s;animation-duration:1.1s}
+.visitor-fx-burst .vfx-p{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--vfx-c1,#f0b94b);box-shadow:0 0 6px var(--vfx-c2,#ffe29a);opacity:0;animation:vfxParticleOut var(--vd,.95s) cubic-bezier(.18,.84,.36,1) var(--vl,0s) forwards}
+.visitor-fx-burst .vfx-p.p1{--vx:-32px;--vy:-26px;--vd:.92s;--vl:.02s}
+.visitor-fx-burst .vfx-p.p2{--vx:34px;--vy:-24px;--vd:.96s;--vl:.05s}
+.visitor-fx-burst .vfx-p.p3{--vx:-22px;--vy:-42px;--vd:1.02s;--vl:.08s}
+.visitor-fx-burst .vfx-p.p4{--vx:24px;--vy:-40px;--vd:1.05s;--vl:.04s}
+.visitor-fx-burst .vfx-p.p5{--vx:-38px;--vy:8px;--vd:.88s;--vl:.10s}
+.visitor-fx-burst .vfx-p.p6{--vx:36px;--vy:10px;--vd:.90s;--vl:.12s}
+.visitor-fx-burst .vfx-p.p7{--vx:0px;--vy:-48px;--vd:1.12s;--vl:.06s}
+.visitor-fx-burst .vfx-p.p8{--vx:12px;--vy:26px;--vd:.98s;--vl:.14s}
+.visitor-fx-burst .vfx-note{font-size:13px;font-weight:700;color:var(--vfx-c1,#5fb368);text-shadow:0 1px 4px rgba(255,255,255,.75);opacity:0;animation:vfxNoteFloat 1.05s cubic-bezier(.2,.85,.35,1) var(--vl,0s) forwards}
+.visitor-fx-burst .vfx-note.n1{--vx:-22px;--vy:-36px;--vl:0s}
+.visitor-fx-burst .vfx-note.n2{--vx:24px;--vy:-44px;--vl:.12s;font-size:15px}
+.visitor-fx-burst .vfx-note.n3{--vx:2px;--vy:-52px;--vl:.22s;font-size:12px}
+/* 1. 採蜜小蜜蜂：金黃花粉微粒 */
+.visitor-fx-burst.is-honeybee{--vfx-c1:#f2b632;--vfx-c2:#fff0a8}
+.visitor-fx-burst.is-honeybee .vfx-p{width:6px;height:6px;margin:-3px 0 0 -3px;background:radial-gradient(circle,#fff6c8 0%,#f2b632 70%)}
+/* 2. 七星小瓢蟲：朱紅與翠綠圓點波普 */
+.visitor-fx-burst.is-ladybug{--vfx-c1:#e54b3c;--vfx-c2:#68b96a}
+.visitor-fx-burst.is-ladybug .vfx-p{width:7px;height:7px;box-shadow:inset 1px 1px 0 rgba(255,255,255,.65)}
+.visitor-fx-burst.is-ladybug .vfx-p:nth-child(even){background:#68b96a}
+/* 3. 琉璃小灰蝶：琉璃青藍菱形麟粉 */
+.visitor-fx-burst.is-blue_butterfly{--vfx-c1:#5aa4e6;--vfx-c2:#bfe4ff}
+.visitor-fx-burst.is-blue_butterfly .vfx-p{width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:2px;transform:rotate(45deg);background:linear-gradient(135deg,#e4f4ff,#5aa4e6)}
+/* 4. 枝頭綠繡眼：嫩綠音符與清風聲波 */
+.visitor-fx-burst.is-white_eye{--vfx-c1:#6ab864;--vfx-c2:#d9f3c9}
+.visitor-fx-burst.is-white_eye .vfx-p{width:5px;height:5px;background:#a8df8e}
+/* 5. 暮色夏流螢：暖黃綠微光螢火蟲燈球 */
+.visitor-fx-burst.is-firefly{--vfx-c1:#c9ee52;--vfx-c2:#fff7a6}
+.visitor-fx-burst.is-firefly .vfx-ring{border-color:rgba(201,238,82,.65);box-shadow:0 0 18px rgba(201,238,82,.55)}
+.visitor-fx-burst.is-firefly .vfx-p{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;background:radial-gradient(circle,#ffffff 0%,#e5ff78 48%,rgba(195,238,76,0) 100%);box-shadow:0 0 10px rgba(212,248,96,.95);animation-name:vfxFireflyDrift;animation-duration:1.25s}
+/* 6. 翡翠小樹蛙：清涼水珠與碧綠水波漣漪 */
+.visitor-fx-burst.is-tree_frog{--vfx-c1:#39b89c;--vfx-c2:#96f0e3}
+.visitor-fx-burst.is-tree_frog .vfx-p{width:6px;height:9px;margin:-4.5px 0 0 -3px;border-radius:50% 50% 50% 50%/65% 65% 35% 35%;background:linear-gradient(180deg,#d8fbff,#39b89c)}
+/* 7. 月神長尾蛾（稀有）：淡青月牙與銀白星塵 */
+.visitor-fx-burst.is-luna_moth{--vfx-c1:#8ee5cf;--vfx-c2:#e4fff8}
+.visitor-fx-burst.is-luna_moth .vfx-ring{width:30px;height:30px;margin:-15px 0 0 -15px;box-shadow:0 0 16px rgba(142,229,207,.65)}
+.visitor-fx-burst.is-luna_moth .vfx-moon{width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;box-shadow:-5px 2px 0 0 #d8fff4;opacity:0;animation:vfxMoonRise 1.18s cubic-bezier(.2,.85,.35,1) forwards}
+.visitor-fx-burst.is-luna_moth .vfx-p{width:7px;height:7px;clip-path:polygon(50% 0%,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0% 50%,36% 36%);background:#ecfffb;box-shadow:0 0 8px #8ee5cf}
+/* 8. 晨曦金絲雀（稀有）：金色朝陽光芒與星芒 */
+.visitor-fx-burst.is-golden_finch{--vfx-c1:#f4b936;--vfx-c2:#fff0b3}
+.visitor-fx-burst.is-golden_finch .vfx-ring{width:30px;height:30px;margin:-15px 0 0 -15px;box-shadow:0 0 18px rgba(248,196,68,.7)}
+.visitor-fx-burst.is-golden_finch .vfx-rays{width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:repeating-conic-gradient(from 0deg,rgba(255,214,92,.55) 0deg 10deg,transparent 10deg 30deg);opacity:0;animation:vfxSunRays 1.1s ease-out forwards}
+.visitor-fx-burst.is-golden_finch .vfx-p{width:8px;height:8px;margin:-4px 0 0 -4px;clip-path:polygon(50% 0%,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0% 50%,36% 36%);background:#ffe88a;box-shadow:0 0 9px #f4b936}
+@keyframes vfxRingOut{0%{transform:scale(.45);opacity:.92}100%{transform:scale(2.7);opacity:0}}
+@keyframes vfxParticleOut{0%{transform:translate(0,0) scale(.35);opacity:0}20%{opacity:1}100%{transform:translate(var(--vx,0),var(--vy,-32px)) scale(1.05);opacity:0}}
+@keyframes vfxNoteFloat{0%{transform:translate(0,0) scale(.55) rotate(-10deg);opacity:0}24%{opacity:1}100%{transform:translate(var(--vx,0),var(--vy,-42px)) scale(1.12) rotate(10deg);opacity:0}}
+@keyframes vfxFireflyDrift{0%{transform:translate(0,0) scale(.4);opacity:0}25%{opacity:1}65%{transform:translate(calc(var(--vx,0) * .7),calc(var(--vy,-30px) * .65)) scale(1.25);opacity:.92}100%{transform:translate(var(--vx,0),var(--vy,-46px)) scale(.55);opacity:0}}
+@keyframes vfxMoonRise{0%{transform:translate(8px,4px) scale(.5) rotate(-25deg);opacity:0}30%{opacity:.95}100%{transform:translate(12px,-34px) scale(1.25) rotate(12deg);opacity:0}}
+@keyframes vfxSunRays{0%{transform:scale(.4) rotate(0deg);opacity:0}28%{opacity:.92}100%{transform:scale(1.65) rotate(48deg);opacity:0}}
 
 /* ==========================================================================
    每日抽籤動畫儀式「今日運勢與生活日籤」與日籤牆
@@ -510,7 +593,7 @@
 @keyframes fortuneStickBounce{0%{transform:translateY(0)}100%{transform:translateY(-11px)}}
 @keyframes fortuneAuraPulse{0%{opacity:0;transform:scale(.55)}55%{opacity:1;transform:scale(1.18)}100%{opacity:.9;transform:scale(1.02)}}
 .fortune-draw-status{position:relative;z-index:2;margin:4px 0 12px;font-size:13.5px;font-weight:600;color:var(--ios-text-primary);letter-spacing:.02em}
-:root body .fortune-skip-btn{position:relative;z-index:2;min-height:30px;padding:4px 14px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:13.2px;font-weight:500;cursor:pointer}
+:root body .fortune-skip-btn{position:relative;z-index:2;min-height:30px;padding:4px 14px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:13.2px;font-weight:500;white-space:nowrap;cursor:pointer}
 
 .paper-slip-card{position:relative;padding:3px;border-radius:18px;background:radial-gradient(ellipse 85% 42% at 88% 8%,color-mix(in srgb,var(--slip-bloom,#c9a97c) 22%,transparent),transparent 72%),linear-gradient(180deg,var(--ios-surface) 0%,var(--ios-surface-secondary) 100%);border:1px solid color-mix(in srgb,var(--slip-bloom,#c9a97c) 28%,var(--ios-border));box-shadow:0 8px 22px -10px rgba(42,36,28,.16);margin-bottom:8px;overflow:hidden}
 .paper-slip-inner{padding:9px 9px 8px;border-radius:14px;border:1px solid color-mix(in srgb,var(--slip-bloom,#c9a97c) 22%,var(--ios-border));background:color-mix(in srgb,var(--ios-surface) 86%,transparent)}
@@ -560,7 +643,7 @@
 .slip-badge{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:13.2px;font-weight:700;flex-shrink:0;margin-top:1px}
 .slip-badge.is-do{background:color-mix(in srgb,var(--slip-accent,#3e6b5e) 16%,transparent);color:var(--slip-accent,#3e6b5e)}
 .slip-badge.is-avoid{background:color-mix(in srgb,var(--ios-red) 14%,transparent);color:var(--ios-red)}
-:root body .slip-lucky-open{min-height:26px;padding:2px 10px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:13.2px;font-weight:600;cursor:pointer}
+:root body .slip-lucky-open{min-height:26px;padding:2px 10px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:13.2px;font-weight:600;white-space:nowrap;flex-shrink:0;cursor:pointer}
 .features-dialog .fortune-aspect-row p{font-size:14.5px;line-height:1.4;color:var(--ios-text-primary)}
 .features-dialog .paper-slip-quote{font-size:14px;line-height:1.45;color:var(--ios-text-primary)}
 .features-dialog .fortune-tagline{font-size:15.5px;line-height:1.35}
@@ -609,6 +692,11 @@
 :root[data-theme="amoled"] body .ios-item-card{background-image:linear-gradient(160deg,rgba(255,255,255,.03) 0%,transparent 42%,rgba(0,0,0,.24) 100%)!important;box-shadow:0 8px 22px rgba(0,0,0,.88),0 0 0 1px rgba(255,255,255,.11),inset 0 1px 0 rgba(255,255,255,.08),inset 0 -1.5px 0 rgba(0,0,0,.55)!important}
 :root[data-theme="amoled"] body .ios-item-card::before{background:linear-gradient(135deg,rgba(255,255,255,.025) 0%,transparent 36%)}
 :root[data-theme="amoled"] body .ios-item-card:active{transform:translateY(1px) scale(.985);box-shadow:0 4px 12px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.09)!important}
+/* Android / S25 FE 120Hz 輕量化卡片陰影與 OLED 純黑銳利邊框 */
+:root.is-android body .ios-item-card::before{display:none!important}
+:root.is-android[data-theme="light"] body .ios-item-card{background-image:none!important;background-color:#ffffff!important;box-shadow:0 4px 12px rgba(36,44,34,.08),0 1px 2px rgba(36,44,34,.05)!important;border:1px solid rgba(36,44,34,.07)!important}
+:root.is-android[data-theme="dark"] body .ios-item-card{background-image:none!important;background-color:#1c1c20!important;box-shadow:0 4px 12px rgba(0,0,0,.38)!important;border:1px solid rgba(255,255,255,.08)!important}
+:root.is-android[data-theme="amoled"] body .ios-item-card{background-image:none!important;background-color:#0c0c0f!important;box-shadow:none!important;border:1px solid rgba(255,255,255,.10)!important}
 
 /* 頂部智慧輸入列左側「＋」按鈕：點擊直接從相簿上傳圖片辨識 */
 :root body .ios-header #btnHeaderUploadScan.header-entry-icon{pointer-events:auto!important;cursor:pointer;z-index:2;left:3px!important;width:32px;height:32px;padding:0!important;margin:0!important;border:0!important;border-radius:999px!important;background:transparent!important;box-shadow:none!important;align-items:center;justify-content:center;color:var(--header-muted)!important;-webkit-tap-highlight-color:transparent;transition:transform .16s ease,color .2s ease}
@@ -634,10 +722,10 @@
 .wss-label{font-size:11.6px;font-weight:700;color:var(--ios-text-secondary)}
 .wss-info strong{font-size:13.5px;color:var(--ios-text-primary)}
 .wss-info > span:last-child{font-size:12.7px;color:var(--ios-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-:root body .wss-clear-btn{min-height:28px;padding:3px 9px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:12.7px;font-weight:600;cursor:pointer;flex-shrink:0}
+:root body .wss-clear-btn{min-height:28px;padding:3px 9px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface)!important;box-shadow:none!important;color:var(--ios-text-secondary)!important;font:inherit;font-size:12.7px;font-weight:600;white-space:nowrap;cursor:pointer;flex-shrink:0}
 
 .card-usage-left{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;flex:1;overflow:hidden}
-.card-milestone-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;flex-shrink:0;line-height:1.35}
+.card-milestone-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;flex-shrink:0;line-height:1.35}
 .card-milestone-chip.is-gold{background:rgba(218,162,48,.18);color:#9a6708;border:1px solid rgba(218,162,48,.38)}
 .card-milestone-chip.is-warm{background:rgba(201,106,68,.15);color:#a64b2a;border:1px solid rgba(201,106,68,.3)}
 .card-milestone-chip.is-soft{background:rgba(78,124,100,.14);color:#38634d;border:1px solid rgba(78,124,100,.26)}
@@ -649,7 +737,7 @@
 
 .digest-month-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .digest-month-nav h3{margin:0;font-family:"Noto Serif TC",Georgia,serif;font-size:18px;font-weight:700;color:var(--ios-text-primary)}
-:root body .digest-nav-btn{min-height:30px;padding:3px 10px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface-secondary)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:13.2px;font-weight:600;cursor:pointer}
+:root body .digest-nav-btn{min-height:30px;padding:3px 10px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--ios-border-strong)!important;background:var(--ios-surface-secondary)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:13.2px;font-weight:600;white-space:nowrap;flex-shrink:0;cursor:pointer}
 :root body .digest-nav-btn:disabled{opacity:.42;cursor:default}
 .digest-kpi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .digest-kpi-card{display:flex;flex-direction:column;gap:2px;padding:10px 11px;border-radius:14px;background:var(--ios-surface-secondary);border:1px solid var(--ios-border)}
@@ -688,7 +776,7 @@
 .wp-pills{display:flex;align-items:center;gap:5px;flex-shrink:0}
 .wp-water-ring{width:27px;height:27px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:none;box-shadow:none}
 .wp-fortune-ring{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:none;box-shadow:none}
-.wp-pill{display:inline-flex;align-items:center;gap:3px;padding:3.5px 9px;border-radius:999px;font-size:11.6px;font-weight:700;line-height:1.25;background:linear-gradient(180deg,#525860 0%,#3f454c 60%,#31363c 100%);border:1px solid #626972;color:#f8f9fa;box-shadow:0 2.5px 0 #23272c,0 4px 8px rgba(26,30,34,.26),inset 0 1px 0 rgba(255,255,255,.22)}
+.wp-pill{display:inline-flex;align-items:center;gap:3px;padding:3.5px 9px;border-radius:999px;font-size:11.6px;font-weight:700;line-height:1.25;white-space:nowrap;flex-shrink:0;background:linear-gradient(180deg,#525860 0%,#3f454c 60%,#31363c 100%);border:1px solid #626972;color:#f8f9fa;box-shadow:0 2.5px 0 #23272c,0 4px 8px rgba(26,30,34,.26),inset 0 1px 0 rgba(255,255,255,.22)}
 .wp-pill.is-done,.wp-pill.is-fortune.is-drawn{background:linear-gradient(180deg,#4c5259 0%,#363b42 100%);border-color:#5d646d;color:#d2d7de;box-shadow:0 2px 0 #262a30,0 2px 5px rgba(26,30,34,.22),inset 0 1px 0 rgba(255,255,255,.16)}
 :root[data-theme="dark"] .wp-pill,:root[data-theme="amoled"] .wp-pill{background:linear-gradient(180deg,#575e67 0%,#434a52 60%,#343940 100%);border-color:#727a84;color:#f8f9fa;box-shadow:0 2.5px 0 #1f2328,0 4px 10px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.24)}
 :root[data-theme="dark"] .wp-pill.is-done,:root[data-theme="amoled"] .wp-pill.is-done,:root[data-theme="dark"] .wp-pill.is-fortune.is-drawn,:root[data-theme="amoled"] .wp-pill.is-fortune.is-drawn{background:linear-gradient(180deg,#505760 0%,#383e45 100%);border-color:#6a727c;color:#d2d7de}

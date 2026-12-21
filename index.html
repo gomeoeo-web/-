@@ -3,12 +3,13 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6aY/vmwuV8INdCETp5CL4NxytLlG38akBC7OOGinGFg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-V4wd0+cWY8ZS6Fk32bDG6EMqXEbJWT62c2n8s4MAV1o=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1OuFnZ31Yh5JFiXvMGpMCSKX4wgnMiHOmfJIwxm9dHg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-B2vpPdig+X3+nQniyGEFmN/5+r62V8Ye9BrsXE4or1g=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
     if (/Android/i.test(navigator.userAgent)) {
       document.documentElement.dataset.platform = 'android';
+      document.documentElement.classList.add('is-android');
       let viewportFrame = 0;
       const updateAndroidViewport = () => {
         if (viewportFrame) return;
@@ -33,8 +34,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=2.1">
-    <script src="icons.js?v=2.1"></script>
+  <link rel="stylesheet" href="style.css?v=2.2">
+    <script src="icons.js?v=2.2"></script>
   <style>
     /* Flat icon system: consistent silhouettes, no gradients, highlights or shadows. */
     .flat-item-icon {
@@ -1016,7 +1017,7 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="theme-overrides.css?v=2.1">
+  <link rel="stylesheet" href="theme-overrides.css?v=2.2">
   <style>
     [data-theme="light"] body {
       background-color: #f3efe6;
@@ -2161,7 +2162,7 @@
 
         <!-- Bottom Left Version Badge (設置裡的左下角版本號碼) -->
         <div class="settings-version-wrap">
-          <span class="app-version-badge settings-version-badge" id="appVersionBadge">v2.1</span>
+          <span class="app-version-badge settings-version-badge" id="appVersionBadge">v2.2</span>
         </div>
 
         <!-- Extra bottom clearance to prevent bottom card frame from clipping text -->
@@ -3702,15 +3703,15 @@
     */
 
   </script>
-  <link rel="stylesheet" href="features-110.css?v=2.1">
-  <link rel="stylesheet" href="leaflet.min.css?v=2.1">
-  <link rel="stylesheet" href="trips.css?v=2.1">
-  <script src="lifecycle.js?v=2.1"></script>
-  <script src="botanical.js?v=2.1"></script>
-  <script src="features-110.js?v=2.1"></script>
-  <script src="leaflet.min.js?v=2.1"></script>
-  <script src="trips.js?v=2.1"></script>
-  <script src="sheet-gestures.js?v=2.1"></script>
+  <link rel="stylesheet" href="features-110.css?v=2.2">
+  <link rel="stylesheet" href="leaflet.min.css?v=2.2">
+  <link rel="stylesheet" href="trips.css?v=2.2">
+  <script src="lifecycle.js?v=2.2"></script>
+  <script src="botanical.js?v=2.2"></script>
+  <script src="features-110.js?v=2.2"></script>
+  <script src="leaflet.min.js?v=2.2"></script>
+  <script src="trips.js?v=2.2"></script>
+  <script src="sheet-gestures.js?v=2.2"></script>
   <script id="appLogicInline">
     const { bindSheetDrag, animateModalClose, containModalScroll } = window.SheetGestures || {
       bindSheetDrag() { },
@@ -3734,7 +3735,7 @@
 
       // ==========================================
       // 1. 常數與預設範本
-      const APP_VERSION = '2.1';
+      const APP_VERSION = '2.2';
       let features110 = null;
       function autoSyncIfLoggedIn() { features110?.changed(); }
       const STORAGE_KEY = 'lifespan_tracker_ios_v10';
@@ -8750,11 +8751,37 @@
       const importJsonFile = document.getElementById('importJsonFile');
       const btnRestoreDemoData = document.getElementById('btnRestoreDemoData');
 
+      window.appHaptic = function (style = 'light') {
+        try {
+          window.Capacitor?.Plugins?.ExpiryWidget?.haptic?.({ style });
+        } catch (e) { }
+      };
+
+      const systemDarkMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+      function resolveThemeName(pref) {
+        if (pref === 'auto') return systemDarkMedia && systemDarkMedia.matches ? 'amoled' : 'light';
+        return ['dark', 'amoled', 'light'].includes(pref) ? pref : 'light';
+      }
+
+      function describeThemeSetting(pref, resolved) {
+        if (pref === 'auto') {
+          return resolved === 'amoled' ? '跟隨系統（目前 OLED純黑）' : '跟隨系統（目前明亮淺色）';
+        }
+        if (resolved === 'amoled') return '目前為 OLED純黑 模式';
+        if (resolved === 'light') return '目前為暖調微文青淺色模式';
+        return '目前為深色灰黑模式';
+      }
+
       function setTheme(themeName, save = true) {
-        const validTheme = ['dark', 'amoled', 'light'].includes(themeName) ? themeName : 'dark';
+        const pref = ['dark', 'amoled', 'light', 'auto'].includes(themeName) ? themeName : 'light';
+        const validTheme = resolveThemeName(pref);
         document.documentElement.setAttribute('data-theme', validTheme);
+        document.documentElement.dataset.themePref = pref;
         if (save) {
-          localStorage.setItem(THEME_KEY, validTheme);
+          localStorage.setItem(THEME_KEY, pref);
         }
         const metaThemeColor = document.getElementById('metaThemeColor');
         const appleStatusBarStyle = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
@@ -8767,17 +8794,31 @@
           appleStatusBarStyle.setAttribute('content', 'black-translucent');
         }
         try {
+          window.Capacitor?.Plugins?.ExpiryWidget?.setSystemBars?.({ theme: validTheme });
+        } catch (e) { }
+        try {
           window.Capacitor?.Plugins?.SystemBars?.setStyle?.({
             style: validTheme === 'light' ? 'LIGHT' : 'DARK'
           });
         } catch (e) { }
         if (settingsThemeText) {
-          if (validTheme === 'amoled') settingsThemeText.textContent = '目前為 OLED純黑 模式';
-          else if (validTheme === 'light') settingsThemeText.textContent = '目前為暖調微文青淺色模式';
-          else settingsThemeText.textContent = '目前為深色灰黑模式';
+          settingsThemeText.textContent = describeThemeSetting(pref, validTheme);
         }
         if (typeof renderCards === 'function') {
           renderCards();
+        }
+      }
+
+      if (systemDarkMedia) {
+        const onSystemThemeChange = () => {
+          if ((document.documentElement.dataset.themePref || localStorage.getItem(THEME_KEY)) === 'auto') {
+            setTheme('auto', false);
+          }
+        };
+        if (typeof systemDarkMedia.addEventListener === 'function') {
+          systemDarkMedia.addEventListener('change', onSystemThemeChange);
+        } else if (typeof systemDarkMedia.addListener === 'function') {
+          systemDarkMedia.addListener(onSystemThemeChange);
         }
       }
 
@@ -8786,11 +8827,10 @@
           settingsModal.getAnimations({ subtree: true }).forEach(a => a.cancel());
           settingsModal.classList.remove('modal-closing');
         }
+        const currentPref = document.documentElement.dataset.themePref || localStorage.getItem(THEME_KEY) || 'light';
         const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
         if (settingsThemeText) {
-          if (currentTheme === 'amoled') settingsThemeText.textContent = '目前為 OLED純黑 模式';
-          else if (currentTheme === 'light') settingsThemeText.textContent = '目前為明亮淺色模式';
-          else settingsThemeText.textContent = '目前為深色灰黑模式';
+          settingsThemeText.textContent = describeThemeSetting(currentPref, currentTheme);
         }
         if (toggleNotificationSwitch) {
           const isUserEnabled = localStorage.getItem(PUSH_NOTIFICATION_KEY) === 'true';
@@ -8832,18 +8872,28 @@
       bindSheetDrag(settingsModal, closeSettingsModal, settingsModal.querySelector('.ios-settings-list'));
 
       btnToggleThemeSetting.addEventListener('click', function () {
-        const current = document.documentElement.getAttribute('data-theme') || 'dark';
+        const currentPref = document.documentElement.dataset.themePref || document.documentElement.getAttribute('data-theme') || 'light';
         let next = 'dark';
-        if (current === 'dark') next = 'amoled';
-        else if (current === 'amoled') next = 'light';
-        else next = 'dark';
+        if (currentPref === 'light') next = 'dark';
+        else if (currentPref === 'dark') next = 'amoled';
+        else if (currentPref === 'amoled') next = 'auto';
+        else next = 'light';
 
+        window.appHaptic('light');
         setTheme(next, true);
 
-        if (next === 'amoled') showToast('已切換為純黑模式');
+        if (next === 'amoled') showToast('已切換為 OLED 純黑模式');
+        else if (next === 'auto') showToast('已切換為跟隨系統模式');
         else if (next === 'light') showToast('已切換為淺色模式');
         else showToast('已切換為深色模式');
       });
+
+      document.addEventListener('click', function (e) {
+        const target = e.target && e.target.closest
+          ? e.target.closest('.card-usage-plus-btn, #btnWaterPlant, #homeBotanicalBg, #btnDailySlip, #sharedBotanicalBg')
+          : null;
+        if (target) window.appHaptic('light');
+      }, { passive: true });
 
 
 
@@ -9059,6 +9109,7 @@
       homeFilterBtns.forEach(btn => {
         const reduceFilterMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         btn.addEventListener('click', function () {
+          window.appHaptic('light');
           currentPillFilter = this.dataset.filter || 'all';
           homeFilterBtns.forEach(b => b.classList.toggle('active', b === btn));
           if (reduceFilterMotion()) {
@@ -9476,7 +9527,10 @@
 
         updateDockSelection(tab);
         updateNavigationLabels(tab);
-        if (isUserClick) window.scrollTo({ top: 0, behavior: 'instant' });
+        if (isUserClick) {
+          window.appHaptic('light');
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        }
         prepareIncomingPanelForSwipe();
         pendingNavTab = tab;
         hasSwipedHorizontally = true;
@@ -10762,9 +10816,17 @@
           if (hasSwipedHorizontally || navigationInProgress) scheduleCheckSettled();
         }, { passive: true });
 
+        const isAndroidDevice = /Android/i.test(navigator.userAgent || '');
+        if (isAndroidDevice) document.documentElement.classList.add('is-android');
+        let swipeScrollRaf = 0;
         viewsSliderViewport.addEventListener('scroll', () => {
           if (isAnyModalOpen()) return;
-          syncDockMotion();
+          if (!swipeScrollRaf) {
+            swipeScrollRaf = requestAnimationFrame(() => {
+              swipeScrollRaf = 0;
+              syncDockMotion();
+            });
+          }
           if (!navigationInProgress) {
             prepareIncomingPanelForSwipe();
           }
@@ -10923,10 +10985,16 @@
         }
         stickyHeader.classList.add('scroll-linked-navigation');
         floatingIslandDock.classList.add('scroll-linked-navigation');
+        let scrollIdleTimer = 0;
         window.addEventListener('scroll', () => {
+          if (!document.body.classList.contains('is-scrolling')) document.body.classList.add('is-scrolling');
+          clearTimeout(scrollIdleTimer);
+          scrollIdleTimer = setTimeout(() => document.body.classList.remove('is-scrolling'), 140);
           if (!frame) frame = requestAnimationFrame(update);
         }, { passive: true });
         window.addEventListener('scrollend', () => {
+          clearTimeout(scrollIdleTimer);
+          document.body.classList.remove('is-scrolling');
           if (frame) { cancelAnimationFrame(frame); update(); }
         }, { passive: true });
         stickyHeader.addEventListener('focusin', revealNavigation);
@@ -13286,8 +13354,8 @@
 
   </script>
 
-  <script type="module" src="app.js?v=2.1"></script>
-  <script type="module" src="cloud-camera.js?v=2.1"></script>
+  <script type="module" src="app.js?v=2.2"></script>
+  <script type="module" src="cloud-camera.js?v=2.2"></script>
 
   <script>
     // Native selects retain mobile accessibility; a shared SVG identifies the selection.
@@ -13324,7 +13392,7 @@
   </script>
 
 
-  <script src="pill-motion.js?v=2.1"></script>
+  <script src="pill-motion.js?v=2.2"></script>
 </body>
 
 </html>
