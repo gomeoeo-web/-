@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1OuFnZ31Yh5JFiXvMGpMCSKX4wgnMiHOmfJIwxm9dHg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-B2vpPdig+X3+nQniyGEFmN/5+r62V8Ye9BrsXE4or1g=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1OuFnZ31Yh5JFiXvMGpMCSKX4wgnMiHOmfJIwxm9dHg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-84OGbxZhUiWgN7xPUmH8gWo3uUj1+jW904a3yplmAJY=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -627,7 +627,7 @@
     #pendingItemsGrid .pending-card {
       min-height: 0;
       margin: 0;
-      padding: 11px 18px;
+      padding: var(--item-card-inset, 14px) var(--item-card-inset, 14px) 10px;
       cursor: pointer;
     }
 
@@ -763,7 +763,7 @@
     }
 
     #pendingItemsGrid .pending-card {
-      padding: 9px 16px;
+      padding: var(--item-card-inset, 14px) var(--item-card-inset, 14px) 10px;
     }
 
     #pendingItemsGrid .card-top-row {
@@ -1207,7 +1207,7 @@
           </div>
 
           <!-- View Panel 2: 物品分類 (群組頁面) -->
-          <div class="view-panel" id="viewPanelInventory" style="visibility: hidden;">
+          <div class="view-panel" id="viewPanelInventory" inert>
             <!-- Search & Group Bar -->
             <section class="inventory-controls" id="inventoryControls">
               <div class="ios-search-field" id="inventorySearchField" hidden>
@@ -1276,7 +1276,7 @@
             </div>
           </div>
 
-          <div class="view-panel" id="viewPanelPending" style="visibility:hidden;">
+          <div class="view-panel" id="viewPanelPending" inert>
             <section class="pending-intro">
               <h2>待用物品 <span id="pendingCount">0</span></h2>
               <p>暫存物品，啟用時移回主頁。</p>
@@ -1288,7 +1288,7 @@
               <p>點擊「＋」新增物品，啟用時開始計算。</p>
             </div>
           </div>
-          <div class="view-panel" id="viewPanelShared" style="visibility:hidden;">
+          <div class="view-panel" id="viewPanelShared" inert>
             <div class="shared-page-header">
               <section class="journal-heading shared-heading has-botanical-bg" id="sharedJournalHeading"
                 aria-label="共享生活手帳">
@@ -1371,7 +1371,7 @@
               <p id="sharedEmptyDescription">建立新空間，或使用邀請碼加入家人的空間。</p>
             </div>
           </div>
-          <div class="view-panel" id="viewPanelTrips" style="visibility:hidden;">
+          <div class="view-panel" id="viewPanelTrips" inert>
             <div class="trips-page-root" id="tripsPageRoot"></div>
           </div>
         </div>
@@ -7359,10 +7359,12 @@
       }
 
       // 圖片壓縮為 256x256 輕量化 DataURL
-      function compressImageFile(file, callback) {
+      function compressImageFile(file, callback, onError) {
         const reader = new FileReader();
+        reader.onerror = function () { if (typeof onError === 'function') onError(); };
         reader.onload = function (e) {
           const img = new Image();
+          img.onerror = function () { if (typeof onError === 'function') onError(); };
           img.onload = function () {
             const maxSide = 256;
             let w = img.width;
@@ -7404,18 +7406,41 @@
         reader.readAsDataURL(file);
       }
 
+      const itemUploadBtnLabel = document.querySelector('label[for="itemImageInput"]');
+      const itemUploadBtnText = itemUploadBtnLabel ? itemUploadBtnLabel.querySelector('span') : null;
+      const avatarPreviewBoxEl = document.getElementById('avatarPreviewBox');
+      function setItemImageUploading(uploading) {
+        if (itemUploadBtnLabel) itemUploadBtnLabel.classList.toggle('is-uploading', uploading);
+        if (itemUploadBtnText) itemUploadBtnText.textContent = uploading ? '上傳中…' : '上傳相片';
+        if (avatarPreviewBoxEl) avatarPreviewBoxEl.classList.toggle('is-uploading', uploading);
+        if (uploading && avatarHintText) avatarHintText.textContent = '圖片處理中…';
+      }
+
       // 監聽圖片上傳
       itemImageInput.addEventListener('change', function (e) {
         const file = e.target.files[0];
         if (!file) return;
         const operation = ++itemImageOperation;
-        compressImageFile(file, function (dataUrl) {
-          if (operation !== itemImageOperation) return;
-          currentUploadedImage = dataUrl;
-          itemIconTextInput.value = '';
-          updateAvatarPreview();
-          if (typeof autoSaveCurrentItem === 'function') autoSaveCurrentItem();
-          showToast('相片已成功加入！可使用「✨ 智慧去背」去除背景');
+        setItemImageUploading(true);
+        requestAnimationFrame(() => {
+          compressImageFile(file, function (dataUrl) {
+            if (operation !== itemImageOperation) {
+              setItemImageUploading(false);
+              return;
+            }
+            currentUploadedImage = dataUrl;
+            itemIconTextInput.value = '';
+            setItemImageUploading(false);
+            updateAvatarPreview();
+            if (typeof autoSaveCurrentItem === 'function') autoSaveCurrentItem();
+            showToast('相片已成功加入！可使用「✨ 智慧去背」去除背景');
+          }, function () {
+            if (operation === itemImageOperation) {
+              setItemImageUploading(false);
+              updateAvatarPreview();
+              showToast('圖片讀取失敗，請重新選擇');
+            }
+          });
         });
         itemImageInput.value = '';
       });
@@ -7423,6 +7448,7 @@
       // 移除自訂圖片，切換回自動圖示。
       btnRemoveImage.addEventListener('click', function () {
         itemImageOperation++;
+        setItemImageUploading(false);
         currentUploadedImage = null;
         itemIconTextInput.value = '';
         isManualEmojiSet = false;
@@ -8832,31 +8858,33 @@
         if (settingsThemeText) {
           settingsThemeText.textContent = describeThemeSetting(currentPref, currentTheme);
         }
-        if (toggleNotificationSwitch) {
-          const isUserEnabled = localStorage.getItem(PUSH_NOTIFICATION_KEY) === 'true';
-          checkNotificationPermission().then(hasPerm => {
-            toggleNotificationSwitch.checked = hasPerm && isUserEnabled;
-            if (settingsNotifyStatusText) {
-              if (toggleNotificationSwitch.checked) {
-                settingsNotifyStatusText.textContent = '已開啟系統通知提醒';
-              } else if (!hasPerm && isUserEnabled) {
-                settingsNotifyStatusText.textContent = '權限已被封鎖，請於系統設定開啟';
-              } else {
-                settingsNotifyStatusText.textContent = '即將到期時接收提醒';
-              }
-            }
-          });
-        }
-        updateTrashBadge();
-        updateSmartLensQuotaDisplays();
-        if (typeof window !== 'undefined' && typeof window.updateAiModelSettingsUI === 'function') {
-          window.updateAiModelSettingsUI();
-        }
-        if (typeof window !== 'undefined' && typeof window.setupAiModelSettingsHandler === 'function') {
-          window.setupAiModelSettingsHandler();
-        }
         settingsModal.style.display = 'flex';
         lockBodyScroll();
+        requestAnimationFrame(() => {
+          updateTrashBadge();
+          updateSmartLensQuotaDisplays();
+          if (typeof window !== 'undefined' && typeof window.updateAiModelSettingsUI === 'function') {
+            window.updateAiModelSettingsUI();
+          }
+          if (typeof window !== 'undefined' && typeof window.setupAiModelSettingsHandler === 'function') {
+            window.setupAiModelSettingsHandler();
+          }
+          if (toggleNotificationSwitch) {
+            const isUserEnabled = localStorage.getItem(PUSH_NOTIFICATION_KEY) === 'true';
+            checkNotificationPermission().then(hasPerm => {
+              toggleNotificationSwitch.checked = hasPerm && isUserEnabled;
+              if (settingsNotifyStatusText) {
+                if (toggleNotificationSwitch.checked) {
+                  settingsNotifyStatusText.textContent = '已開啟系統通知提醒';
+                } else if (!hasPerm && isUserEnabled) {
+                  settingsNotifyStatusText.textContent = '權限已被封鎖，請於系統設定開啟';
+                } else {
+                  settingsNotifyStatusText.textContent = '即將到期時接收提醒';
+                }
+              }
+            });
+          }
+        });
       }
 
       function closeSettingsModal() {
@@ -9331,6 +9359,8 @@
       const navTabs = ['today', 'inventory', 'pending', 'shared', 'trips'];
       const navPanels = { today: viewPanelToday, inventory: viewPanelInventory, pending: viewPanelPending, shared: document.getElementById('viewPanelShared'), trips: document.getElementById('viewPanelTrips') };
       let panelSwitchSettleTimer = null;
+      let navigationSafetyTimer = null;
+      let lastViewportScrollAt = 0;
       let pendingNavTab = null;
       let navigationInProgress = false;
       let navigationStartTab = 'today';
@@ -9413,14 +9443,38 @@
         viewsSliderViewport.classList.toggle('is-swiping', swiping);
       }
 
+      let pendingContainerHeightSync = false;
       function syncContainerHeight(tab) {
         if (!viewsSliderViewport) return;
-        if (navPanels[tab]) {
-          const panelH = navPanels[tab].scrollHeight;
-          if (panelH > 0) {
-            viewsSliderViewport.style.height = panelH + 'px';
+        const targetTab = tab || currentNavTab;
+        const panel = navPanels[targetTab];
+        if (!panel) return;
+        const minH = Math.max(0, Math.ceil(window.innerHeight - 140));
+        const panelH = Math.ceil(Math.max(minH, panel.scrollHeight, panel.getBoundingClientRect().height));
+        if (panelH > 0) {
+          const next = panelH + 'px';
+          if (viewsSliderViewport.style.height !== next) {
+            viewsSliderViewport.style.height = next;
           }
         }
+      }
+      if (typeof ResizeObserver === 'function') {
+        const panelResizeObserver = new ResizeObserver(() => {
+          if (navigationInProgress) {
+            pendingContainerHeightSync = true;
+            const w = viewsSliderViewport?.clientWidth || 0;
+            const targetTab = pendingNavTab || currentNavTab;
+            const targetLeft = navTabs.indexOf(targetTab) * w;
+            if (w > 0 && Math.abs(viewsSliderViewport.scrollLeft - targetLeft) < 2) {
+              syncContainerHeight(targetTab);
+            }
+            return;
+          }
+          syncContainerHeight(currentNavTab);
+        });
+        navTabs.forEach(key => {
+          if (navPanels[key]) panelResizeObserver.observe(navPanels[key]);
+        });
       }
 
       function updateDockSelection(tab) {
@@ -9437,7 +9491,9 @@
         navTabs.forEach(key => {
           const active = key === tab;
           navPanels[key].classList.toggle('active-panel', active);
-          navPanels[key].style.visibility = active ? 'visible' : 'hidden';
+          navPanels[key].style.visibility = 'visible';
+          navPanels[key].setAttribute('aria-hidden', active ? 'false' : 'true');
+          navPanels[key].inert = !active;
         });
         updateDockSelection(tab);
         syncContainerHeight(tab);
@@ -9450,11 +9506,11 @@
         });
       }
 
-      function prepareIncomingPanelForSwipe() {
+      function prepareIncomingPanelForSwipe(scrollOffsetY = window.scrollY) {
         if (navigationInProgress) return;
         navigationInProgress = true;
         navigationStartTab = currentNavTab;
-        const neededH = Math.ceil(window.scrollY + window.innerHeight);
+        const neededH = Math.ceil(Math.max(0, scrollOffsetY) + window.innerHeight);
         if (viewsSliderViewport.offsetHeight < neededH) {
           viewsSliderViewport.style.height = neededH + 'px';
         }
@@ -9495,6 +9551,8 @@
 
         clearTimeout(panelSwitchSettleTimer);
         panelSwitchSettleTimer = null;
+        clearTimeout(navigationSafetyTimer);
+        navigationSafetyTimer = null;
         viewsSliderViewport.style.scrollSnapType = '';
         currentNavTab = tab;
         setActivePanel(tab);
@@ -9503,6 +9561,10 @@
         setPanelsSwipingState(false);
         navigationInProgress = false;
         pendingNavTab = null;
+        if (pendingContainerHeightSync) {
+          pendingContainerHeightSync = false;
+          syncContainerHeight(tab);
+        }
         updateNavigationLabels(tab);
         setTimeout(() => {
           if (!navigationInProgress) hasSwipedHorizontally = false;
@@ -9531,7 +9593,7 @@
           window.appHaptic('light');
           window.scrollTo({ top: 0, behavior: 'instant' });
         }
-        prepareIncomingPanelForSwipe();
+        prepareIncomingPanelForSwipe(isUserClick ? 0 : window.scrollY);
         pendingNavTab = tab;
         hasSwipedHorizontally = true;
 
@@ -9549,11 +9611,26 @@
           return;
         }
 
-        // Let native scrollend settle the transition; keep a fallback timer for engines without scrollend.
+        // Let native scrollend settle the transition; keep a separate activity-aware safety timer
+        // that never interrupts an in-progress multi-page smooth scroll.
+        lastViewportScrollAt = performance.now();
         viewsSliderViewport.scrollTo({ left: target, behavior: 'smooth' });
-        panelSwitchSettleTimer = setTimeout(() => {
-          viewsSliderViewport.dispatchEvent(new Event('scrollend'));
-        }, 320);
+        clearTimeout(navigationSafetyTimer);
+        const pageSpan = Math.max(1, Math.round(Math.abs(target - from) / Math.max(1, viewsSliderViewport.clientWidth)));
+        const scheduleSafetyCheck = (waitMs) => {
+          navigationSafetyTimer = setTimeout(() => {
+            navigationSafetyTimer = null;
+            if (!navigationInProgress) return;
+            const idleMs = performance.now() - lastViewportScrollAt;
+            if (idleMs < 120) {
+              scheduleSafetyCheck(120);
+              return;
+            }
+            viewsSliderViewport.dispatchEvent(new Event('scrollend'));
+            if (navigationInProgress) finishNavigation(pendingNavTab || tab);
+          }, waitMs);
+        };
+        scheduleSafetyCheck(550 + pageSpan * 180);
 
       }
 
@@ -10751,7 +10828,7 @@
           const index = pendingNavTab ? navTabs.indexOf(pendingNavTab) : Math.max(0, Math.min(navTabs.length - 1, Math.round(scrollLeft / width)));
           const targetLeft = index * width;
           const dist = Math.abs(scrollLeft - targetLeft);
-          if (dist < 0.5) {
+          if (dist < 1.5) {
             settleAttempts = 0;
             settleStableSince = 0;
             finishNavigation(navTabs[index]);
@@ -10762,6 +10839,7 @@
               settleStableSince = now;
               settleAttempts = 0;
             } else {
+              if (!settleStableSince) settleStableSince = now;
               settleAttempts++;
             }
             // Wait for scroll position to stop changing, using elapsed time rather
@@ -10797,7 +10875,7 @@
           const touch = event.touches[0];
           const dx = Math.abs(touch.clientX - touchStartX);
           const dy = Math.abs(touch.clientY - touchStartY);
-          if (dx > 20 && dx > dy * 1.5) {
+          if (dx > 12 && dx > dy * 1.3) {
             pendingNavTab = null;
             hasSwipedHorizontally = true;
             prepareIncomingPanelForSwipe();
@@ -10821,6 +10899,7 @@
         let swipeScrollRaf = 0;
         viewsSliderViewport.addEventListener('scroll', () => {
           if (isAnyModalOpen()) return;
+          lastViewportScrollAt = performance.now();
           if (!swipeScrollRaf) {
             swipeScrollRaf = requestAnimationFrame(() => {
               swipeScrollRaf = 0;
@@ -10828,7 +10907,13 @@
             });
           }
           if (!navigationInProgress) {
-            prepareIncomingPanelForSwipe();
+            const w = viewsSliderViewport.clientWidth;
+            const expectedLeft = w > 0 ? navTabs.indexOf(currentNavTab) * w : 0;
+            if (touchActive || isMouseDragging || dockDrag?.moved || Math.abs(viewsSliderViewport.scrollLeft - expectedLeft) > 2) {
+              prepareIncomingPanelForSwipe();
+            } else {
+              return;
+            }
           }
           if (touchActive || isMouseDragging || navigationInProgress) {
             hasSwipedHorizontally = true;
@@ -10916,32 +11001,21 @@
         }
         function applyNavTarget(element, next, distance, hiddenClass, immediate) {
           const prevAnim = activeMotions.get(element);
-          const from = getComputedStyle(element).transform;
           if (prevAnim) { prevAnim.cancel(); activeMotions.delete(element); }
-          element.classList.remove(hiddenClass);
           element.style.setProperty('--nav-offset', next ? `${element === stickyHeader ? -distance : distance}px` : '0px');
           element.style.setProperty('--nav-opacity', '1');
           element.dataset.navigationState = next ? 'hidden' : 'visible';
-          if (!immediate && !reducedNavigationMotion.matches) {
-            const toTransform = element === stickyHeader
-              ? `translate3d(0, ${next ? -distance : 0}px, 0)`
-              : `translate3d(-50%, ${next ? distance : 0}px, 0)`;
-            const anim = element.animate([{ transform: from }, { transform: toTransform }], {
-              duration: next ? 380 : 300,
-              easing: 'cubic-bezier(.4,0,.2,1)'
-            });
-            activeMotions.set(element, anim);
-            anim.finished.catch(() => { }).then(() => {
-              if (activeMotions.get(element) !== anim) return;
-              activeMotions.delete(element);
-              element.classList.toggle(hiddenClass, next);
-            });
+          if (immediate || reducedNavigationMotion.matches) {
+            const prevTransition = element.style.transition;
+            element.style.transition = 'none';
+            element.classList.toggle(hiddenClass, next);
+            element.getBoundingClientRect();
+            element.style.transition = prevTransition;
           } else {
             element.classList.toggle(hiddenClass, next);
           }
         }
         function setHidden(nextHeader, nextDock = nextHeader, immediate = false) {
-          if (!document.body.classList.contains('trips-page-active')) nextDock = nextHeader;
           const headerTarget = mobileNavigation.matches ? nextHeader : false;
           if (headerTarget !== headerHidden || immediate) {
             headerHidden = headerTarget;
@@ -10979,7 +11053,7 @@
           // Direction hysteresis avoids flicker from tiny reversals and rubber-band scroll.
           if (Math.abs(intent) < 12) return;
           const nextHeader = intent < 0 ? false : (y > 32 ? true : headerHidden);
-          const nextDock = isTrips ? (y > 32 ? true : dockHidden) : nextHeader;
+          const nextDock = nextHeader;
           setHidden(nextHeader, nextDock);
           intent = 0;
         }
@@ -13044,7 +13118,7 @@
 
       features110 = window.installExpiry110({
         page: () => pendingNavTab || currentNavTab,
-        resizePage: () => { if (!navigationInProgress) syncContainerHeight(currentNavTab); },
+        resizePage: () => { if (!navigationInProgress) syncContainerHeight(currentNavTab); else pendingContainerHeightSync = true; },
         lockOverlay: lockBodyScroll, unlockOverlay: unlockBodyScroll,
         closeOverlay: closeModalWithAnimation,
         bindCard: bindItemCardActivation,
@@ -13097,7 +13171,7 @@
       if (typeof window.installExpiryTrips === 'function') {
         window.expiryTrips = window.installExpiryTrips({
           page: () => pendingNavTab || currentNavTab,
-          resizePage: () => { if (!navigationInProgress) syncContainerHeight(currentNavTab); },
+          resizePage: () => { if (!navigationInProgress) syncContainerHeight(currentNavTab); else pendingContainerHeightSync = true; },
           lockOverlay: lockBodyScroll,
           unlockOverlay: unlockBodyScroll,
           escape: escapeHtml,

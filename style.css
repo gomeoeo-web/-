@@ -1869,7 +1869,7 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
   width: 100%;
-  padding: 0 0.4rem;
+  padding: 0;
   box-sizing: border-box;
   touch-action: pan-x pan-y;
 }
@@ -1878,7 +1878,7 @@ body {
   .items-compact-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
-    padding: 0 0.55rem;
+    padding: 0;
   }
 }
 
@@ -5591,27 +5591,28 @@ input[type="time"]::-webkit-date-and-time-value {
   overflow-x: clip;
   /* 杜絕跨頁陰影溢出滲透至相鄰頁面 */
   touch-action: pan-x pan-y;
-  contain: layout paint;
+  contain: none;
+  overflow-y: visible;
   transition: none !important;
 }
 
-/* 非當前活動面板在靜止時徹底隱藏, 杜絕次像素邊界殘留與邊緣漏光 */
+/* 非當前活動面板維持預繪製以杜絕滑動時先空白再跳出，僅停用指標互動並由 viewport overflow/contain 隔離 */
 .views-slider-viewport:not(.is-swiping) .view-panel:not(.active-panel) {
-  visibility: hidden !important;
-  opacity: 0 !important;
+  visibility: visible;
+  opacity: 1;
   pointer-events: none !important;
 }
 
 .view-panel.active-panel {
-  visibility: visible !important;
-  opacity: 1 !important;
+  visibility: visible;
+  opacity: 1;
   pointer-events: auto !important;
 }
 
-/* 滑動切換過程中喚醒所有面板, 確保平滑滾動視覺流暢 */
+/* 滑動切換過程中維持全部面板可見 */
 .views-slider-viewport.is-swiping .view-panel {
-  visibility: visible !important;
-  opacity: 1 !important;
+  visibility: visible;
+  opacity: 1;
 }
 
 /* Modal & Action Sheet Background Scroll Lock (彈出選單背景鎖定) */
@@ -7541,7 +7542,7 @@ button *,
 .dock-tab:active,.btn-modal-close:active,#btnToggleInventorySearch:active { transform:scale(.96); }
 .ios-modal-card,.ios-action-sheet { animation-timing-function:var(--motion-ease); }
 .ios-item-card { contain:layout style; }
-.view-panel { contain:layout style; }
+.view-panel { contain:none;overflow-y:visible; }
 .views-slider-viewport.is-swiping .ios-item-card { transition:none!important; }
 /* Android / Samsung One UI (S25 FE 120Hz Dynamic AMOLED 2X) 顯示與效能深度最佳化 */
 :root {
@@ -7607,14 +7608,38 @@ html.is-android .ios-modal-backdrop {
 }
 html.is-android .ios-modal-card {
   max-height: calc(var(--android-viewport-height, 100dvh) - var(--safe-top) - var(--safe-bottom) - 24px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
+  will-change: transform, opacity;
+  animation: androidModalIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-/* 捲動或左右滑動分頁期間暫停背景裝飾動畫，保持高幀率跟手 */
+html.is-android .ios-modal-backdrop.modal-closing .ios-modal-card {
+  animation: androidModalOut 160ms cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+html.is-android .ios-settings-list {
+  transform: translateZ(0);
+  will-change: scroll-position;
+}
+html.is-android .settings-group {
+  contain: layout style;
+}
+@keyframes androidModalIn {
+  from { opacity: 0; transform: translate3d(0, 22px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes androidModalOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, 24px, 0); }
+}
+/* 捲動、左右滑動或非當前分頁時暫停背景裝飾動畫，保持高幀率跟手並省電 */
 body.is-scrolling .journal-botanical-svg *,
 body.is-scrolling .botanical-visitor-btn .botanical-visitor-svg,
 body.is-scrolling #btnDailySlip .fortune-trigger-icon *,
 .views-slider-viewport.is-swiping .journal-botanical-svg *,
 .views-slider-viewport.is-swiping .botanical-visitor-btn .botanical-visitor-svg,
-.views-slider-viewport.is-swiping #btnDailySlip .fortune-trigger-icon * {
+.views-slider-viewport.is-swiping #btnDailySlip .fortune-trigger-icon *,
+.view-panel:not(.active-panel) .journal-botanical-svg *,
+.view-panel:not(.active-panel) .botanical-visitor-btn .botanical-visitor-svg,
+.view-panel:not(.active-panel) #btnDailySlip .fortune-trigger-icon * {
   animation-play-state:paused!important;
 }
 .ios-modal-backdrop,.ios-action-backdrop { backdrop-filter:none;-webkit-backdrop-filter:none; }

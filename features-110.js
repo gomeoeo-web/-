@@ -41,7 +41,7 @@ window.installExpiry110 = function (app) {
   }
   function editProfile(backToShared=false) {
     let avatar=validAvatar(editorProfile?.avatar)?editorProfile.avatar:'',loading=false;
-    open('共享空間編輯人',`<p>設定此裝置的編輯人。編輯共享物品時會記錄名稱、頭像與時間。</p><div id="sharedProfilePreview" class="shared-profile-preview"></div><label>編輯人名稱<input id="sharedProfileName" maxlength="30" placeholder="例如：小明" value="${esc(editorProfile?.name||'')}"></label><label>頭像<input id="sharedProfileAvatar" type="file" accept="image/png,image/jpeg,image/webp"></label><div class="feature-actions">${button('sharedProfileRemove','移除頭像')}${button('sharedProfileSave','儲存')}${button('sharedProfileCancel','取消')}</div>`,'sharedProfile');
+    open('共享空間編輯人',`<p>設定此裝置的編輯人。編輯共享物品時會記錄名稱、頭像與時間。</p><div id="sharedProfilePreview" class="shared-profile-preview"></div><label>編輯人名稱<input id="sharedProfileName" maxlength="30" placeholder="例如：小明" value="${esc(editorProfile?.name||'')}"></label><label>頭像<input id="sharedProfileAvatar" type="file" accept="image/png,image/jpeg,image/webp"><span id="sharedProfileUploadStatus" class="upload-status-text" hidden>上傳中…</span></label><div class="feature-actions">${button('sharedProfileRemove','移除頭像')}${button('sharedProfileSave','儲存')}${button('sharedProfileCancel','取消')}</div>`,'sharedProfile');
     const preview=()=>{$('sharedProfilePreview').replaceChildren(editorAvatar({name:$('sharedProfileName').value||'人',avatar}));};preview();
     $('sharedProfileName').oninput=preview;
     $('sharedProfileRemove').onclick=()=>{avatar='';$('sharedProfileAvatar').value='';preview();};
@@ -49,11 +49,12 @@ window.installExpiry110 = function (app) {
       const input=$('sharedProfileAvatar'),file=input.files[0];if(!file)return;
       if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)throw new Error('請選擇 5 MB 以下的 PNG、JPEG 或 WebP 圖片');
       loading=true;$('sharedProfileSave').disabled=true;$('sharedProfileRemove').disabled=true;
+      $('sharedProfilePreview')?.classList.add('is-uploading');if($('sharedProfileUploadStatus'))$('sharedProfileUploadStatus').hidden=false;
       const url=URL.createObjectURL(file);
-      try {const image=new Image();image.src=url;await image.decode();if(!input.isConnected)return;
+      try {await new Promise(r=>requestAnimationFrame(r));const image=new Image();image.src=url;await image.decode();if(!input.isConnected)return;
         const canvas=document.createElement('canvas');canvas.width=canvas.height=96;const size=Math.min(image.naturalWidth,image.naturalHeight);
         canvas.getContext('2d').drawImage(image,(image.naturalWidth-size)/2,(image.naturalHeight-size)/2,size,size,0,0,96,96);avatar=canvas.toDataURL('image/jpeg',.8);preview();
-      }finally{URL.revokeObjectURL(url);loading=false;if(input.isConnected){$('sharedProfileSave').disabled=false;$('sharedProfileRemove').disabled=false;}}
+      }finally{URL.revokeObjectURL(url);loading=false;if(input.isConnected){$('sharedProfileSave').disabled=false;$('sharedProfileRemove').disabled=false;$('sharedProfilePreview')?.classList.remove('is-uploading');if($('sharedProfileUploadStatus'))$('sharedProfileUploadStatus').hidden=true;}}
     });
     $('sharedProfileSave').onclick=caught(()=>{
       if(loading)return;const name=$('sharedProfileName').value.trim();if(!name)throw new Error('請填寫編輯人名稱');
@@ -576,11 +577,11 @@ window.installExpiry110 = function (app) {
     if(applying)return;
     refresh();
   }
-  function applySharedSnapshot(data,{dirty=false}={}) {
+  function applySharedSnapshot(data,{dirty=false,fromRemote=false}={}) {
     if(!connection)throw new Error('請先建立或加入共享空間');
     const next=L.validateSnapshot(data);
-    if(pruneSharedDeleted(next))dirty=true;
-    if(backfillSharedEditors(next))dirty=true;
+    if(pruneSharedDeleted(next)&&!fromRemote)dirty=true;
+    if(backfillSharedEditors(next)&&!fromRemote)dirty=true;
     next.settings=Object.fromEntries(Object.entries(next.settings).filter(([key])=>SHARED_SETTINGS.includes(key)));
     const dataKey=SHARED_DATA+connection.id, baseKey=SHARED_BASE+connection.id;
     if(largeStore.available) {
@@ -899,12 +900,14 @@ window.installExpiry110 = function (app) {
         again=true;continue;
       }
       if(payload){
-        current.revision=result.revision;rememberSharedBase(result.snapshot||payload.snapshot);
-        if(generation===version){current.dirty=false;if(result.snapshot)applySharedSnapshot(result.snapshot);}
+        current.revision=result.revision;liveRevision=result.revision;rememberSharedBase(result.snapshot||payload.snapshot);
+        if(generation===version){current.dirty=false;if(result.snapshot)applySharedSnapshot(result.snapshot,{fromRemote:true});}
       }
       else if(result.snapshot&&(result.revision!==current.revision||current.needsRead)) {
-        rememberSharedBase(result.snapshot);applySharedSnapshot(result.snapshot);current.revision=result.revision;current.needsRead=false;
+        current.revision=result.revision;current.needsRead=false;liveRevision=result.revision;
+        rememberSharedBase(result.snapshot);applySharedSnapshot(result.snapshot,{fromRemote:true});
       } else if(!result.snapshot&&current.revision>0)throw new Error('共享空間已刪除，請中斷後重新建立');
+      else if(result.snapshot&&Number.isSafeInteger(result.revision)){liveRevision=result.revision;}
       again=current.dirty;
       if(again)continue;
       break;
@@ -2572,7 +2575,7 @@ window.installExpiry110 = function (app) {
     canvas.width=1080;canvas.height=1920;
     const ctx=canvas.getContext('2d');
     const meta=B.getSpeciesMeta(slip.plantId||slip.plantName);
-    const f=slip.fortune||{level:'吉',subtitle:'安穩籤',badgeColor:'#4e7c64',tagline:'',stickNumber:1};
+    const f=slip.fortune||{level:'吉',rankLabel:'吉慶籤',badgeColor:'#4e7c64',tagline:'',stickNumber:1};
     // 1. 9:16 手機限動專用手作和紙底色 + 雙向柔和水彩花暈
     const bgGrad=ctx.createLinearGradient(0,0,1080,1920);
     bgGrad.addColorStop(0,'#faf6ee');bgGrad.addColorStop(0.5,'#f4ede0');bgGrad.addColorStop(1,'#e9dfcc');
@@ -2583,95 +2586,159 @@ window.installExpiry110 = function (app) {
     const halo2=ctx.createRadialGradient(220,1520,30,220,1520,420);
     halo2.addColorStop(0,(meta.accent||'#52796f')+'22');halo2.addColorStop(1,'rgba(255,255,255,0)');
     ctx.fillStyle=halo2;ctx.fillRect(0,0,1080,1920);
-    // 2. 雙層細緻御守海報框
-    ctx.fillStyle='rgba(255,253,249,0.90)';
-    ctx.beginPath();ctx.roundRect(72,110,936,1700,44);ctx.fill();
-    ctx.strokeStyle='#d4c8b2';ctx.lineWidth=2.5;ctx.stroke();
-    ctx.strokeStyle='rgba(196,176,140,0.48)';ctx.lineWidth=1.4;
-    ctx.beginPath();ctx.roundRect(96,134,888,1652,32);ctx.stroke();
-    // 3. 置中刊頭日期與籤號（動態寬度膠囊）
-    ctx.textAlign='center';
-    ctx.fillStyle='#8c8170';ctx.font='600 24px Georgia,"Noto Sans TC",sans-serif';
-    ctx.fillText(`DAILY FORTUNE   ·   ${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')}  ${slip.weekday}`,540,204);
-    const stickPillText=`第 ${f.stickNumber} 籤${f.ganzhi?' · '+f.ganzhi:''}`;
-    ctx.font='700 23px "Noto Sans TC",sans-serif';
-    const stickPillW=Math.max(204,Math.ceil(ctx.measureText(stickPillText).width)+56);
-    ctx.fillStyle=(f.badgeColor||'#c9543c')+'1c';
-    ctx.beginPath();ctx.roundRect(540-stickPillW/2,232,stickPillW,46,23);ctx.fill();
-    ctx.fillStyle=f.badgeColor||'#c9543c';
-    ctx.fillText(stickPillText,540,264);
-    // 4. 置中朱印大運勢印章（無下方小字）
-    ctx.fillStyle=f.badgeColor||'#c9543c';
-    ctx.beginPath();ctx.roundRect(433,312,214,214,36);ctx.fill();
-    ctx.strokeStyle='rgba(255,253,248,0.45)';ctx.lineWidth=2.6;
-    ctx.beginPath();ctx.roundRect(448,327,184,184,26);ctx.stroke();
-    ctx.fillStyle='#fffdf8';ctx.font='700 88px Georgia,"Noto Serif TC",serif';
-    ctx.fillText(f.level,540,450);
-    // 5. 詩意短評與守護花
     const wrapLines=(text,maxW,font)=>{
       ctx.font=font;const lines=[];let cur='';
       for(const ch of String(text||'')){if(ctx.measureText(cur+ch).width>maxW){lines.push(cur);cur=ch;}else cur+=ch;}
       if(cur)lines.push(cur);return lines;
     };
-    ctx.fillStyle='#2b2620';let ty=590;
-    for(const wl of wrapLines(f.tagline,740,'700 34px "Noto Serif TC","Noto Sans TC",serif').slice(0,2)){ctx.fillText(wl,540,ty);ty+=48;}
-    ctx.fillStyle=meta.accent||'#3e6b5e';ctx.font='600 24px "Noto Sans TC",sans-serif';
-    ctx.fillText(`今日守護花：${slip.plantName}  ·  ${slip.flowerLanguage}`,540,ty+14);
-    // 6. 幸運三欄速覽
-    const ly=Math.max(ty+62,742);
-    ctx.fillStyle='#f7f2e8';ctx.beginPath();ctx.roundRect(136,ly,808,128,24);ctx.fill();
-    ctx.strokeStyle='#e5dccb';ctx.lineWidth=1.4;ctx.stroke();
-    const cols=[{x:270,l:'幸運數字',v:(slip.luckyNumbers||[]).join(' · '),c:f.badgeColor||'#c9543c',f:'700 33px Georgia,serif'},
-      {x:540,l:'幸運色',v:slip.luckyColor?.name||'青瓷綠',c:'#2b2620',f:'700 27px "Noto Sans TC",sans-serif',sw:slip.luckyColor?.hex||'#5c8a78'},
-      {x:810,l:'吉時・方位',v:`${(slip.luckyTime||'').replace(/^\S+\s*/,'')} ${slip.luckyDirection||''}`,c:'#2b2620',f:'600 23px "Noto Sans TC",sans-serif'}];
-    cols.forEach((col,i)=>{
-      if(i>0){ctx.strokeStyle='#e2d9c8';ctx.beginPath();ctx.moveTo(136+269*i,ly+26);ctx.lineTo(136+269*i,ly+102);ctx.stroke();}
-      ctx.fillStyle='#857b6b';ctx.font='600 20px "Noto Sans TC",sans-serif';ctx.fillText(col.l,col.x,ly+45);
-      ctx.fillStyle=col.c;ctx.font=col.f;
-      if(col.sw){ctx.fillText(col.v,col.x+14,ly+94);ctx.fillStyle=col.sw;ctx.beginPath();ctx.arc(col.x-54,ly+85,10,0,Math.PI*2);ctx.fill();}
-      else ctx.fillText(col.v,col.x,ly+94);
-    });
-    // 7. 三項運勢能量條與各自一句話詳解
-    const ay=ly+150;
-    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.roundRect(136,ay,808,282,24);ctx.fill();
-    ctx.strokeStyle='#ebe3d5';ctx.stroke();
-    ctx.textAlign='left';
-    let aRowY=ay+46;
-    (slip.aspects||[]).forEach((a,i)=>{
-      if(i>0){ctx.strokeStyle='#efe8dc';ctx.beginPath();ctx.moveTo(168,aRowY-26);ctx.lineTo(912,aRowY-26);ctx.stroke();}
-      ctx.fillStyle='#2b2620';ctx.font='700 24px "Noto Sans TC",sans-serif';ctx.fillText(a.label,168,aRowY);
-      for(let k=0;k<5;k++){ctx.fillStyle=k<a.score?(f.badgeColor||'#c9543c'):'#e0d8c8';ctx.beginPath();ctx.arc(810+k*22,aRowY-8,7,0,Math.PI*2);ctx.fill();}
-      ctx.fillStyle='#5c5448';ctx.font='500 22px "Noto Sans TC",sans-serif';ctx.fillText(a.note,168,aRowY+34);
-      aRowY+=90;
-    });
-    // 8. 雙欄 宜 / 忌
-    const by=ay+304;
-    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.roundRect(136,by,390,182,22);ctx.fill();ctx.strokeStyle='#ebe3d5';ctx.stroke();
-    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.roundRect(554,by,390,182,22);ctx.fill();ctx.strokeStyle='#ebe3d5';ctx.stroke();
-    ctx.fillStyle=meta.accent||'#3e6b5e';ctx.font='700 25px "Noto Sans TC",sans-serif';ctx.fillText('宜',168,by+44);
-    ctx.fillStyle='#2f2a24';let y1=by+80;
-    for(const line of (slip.doList||[]).slice(0,2)){for(const wl of wrapLines(line,326,'500 21px "Noto Sans TC",sans-serif').slice(0,2)){ctx.fillText(wl,168,y1);y1+=28;}y1+=4;}
-    ctx.fillStyle='#b34c3c';ctx.font='700 25px "Noto Sans TC",sans-serif';ctx.fillText('忌',586,by+44);
-    ctx.fillStyle='#453e37';let y2=by+80;
-    for(const line of (slip.avoidList||[]).slice(0,2)){for(const wl of wrapLines(line,326,'500 21px "Noto Sans TC",sans-serif').slice(0,2)){ctx.fillText(wl,586,y2);y2+=28;}y2+=4;}
-    // 9. 幸運陪伴物
-    const cy=by+202;
-    ctx.fillStyle=(meta.bloomColor||'#c9a97c')+'1c';ctx.beginPath();ctx.roundRect(136,cy,808,110,22);ctx.fill();
-    ctx.strokeStyle=(meta.bloomColor||'#c9a97c')+'44';ctx.stroke();
-    ctx.fillStyle='#786f60';ctx.font='600 20px "Noto Sans TC",sans-serif';ctx.fillText('今日幸運陪伴物',170,cy+38);
-    ctx.fillStyle='#2b2620';ctx.font='700 28px "Noto Sans TC",sans-serif';
-    ctx.fillText(slip.luckyItem?slip.luckyItem.name:'把身邊每一樣物品都好好照顧',170,cy+80);
-    // 10. 公廟四句籤詩（兩行對仗排版）與 9:16 刊尾署名
+    const accentColor=f.badgeColor||'#c24b35';
+    // 2. 雙層細緻御守海報框
+    ctx.fillStyle='rgba(255,253,249,0.92)';
+    ctx.beginPath();ctx.roundRect(64,84,952,1752,44);ctx.fill();
+    ctx.strokeStyle='#d4c8b2';ctx.lineWidth=2.5;ctx.stroke();
+    ctx.strokeStyle='rgba(196,176,140,0.48)';ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.roundRect(88,108,904,1704,32);ctx.stroke();
+    // 3. 置中刊頭日期與籤號膠囊（含五行屬性）
     ctx.textAlign='center';
-    ctx.fillStyle='#4a4339';
-    const poemFont='500 26px "Noto Serif TC","Noto Sans TC",serif';
+    ctx.fillStyle='#8c8170';ctx.font='600 22px Georgia,"Noto Sans TC",sans-serif';
+    ctx.fillText(`DAILY FORTUNE   ·   ${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')}  ${slip.weekday}`,540,166);
+    const stickPillText=`第 ${f.stickNumber} 籤${f.ganzhi?' · '+f.ganzhi:''}${f.element?' · '+f.element:''}`;
+    ctx.font='700 22px "Noto Sans TC",sans-serif';
+    const stickPillW=Math.max(240,Math.ceil(ctx.measureText(stickPillText).width)+52);
+    ctx.fillStyle=accentColor+'1a';
+    ctx.beginPath();ctx.roundRect(540-stickPillW/2,188,stickPillW,44,22);ctx.fill();
+    ctx.strokeStyle=accentColor+'40';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.fillStyle=accentColor;
+    ctx.fillText(stickPillText,540,218);
+    // 4. 朱印方章（左側）+ 詩題 + 典故 + 守護花（右側）
+    ctx.fillStyle=accentColor;
+    ctx.beginPath();ctx.roundRect(128,266,180,180,32);ctx.fill();
+    ctx.strokeStyle='rgba(255,253,248,0.45)';ctx.lineWidth=2.4;
+    ctx.beginPath();ctx.roundRect(142,280,152,152,24);ctx.stroke();
+    ctx.fillStyle='#fffdf8';ctx.font='700 62px Georgia,"Noto Serif TC",serif';
+    ctx.fillText(f.level,218,360);
+    ctx.fillStyle='rgba(255,253,248,0.88)';ctx.font='600 22px "Noto Sans TC",sans-serif';
+    ctx.fillText(f.rankLabel||'平安籤',218,408);
+
+    ctx.textAlign='left';
+    ctx.fillStyle='#241d15';ctx.font='700 40px "Noto Serif TC","Noto Sans TC",serif';
+    ctx.fillText(f.headline||f.tagline||'',340,326);
+    if(f.allusion){
+      const alText=`典故：${f.allusion}`;
+      ctx.font='600 23px "Noto Sans TC",sans-serif';
+      const alW=Math.ceil(ctx.measureText(alText).width)+36;
+      ctx.fillStyle='#efe7d8';ctx.beginPath();ctx.roundRect(340,350,alW,42,10);ctx.fill();
+      ctx.strokeStyle='#dfd3bc';ctx.lineWidth=1.4;ctx.stroke();
+      ctx.fillStyle='#5c5040';ctx.fillText(alText,358,379);
+    }
+    ctx.fillStyle=meta.accent||'#3e6b5e';ctx.font='600 22px "Noto Sans TC",sans-serif';
+    ctx.fillText(`守護花：${slip.plantName} · ${slip.flowerLanguage}`,340,428);
+
+    // 5. 古風「詩曰」框
+    const py=478;
+    ctx.fillStyle='#fcf8f0';ctx.beginPath();ctx.roundRect(128,py,824,154,22);ctx.fill();
+    ctx.strokeStyle='#dfd3bc';ctx.lineWidth=1.6;ctx.stroke();
+    ctx.strokeStyle=accentColor;ctx.lineWidth=2;
+    ctx.beginPath();ctx.roundRect(156,py+38,40,78,8);ctx.stroke();
+    ctx.fillStyle=accentColor;ctx.textAlign='center';ctx.font='700 22px "Noto Serif TC",serif';
+    ctx.fillText('詩',176,py+69);ctx.fillText('曰',176,py+102);
+    const poemFont='700 31px "Noto Serif TC","Noto Sans TC",serif';
     const poemRaw=f.poem||slip.quote||'';
-    const poemLines=splitTemplePoemLines(poemRaw).flatMap(l=>wrapLines(l,760,poemFont)).slice(0,2);
-    const poemStartY=poemLines.length>1?Math.min(1612,Math.max(cy+164,1580)):1632;
-    ctx.font=poemFont;
-    poemLines.forEach((line,idx)=>ctx.fillText(line,540,poemStartY+idx*44));
-    ctx.fillStyle='#968c7b';ctx.font='600 21px Georgia,"Noto Sans TC",sans-serif';
-    ctx.fillText('期效管家  ·  把日子，照顧好。',540,1738);
+    const poemLines=splitTemplePoemLines(poemRaw).flatMap(l=>wrapLines(l,690,poemFont)).slice(0,2);
+    ctx.fillStyle='#2b2218';ctx.font=poemFont;
+    poemLines.forEach((line,idx)=>ctx.fillText(line,576,py+64+idx*52));
+
+    // 6. 聖意・解曰
+    const sy=py+178;
+    const interpLines=wrapLines(f.interpretation||f.tagline||'',752,'500 24px "Noto Sans TC",sans-serif').slice(0,4);
+    const sh=76+interpLines.length*38;
+    ctx.fillStyle='rgba(255,255,255,0.88)';ctx.beginPath();ctx.roundRect(128,sy,824,sh,22);ctx.fill();
+    ctx.strokeStyle='#e6dbc7';ctx.lineWidth=1.4;ctx.stroke();
+    ctx.textAlign='left';
+    ctx.fillStyle=accentColor;ctx.fillRect(156,sy+26,6,22);
+    ctx.font='700 22px "Noto Sans TC",sans-serif';ctx.fillText('聖意・解曰',172,sy+45);
+    ctx.fillStyle='#3f362c';ctx.font='500 24px "Noto Sans TC",sans-serif';
+    interpLines.forEach((line,idx)=>ctx.fillText(line,156,sy+86+idx*38));
+
+    // 7. 幸運三欄速覽
+    const ly=sy+sh+22;
+    ctx.fillStyle='#f5eee1';ctx.beginPath();ctx.roundRect(128,ly,824,114,22);ctx.fill();
+    ctx.strokeStyle='#e2d6c0';ctx.lineWidth=1.4;ctx.stroke();
+    ctx.textAlign='center';
+    const cols=[
+      {x:265,l:'幸運數字',v:(slip.luckyNumbers||[]).join(' · '),c:accentColor,f:'700 32px Georgia,serif'},
+      {x:540,l:'幸運色',v:slip.luckyColor?.name||'青瓷綠',c:'#2b2620',f:'700 26px "Noto Sans TC",sans-serif',sw:slip.luckyColor?.hex||'#5c8a78'},
+      {x:815,l:'吉時・方位',v:`${(slip.luckyTime||'').replace(/^\S+\s*/,'')} ${slip.luckyDirection||''}`,c:'#2b2620',f:'600 23px "Noto Sans TC",sans-serif'}
+    ];
+    cols.forEach((col,i)=>{
+      if(i>0){ctx.strokeStyle='#ded1ba';ctx.beginPath();ctx.moveTo(128+275*i,ly+22);ctx.lineTo(128+275*i,ly+92);ctx.stroke();}
+      ctx.fillStyle='#7c705f';ctx.font='600 19px "Noto Sans TC",sans-serif';ctx.fillText(col.l,col.x,ly+40);
+      ctx.fillStyle=col.c;ctx.font=col.f;
+      if(col.sw){ctx.fillText(col.v,col.x+14,ly+84);ctx.fillStyle=col.sw;ctx.beginPath();ctx.arc(col.x-52,ly+76,9,0,Math.PI*2);ctx.fill();}
+      else ctx.fillText(col.v,col.x,ly+84);
+    });
+
+    // 8. 6 大面向傳統解曰（2×3 矩陣）
+    const ay=ly+136;
+    const isGrid=(slip.aspects||[]).length>=4;
+    const rows=isGrid?Math.ceil((slip.aspects||[]).length/2):(slip.aspects||[]).length;
+    const boxH=isGrid?70+rows*104:70+rows*82;
+    ctx.fillStyle='rgba(255,255,255,0.9)';ctx.beginPath();ctx.roundRect(128,ay,824,boxH,22);ctx.fill();
+    ctx.strokeStyle='#e6dbc7';ctx.lineWidth=1.4;ctx.stroke();
+    ctx.textAlign='left';
+    ctx.fillStyle=accentColor;ctx.fillRect(156,ay+24,6,22);
+    ctx.font='700 22px "Noto Sans TC",sans-serif';ctx.fillText('各項指引（傳統解曰）',172,ay+43);
+    if(isGrid){
+      (slip.aspects||[]).slice(0,6).forEach((a,idx)=>{
+        const col=idx%2, row=Math.floor(idx/2);
+        const gx=156+col*392, gy=ay+66+row*102;
+        ctx.fillStyle='#faf6ee';ctx.beginPath();ctx.roundRect(gx,gy,376,90,14);ctx.fill();
+        ctx.strokeStyle='#e9dfcd';ctx.lineWidth=1.2;ctx.stroke();
+        ctx.fillStyle='#2b231a';ctx.font='700 23px "Noto Sans TC",sans-serif';ctx.fillText(a.label,gx+16,gy+34);
+        if(a.tag){
+          ctx.font='700 18px "Noto Sans TC",sans-serif';
+          const tw=Math.ceil(ctx.measureText(a.tag).width)+22;
+          ctx.fillStyle=accentColor+'16';ctx.beginPath();ctx.roundRect(gx+360-tw,gy+12,tw,30,15);ctx.fill();
+          ctx.fillStyle=accentColor;ctx.textAlign='center';ctx.fillText(a.tag,gx+360-tw/2,gy+34);ctx.textAlign='left';
+        }
+        ctx.fillStyle='#564b3e';ctx.font='500 21px "Noto Sans TC",sans-serif';
+        const nl=wrapLines(a.note,344,'500 21px "Noto Sans TC",sans-serif').slice(0,1)[0]||'';
+        ctx.fillText(nl,gx+16,gy+69);
+      });
+    } else {
+      let aRowY=ay+84;
+      (slip.aspects||[]).forEach((a,i)=>{
+        if(i>0){ctx.strokeStyle='#efe8dc';ctx.beginPath();ctx.moveTo(156,aRowY-26);ctx.lineTo(924,aRowY-26);ctx.stroke();}
+        ctx.fillStyle='#2b2620';ctx.font='700 23px "Noto Sans TC",sans-serif';ctx.fillText(a.label,156,aRowY);
+        ctx.fillStyle='#5c5448';ctx.font='500 21px "Noto Sans TC",sans-serif';ctx.fillText(a.note,156,aRowY+32);
+        aRowY+=80;
+      });
+    }
+
+    // 9. 雙欄 宜 / 忌（緊扣籤意）
+    const by=ay+boxH+22;
+    const bh=168;
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.roundRect(128,by,400,bh,20);ctx.fill();ctx.strokeStyle='#e6dbc7';ctx.stroke();
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.roundRect(552,by,400,bh,20);ctx.fill();ctx.strokeStyle='#e6dbc7';ctx.stroke();
+    ctx.fillStyle='#2f6653';ctx.font='700 23px "Noto Sans TC",sans-serif';ctx.fillText('宜',158,by+40);
+    ctx.fillStyle='#3f362c';let y1=by+76;
+    for(const line of (slip.doList||[]).slice(0,2)){for(const wl of wrapLines(`· ${line}`,344,'500 20px "Noto Sans TC",sans-serif').slice(0,2)){ctx.fillText(wl,158,y1);y1+=28;}y1+=4;}
+    ctx.fillStyle='#9f3e32';ctx.font='700 23px "Noto Sans TC",sans-serif';ctx.fillText('忌',582,by+40);
+    ctx.fillStyle='#453e37';let y2=by+76;
+    for(const line of (slip.avoidList||[]).slice(0,2)){for(const wl of wrapLines(`· ${line}`,344,'500 20px "Noto Sans TC",sans-serif').slice(0,2)){ctx.fillText(wl,582,y2);y2+=28;}y2+=4;}
+
+    // 10. 幸運陪伴物
+    const cy=Math.min(1636,by+bh+22);
+    ctx.fillStyle=accentColor+'14';ctx.beginPath();ctx.roundRect(128,cy,824,96,20);ctx.fill();
+    ctx.strokeStyle=accentColor+'38';ctx.stroke();
+    ctx.fillStyle=accentColor;ctx.font='700 19px "Noto Sans TC",sans-serif';ctx.fillText('今日幸運陪伴物',158,cy+35);
+    ctx.fillStyle='#2b2620';ctx.font='700 26px "Noto Sans TC",sans-serif';
+    ctx.fillText(slip.luckyItem?`${slip.luckyItem.name}（陪伴 ${slip.luckyItem.elapsedDays} 天）`:'把身邊每一樣物品都好好照顧',158,cy+72);
+
+    // 11. 刊尾署名
+    ctx.textAlign='center';
+    ctx.fillStyle='#8c7f6c';ctx.font='600 21px Georgia,"Noto Sans TC",sans-serif';
+    ctx.fillText('期效管家  ·  把日子，照顧好。',540,1780);
     return canvas;
   }
   function canvasToPngBlob(canvas) {
@@ -2856,16 +2923,21 @@ window.installExpiry110 = function (app) {
   }
   function renderDailySlipResult(slip, slips, justDrawn = false) {
     const meta=B.getSpeciesMeta(slip.plantId||slip.plantName);
-    const f=slip.fortune||{level:'吉',subtitle:'安穩籤',badgeColor:'#4e7c64',tagline:'',stickNumber:1};
-    const renderDots=score=>`<span class="fortune-dots" aria-label="${score} 分（滿分 5 分）">${[1,2,3,4,5].map(i=>`<i class="${i<=score?'on':''}"></i>`).join('')}</span>`;
-    const aspectsHtml=(slip.aspects||[]).map(a=>`<div class="fortune-aspect-row"><div class="fortune-aspect-head"><span>${esc(a.label)}</span>${renderDots(a.score)}</div><p>${esc(a.note)}</p></div>`).join('');
+    const f=slip.fortune||{level:'吉',rankLabel:'吉慶籤',badgeColor:'#4e7c64',tagline:'',stickNumber:1};
+    const isGrid=(slip.aspects||[]).length>=4;
+    const aspectsHtml=isGrid
+      ? `<div class="fortune-pro-section"><div class="fortune-pro-sec-head">各項指引（傳統解曰）</div><div class="fortune-aspects-grid">${(slip.aspects||[]).slice(0,6).map(a=>`<div class="fortune-asp-cell"><div class="fortune-asp-top"><span class="fortune-asp-name">${esc(a.label)}</span>${a.tag?`<span class="fortune-asp-tag">${esc(a.tag)}</span>`:''}</div><div class="fortune-asp-note">${esc(a.note)}</div></div>`).join('')}</div></div>`
+      : `<div class="fortune-aspects-box">${(slip.aspects||[]).map(a=>`<div class="fortune-aspect-row"><div class="fortune-aspect-head"><span>${esc(a.label)}</span><span class="fortune-dots" aria-label="${a.score} 分（滿分 5 分）">${[1,2,3,4,5].map(i=>`<i class="${i<=a.score?'on':''}"></i>`).join('')}</span></div><p>${esc(a.note)}</p></div>`).join('')}</div>`;
     const luckyHtml=slip.luckyItem
       ? `<div class="slip-lucky-strip"><div class="slip-lucky-strip-copy"><span class="sls-tag">幸運物</span><strong>${esc(slip.luckyItem.name)}</strong><span class="sls-sub">陪伴 ${slip.luckyItem.elapsedDays} 天</span></div><button type="button" class="slip-lucky-open" id="btnSlipOpenLucky">查看</button></div>`
       : '';
-    const doText=(slip.doList||[])[0]||'';
-    const avoidText=(slip.avoidList||[])[0]||'';
+    const doListItems=(slip.doList||[]).slice(0,2).map(d=>`<li>${esc(d)}</li>`).join('');
+    const avoidListItems=(slip.avoidList||[]).slice(0,2).map(a=>`<li>${esc(a)}</li>`).join('');
     const poemHtml=splitTemplePoemLines(f.poem||slip.quote).map(esc).join('<br>');
-    open('今日運勢籤',`<div class="paper-slip-card is-editorial ${justDrawn?'is-just-drawn':''}" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)};--fortune-color:${esc(f.badgeColor)}"><div class="paper-slip-inner"><div class="fortune-compact-hero"><div class="fortune-seal-box"><span class="fortune-seal-level">${esc(f.level)}</span></div><div class="fortune-hero-mid"><div class="fortune-hero-meta"><span>${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')} ${esc(slip.weekday)}</span><span class="fortune-stick-no">第 ${f.stickNumber} 籤${f.ganzhi?`・${esc(f.ganzhi)}`:''}</span></div><p class="fortune-tagline">${esc(f.tagline)}</p><div class="fortune-flower-caption"><strong>${esc(slip.plantName)}</strong> · ${esc(slip.flowerLanguage)}</div></div><div class="fortune-flower-medallion">${B.renderFlowerPortraitSvg(slip.plantId)}</div></div><div class="fortune-lucky-grid"><div class="fortune-lucky-cell"><span class="flc-label">幸運數字</span><strong class="flc-value flc-num">${esc((slip.luckyNumbers||[]).join(' · '))}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">幸運色</span><strong class="flc-value"><i class="flc-swatch" style="background:${esc(slip.luckyColor?.hex||'#5c8a78')}"></i>${esc(slip.luckyColor?.name||'青瓷綠')}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">吉時・方位</span><strong class="flc-value flc-small">${esc((slip.luckyTime||'').replace(/^\S+\s*/,''))} ${esc(slip.luckyDirection||'')}</strong></div></div><div class="fortune-aspects-box">${aspectsHtml}</div><div class="paper-slip-almanac is-two-col"><div class="slip-col"><span class="slip-badge is-do">宜</span><span class="slip-col-text">${esc(doText)}</span></div><div class="slip-col"><span class="slip-badge is-avoid">忌</span><span class="slip-col-text">${esc(avoidText)}</span></div></div>${luckyHtml}<p class="paper-slip-quote">${poemHtml}</p></div></div><div class="fortune-action-row"><button type="button" class="fortune-share-primary" id="btnShareSlipNative">分享 / 下載</button>${button('btnCopySlipImg','複製圖片')}${button('btnReplayFortuneDraw','重播')}${button('btnOpenSlipWall',`日籤牆(${slips.length})`)}</div>`,'dailySlip');
+    const stickPillText=`第 ${f.stickNumber} 籤${f.ganzhi?` · ${esc(f.ganzhi)}`:''}${f.element?` · ${esc(f.element)}`:''}`;
+    const allusionHtml=f.allusion?`<div class="fortune-allusion-chip">典故：<b>${esc(f.allusion)}</b></div>`:'';
+    const interpHtml=f.interpretation?`<div class="fortune-pro-section"><div class="fortune-pro-sec-head">聖意・解曰</div><p class="fortune-interp-text">${esc(f.interpretation)}</p></div>`:'';
+    open('今日運勢籤',`<div class="paper-slip-card is-editorial is-pro-slip ${justDrawn?'is-just-drawn':''}" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)};--fortune-color:${esc(f.badgeColor)}"><div class="paper-slip-inner"><div class="fortune-pro-topbar"><span>${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')} ${esc(slip.weekday)}</span><span class="fortune-stick-no">${stickPillText}</span></div><div class="fortune-compact-hero"><div class="fortune-seal-box"><span class="fortune-seal-level">${esc(f.level)}</span>${f.rankLabel?`<span class="fortune-seal-sub">${esc(f.rankLabel)}</span>`:''}</div><div class="fortune-hero-mid"><p class="fortune-tagline">${esc(f.headline||f.tagline)}</p>${allusionHtml}<div class="fortune-flower-caption">守護花：<strong>${esc(slip.plantName)}</strong> · ${esc(slip.flowerLanguage)}</div></div></div><div class="fortune-poem-frame"><span class="fortune-poem-stamp" aria-hidden="true">詩曰</span><p class="fortune-poem-lines">${poemHtml}</p></div>${interpHtml}<div class="fortune-lucky-grid"><div class="fortune-lucky-cell"><span class="flc-label">幸運數字</span><strong class="flc-value flc-num">${esc((slip.luckyNumbers||[]).join(' · '))}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">幸運色</span><strong class="flc-value"><i class="flc-swatch" style="background:${esc(slip.luckyColor?.hex||'#5c8a78')}"></i>${esc(slip.luckyColor?.name||'青瓷綠')}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">吉時・方位</span><strong class="flc-value flc-small">${esc((slip.luckyTime||'').replace(/^\S+\s*/,''))} ${esc(slip.luckyDirection||'')}</strong></div></div>${aspectsHtml}<div class="paper-slip-almanac is-two-col is-pro-almanac"><div class="slip-col-pro"><span class="slip-badge-pill is-do">宜</span><ul class="slip-pro-list">${doListItems}</ul></div><div class="slip-col-pro"><span class="slip-badge-pill is-avoid">忌</span><ul class="slip-pro-list">${avoidListItems}</ul></div></div>${luckyHtml}<div class="fortune-pro-footer">期效管家 · 把日子，照顧好。</div></div></div><div class="fortune-action-row"><button type="button" class="fortune-share-primary" id="btnShareSlipNative">分享 / 下載</button>${button('btnCopySlipImg','複製圖片')}${button('btnReplayFortuneDraw','重播')}${button('btnOpenSlipWall',`日籤牆(${slips.length})`)}</div>`,'dailySlip');
     $('btnShareSlipNative').onclick=()=>shareOrDownloadDailySlip(slip);
     $('btnCopySlipImg').onclick=()=>copyDailySlipImage(slip);
     $('btnReplayFortuneDraw').onclick=()=>openDailySlip(false,true);
@@ -3977,6 +4049,123 @@ window.installExpiry110 = function (app) {
     };
     window.addEventListener('pointerdown', warmAudioOnce, { once: true, passive: true });
   }
+  function openImageViewer(src, title = '') {
+    const cleanSrc = typeof src === 'string' ? src.trim() : '';
+    if (!cleanSrc || /^javascript:/i.test(cleanSrc)) return;
+    let dialog = document.getElementById('globalImageViewer');
+    if (!dialog) {
+      dialog = document.createElement('dialog');
+      dialog.id = 'globalImageViewer';
+      dialog.className = 'image-viewer-dialog';
+      dialog.setAttribute('aria-label', '檢視圖片');
+      const shell = document.createElement('div');
+      shell.className = 'image-viewer-shell';
+      const bar = document.createElement('div');
+      bar.className = 'image-viewer-bar';
+      const caption = document.createElement('p');
+      caption.className = 'image-viewer-caption';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'image-viewer-close';
+      closeBtn.setAttribute('aria-label', '關閉圖片檢視');
+      closeBtn.textContent = '✕';
+      bar.append(caption, closeBtn);
+      const stage = document.createElement('div');
+      stage.className = 'image-viewer-stage';
+      const img = document.createElement('img');
+      img.className = 'image-viewer-img';
+      stage.append(img);
+      const hint = document.createElement('p');
+      hint.className = 'image-viewer-hint';
+      hint.textContent = '點擊圖片可放大／還原，點擊空白處關閉';
+      shell.append(bar, stage, hint);
+      dialog.append(shell);
+      document.body.append(dialog);
+      closeBtn.addEventListener('click', () => dialog.close());
+      img.addEventListener('click', (e) => {
+        e.stopPropagation();
+        img.classList.toggle('is-zoomed');
+      });
+      dialog.addEventListener('click', (e) => {
+        if (e.target === dialog || e.target === shell || e.target === stage || e.target === bar || e.target === hint) {
+          dialog.close();
+        }
+      });
+      dialog.addEventListener('close', () => {
+        img.classList.remove('is-zoomed');
+      });
+    }
+    const img = dialog.querySelector('.image-viewer-img');
+    const caption = dialog.querySelector('.image-viewer-caption');
+    img.classList.remove('is-zoomed');
+    img.src = cleanSrc;
+    img.alt = title || '圖片檢視';
+    caption.textContent = title || '';
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    }
+  }
+  window.openImageViewer = openImageViewer;
+  function resolveViewableImageTarget(target) {
+    if (!(target instanceof Element)) return null;
+    if (target.closest('#globalImageViewer, #posterImagePreviewOverlay, #sharedEditorProfileSettings, .shared-member-avatar')) return null;
+    const avatarBox = target.closest('#avatarPreviewBox');
+    if (avatarBox) {
+      const previewImg = avatarBox.querySelector('#previewImageEl');
+      const previewSrc = previewImg ? (previewImg.currentSrc || previewImg.getAttribute('src') || '') : '';
+      if (previewImg && previewSrc && previewImg.style.display !== 'none' && getComputedStyle(previewImg).display !== 'none') {
+        const itemTitle = $('itemNameInput')?.value?.trim() || '物品相片';
+        return { src: previewSrc, title: itemTitle };
+      }
+      return null;
+    }
+    let img = target.tagName === 'IMG' ? target : null;
+    let container = null;
+    if (img) {
+      if (img.matches('#nlpConfirmImagePreview, #aiScanPreviewImg')) {
+        container = img;
+      } else {
+        container = img.closest('.card-icon-box, #sheetEmoji, .shared-photo-preview, .shared-editor-avatar, .trips-avatar-circle, .trips-cover-circle, .trips-cover-swatch[data-cover-val="custom"]');
+        if (!container) return null;
+      }
+    } else {
+      container = target.closest('.card-icon-box, #sheetEmoji, .shared-photo-preview, .shared-editor-avatar, .trips-avatar-circle, .trips-cover-circle, .trips-cover-swatch[data-cover-val="custom"]');
+      if (!container) return null;
+      img = container.querySelector(':scope > img');
+    }
+    if (!img) return null;
+    const src = img.currentSrc || img.getAttribute('src') || '';
+    if (!src || img.style.display === 'none' || getComputedStyle(img).display === 'none') return null;
+    let title = (img.getAttribute('alt') || '').trim();
+    if (!title || title === '縮圖預覽' || title === '物品相片縮圖' || title === '拍攝影像預覽') {
+      const containerTitle = (container.getAttribute('title') || container.getAttribute('aria-label') || '').replace(/^編輯人：/, '').trim();
+      title = containerTitle
+        || container.closest('.ios-item-card')?.querySelector('.card-item-title')?.textContent?.trim()
+        || (container.closest('#actionSheet') ? $('sheetTitle')?.textContent?.trim() : '')
+        || container.closest('.trips-list-card')?.querySelector('.trips-list-card-title')?.textContent?.trim()
+        || (container.closest('#tripsDetailView') ? $('tripsActiveTitle')?.textContent?.trim() : '')
+        || '';
+    }
+    return { src, title };
+  }
+  document.addEventListener('pointerdown', (event) => {
+    if ($('globalImageViewer')?.open) return;
+    if (event.target instanceof Element && event.target.closest('#avatarPreviewBox') && resolveViewableImageTarget(event.target)) {
+      event.preventDefault();
+    }
+  }, true);
+  document.addEventListener('click', (event) => {
+    if ($('viewsSliderViewport')?.classList.contains('is-swiping')) return;
+    if ($('globalImageViewer')?.open) return;
+    const found = resolveViewableImageTarget(event.target);
+    if (!found) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (document.activeElement?.id === 'itemIconText') document.activeElement.blur();
+    openImageViewer(found.src, found.title);
+  }, true);
+
   cleanupSharedDeleted();backfillCachedEditors();refresh();if(connection)setTimeout(()=>sync(false),500);setTimeout(checkWidgetLaunchAction,350);scheduleStartupPreload();
-  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker};
+  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker};
 };

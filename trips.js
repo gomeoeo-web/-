@@ -493,6 +493,7 @@ window.installExpiryTrips = function (app) {
     [/^Kaohsiung\s*(LRT|Light Rail)$/i, '高雄輕軌'],
     // 高鐵
     [/^Taiwan High Speed Rail$|^THSR$|^HSR$/i, '台灣高鐵'],
+    [/^High[- ]Speed\s+Rail$/i, '高鐵'],
     // 台鐵車種與幹線／支線
     [/^Taiwan Railways(\s+Administration)?$|^TRA$/i, '台鐵'],
     [/^Tze[- ]?Chiang\s*3000.*$/i, '自強 3000'],
@@ -824,6 +825,9 @@ window.installExpiryTrips = function (app) {
       if (!silent) app.toast('同步失敗，請檢查網路連線');
     } finally {
       syncBusy = false;
+      if (syncState === 'syncing') {
+        syncState = trip?.cloud ? (trip.cloud.dirty ? 'error' : 'live') : 'local';
+      }
       updateSyncBadge();
     }
   }
@@ -913,6 +917,10 @@ window.installExpiryTrips = function (app) {
       return { ok: false, message: '目前離線，變更已保存在本機' };
     } finally {
       syncBusy = false;
+      if (syncState === 'syncing') {
+        syncState = trip?.cloud ? (trip.cloud.dirty ? 'error' : 'live') : 'local';
+      }
+      updateSyncBadge();
     }
   }
 
@@ -1577,12 +1585,33 @@ window.installExpiryTrips = function (app) {
     return candidate.toISOString();
   }
 
+  const TRANSIT_PREF_LABELS = {
+    subway: '捷運',
+    train: '台鐵',
+    hsr: '高鐵',
+    bus: '公車／客運'
+  };
+  const VALID_TRANSIT_PREFS = new Set(['subway', 'train', 'hsr', 'bus']);
+  function normalizeTransitPref(value) {
+    const v = typeof value === 'string' ? value.trim() : '';
+    return VALID_TRANSIT_PREFS.has(v) ? v : '';
+  }
+
   function transitLegCacheKey(trip, from, to, depMs = null, day = getActiveDay()) {
     const dayDate = trip.data.startDate ? addDaysIso(trip.data.startDate, activeDayIndex) : `d${activeDayIndex}`;
     const depHour = Number.isFinite(depMs)
       ? String(new Date(depMs + 8 * 3600000).getUTCHours()).padStart(2, '0')
       : String(day?.startTime || '09:30').slice(0, 2);
-    return `${dayDate}|${depHour}|${from.lat},${from.lng}->${to.lat},${to.lng}`;
+    const pref = normalizeTransitPref(to?.transitPref);
+    return `${dayDate}|${depHour}|${pref}|${from.lat},${from.lng}->${to.lat},${to.lng}`;
+  }
+
+  function getCachedTransitLeg(key, expectedPref = '') {
+    const hit = transitLegCache.get(key);
+    if (!hit) return null;
+    const normExpected = normalizeTransitPref(expectedPref);
+    if (normExpected && normalizeTransitPref(hit.transitPref) !== normExpected) return null;
+    return hit;
   }
 
   function makeFallbackLeg(from, to, mode) {
@@ -1640,9 +1669,9 @@ window.installExpiryTrips = function (app) {
       return;
     }
 
-    // 開車／步行不依賴出發時間與停留時間，移出快取鍵避免微調時間重算；大眾運輸保留時間軸資訊
+    // 開車／步行不依賴出發時間與停留時間，移出快取鍵避免微調時間重算；大眾運輸保留時間軸資訊與各站交通偏好
     const cacheKey = mode === 'transit'
-      ? `${mode}|${day.startTime}|${stops.map((s) => `${s.lat},${s.lng},${s.stayMin},${s.arriveTime || ''}`).join(';')}`
+      ? `${mode}|${day.startTime}|${stops.map((s) => `${s.lat},${s.lng},${s.stayMin},${s.arriveTime || ''},${normalizeTransitPref(s.transitPref)}`).join(';')}`
       : `${mode}|v2|${stops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
     if (routeCache.has(cacheKey)) {
       isRouteLoading = false;
@@ -1654,7 +1683,7 @@ window.installExpiryTrips = function (app) {
 
     // 大眾運輸採「單一路段快取」：若調整順序或新增景點後所有相鄰路段都已算過，直接組合零額度秒開
     const partialTransitLegs = mode === 'transit'
-      ? stops.slice(0, -1).map((s, i) => transitLegCache.get(transitLegCacheKey(trip, s, stops[i + 1])) || null)
+      ? stops.slice(0, -1).map((s, i) => getCachedTransitLeg(transitLegCacheKey(trip, s, stops[i + 1]), stops[i + 1].transitPref) || null)
       : null;
     if (partialTransitLegs && partialTransitLegs.every(Boolean)) {
       isRouteLoading = false;
@@ -1703,8 +1732,9 @@ window.installExpiryTrips = function (app) {
           cursorMs = baseDate.getTime() - 8 * 3600000;
         }
         if (i > 0) cursorMs += (stops[i].stayMin || 60) * 60000;
+        const legPref = normalizeTransitPref(stops[i + 1].transitPref);
         const legKey = transitLegCacheKey(trip, stops[i], stops[i + 1], cursorMs, day);
-        const cachedLeg = transitLegCache.get(legKey);
+        const cachedLeg = getCachedTransitLeg(legKey, legPref);
         if (cachedLeg) {
           resolvedLegs.push(cachedLeg);
           googleHits++;
@@ -1720,7 +1750,7 @@ window.installExpiryTrips = function (app) {
               departureTime: new Date(cursorMs).toISOString(),
               stops: [
                 { lat: stops[i].lat, lng: stops[i].lng, stayMin: stops[i].stayMin },
-                { lat: stops[i + 1].lat, lng: stops[i + 1].lng, stayMin: stops[i + 1].stayMin }
+                { lat: stops[i + 1].lat, lng: stops[i + 1].lng, stayMin: stops[i + 1].stayMin, transitPref: normalizeTransitPref(stops[i + 1].transitPref) }
               ]
             }),
             redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -2106,8 +2136,9 @@ window.installExpiryTrips = function (app) {
         <div class="trips-field">
           <span>選擇封面（或上傳自訂照片）</span>
           <div class="trips-cover-picker" id="tripsCoverPicker"></div>
-          <div class="trips-input-row" style="margin-top:4px;">
+          <div class="trips-input-row" style="margin-top:4px;align-items:center;gap:8px;">
             <input type="file" id="tripsCoverFileInput" accept="image/png,image/jpeg,image/webp" style="font-size:15.2px;" />
+            <span id="tripsCoverUploadStatus" class="upload-status-text" hidden>上傳中…</span>
           </div>
         </div>
         <div class="trips-input-row" style="justify-content:space-between;margin-top:4px;">
@@ -2198,6 +2229,17 @@ window.installExpiryTrips = function (app) {
         <label class="trips-field">移至第幾天
           <select id="tripsEditDaySelect" class="trips-select"></select>
         </label>
+        <div class="trips-field" id="tripsEditTransitPrefField">
+          <span>大眾運輸交通工具（前往此景點）</span>
+          <div class="trips-stay-chips trips-transit-pref-chips" id="tripsTransitPrefChips">
+            <button type="button" class="trips-stay-chip" data-transit-pref="">預設</button>
+            <button type="button" class="trips-stay-chip" data-transit-pref="subway">捷運</button>
+            <button type="button" class="trips-stay-chip" data-transit-pref="train">台鐵</button>
+            <button type="button" class="trips-stay-chip" data-transit-pref="hsr">高鐵</button>
+            <button type="button" class="trips-stay-chip" data-transit-pref="bus">公車／客運</button>
+          </div>
+          <div class="trips-hint" id="tripsEditTransitPrefHint" style="font-size:12.5px;">僅影響前往此景點的大眾運輸路線，不會改動預設交通工具。</div>
+        </div>
         <label class="trips-field">備註（訂位編號、必吃、門票等）<textarea id="tripsEditNote" class="trips-textarea" maxlength="500" placeholder="選填備註…"></textarea></label>
         <div class="trips-input-row" style="justify-content:flex-end;">
           <button type="button" class="trips-btn-secondary" data-close-sheet="tripsEditStopSheet">取消</button>
@@ -2855,13 +2897,18 @@ window.installExpiryTrips = function (app) {
       cursor += (stop.stayMin || 60);
       const motionCls = stopMotion && stopMotion[stop.id] ? stopMotion[stop.id] : '';
 
+      const stopTransitPref = normalizeTransitPref(stop.transitPref);
+      const transitPrefBadge = idx > 0 && mode === 'transit' && stopTransitPref
+        ? `<span class="trips-stop-pref-badge" title="已自訂前往此景點的大眾運輸偏好">${esc(TRANSIT_PREF_LABELS[stopTransitPref])}</span>`
+        : '';
+
       html += `
         <article class="trips-stop-card ${stop.id === activeStopId ? 'active' : ''} ${motionCls}" data-stop-id="${esc(stop.id)}">
           <div class="trips-stop-head">
             <div class="trips-stop-num">${idx + 1}</div>
             <div class="trips-stop-body">
               <div class="trips-stop-title-row">
-                <div class="trips-stop-name">${esc(stop.name)}</div>
+                <div class="trips-stop-name">${esc(stop.name)}${transitPrefBadge}</div>
                 <span class="trips-stop-time">${startStr}–${endStr}</span>
               </div>
               <div class="trips-stop-addr">${esc(stop.addr || `${stop.lat}, ${stop.lng}`)} · 停留 ${stop.stayMin || 60} 分</div>
@@ -2902,10 +2949,14 @@ window.installExpiryTrips = function (app) {
         } else if (leg.summary) {
           stepsHtml = `<span>${esc(leg.summary)}</span>`;
         }
+        const nextStopPref = normalizeTransitPref(day.stops[idx + 1]?.transitPref);
+        const legPrefBadge = mode === 'transit' && nextStopPref
+          ? `<span class="trips-stop-pref-badge is-leg">${esc(TRANSIT_PREF_LABELS[nextStopPref])}偏好</span>`
+          : '';
         html += `
           <div class="trips-leg-row ${activeLegIdx === idx ? 'active' : ''}" data-leg-idx="${idx}" role="button" tabindex="0" title="點擊在地圖聚焦此路段">
             <div class="trips-leg-main">
-              <span>預估 ${leg.durationMin} 分鐘${leg.distanceKm ? `（${leg.distanceKm} km）` : ''}</span>
+              <span>預估 ${leg.durationMin} 分鐘${leg.distanceKm ? `（${leg.distanceKm} km）` : ''}</span>${legPrefBadge}
             </div>
             ${stepsHtml ? `<div class="trips-leg-steps">${stepsHtml}</div>` : ''}
           </div>
@@ -3420,8 +3471,11 @@ window.installExpiryTrips = function (app) {
       app.toast('請選擇 8 MB 以下的 JPG、PNG 或 WebP 圖片');
       return;
     }
+    const statusEl = document.getElementById('tripsCoverUploadStatus');
+    if (statusEl) statusEl.hidden = false;
     const url = URL.createObjectURL(file);
     try {
+      await new Promise((r) => requestAnimationFrame(r));
       const img = new Image();
       img.src = url;
       await img.decode();
@@ -3436,6 +3490,7 @@ window.installExpiryTrips = function (app) {
       app.toast('圖片讀取失敗');
     } finally {
       URL.revokeObjectURL(url);
+      if (statusEl) statusEl.hidden = true;
     }
   });
 
@@ -3618,6 +3673,14 @@ window.installExpiryTrips = function (app) {
       btn.classList.toggle('active', Number(btn.dataset.stayMin) === num);
     });
   }
+  let editingTransitPref = '';
+  function syncTransitPrefChipHighlight(val) {
+    const norm = normalizeTransitPref(val);
+    editingTransitPref = norm;
+    document.querySelectorAll('#tripsTransitPrefChips [data-transit-pref]').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.transitPref || '') === norm);
+    });
+  }
   async function runEditPlaceSearch() {
     const input = document.getElementById('tripsEditName');
     const results = document.getElementById('tripsEditPlaceResults');
@@ -3680,8 +3743,27 @@ window.installExpiryTrips = function (app) {
       }).join('');
     }
     syncStayChipHighlight(stop.stayMin || 60);
+    syncTransitPrefChipHighlight(stop.transitPref || '');
+    const prefHint = document.getElementById('tripsEditTransitPrefHint');
+    if (prefHint) {
+      const curMode = getDayTravelMode(trip, day);
+      if (idx === 0) {
+        prefHint.textContent = '目前為第 1 站（起點），若之後移到第 2 站後將套用此交通工具偏好。';
+      } else if (curMode !== 'transit') {
+        const modeLabel = curMode === 'foot' ? '步行' : '開車';
+        prefHint.textContent = `目前本日為「${modeLabel}」模式，選擇並儲存特定大眾運輸工具時將自動切換為「大眾運輸」以套用路線。`;
+      } else {
+        prefHint.textContent = '僅影響前往此景點的大眾運輸路線，不會改動預設交通工具。';
+      }
+    }
     openSheet('tripsEditStopSheet');
   }
+
+  document.querySelectorAll('#tripsTransitPrefChips [data-transit-pref]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncTransitPrefChipHighlight(btn.dataset.transitPref || '');
+    });
+  });
 
   document.querySelectorAll('#tripsStayChips [data-stay-min]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -4979,6 +5061,11 @@ window.installExpiryTrips = function (app) {
     }
     stop.arriveTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawArrive) ? rawArrive : '';
     stop.stayMin = Number.isFinite(stay) ? Math.min(1440, Math.max(5, stay)) : 60;
+    const prevTransitPref = normalizeTransitPref(stop.transitPref);
+    const nextTransitPref = normalizeTransitPref(editingTransitPref);
+    const transitPrefChanged = prevTransitPref !== nextTransitPref;
+    if (nextTransitPref) stop.transitPref = nextTransitPref;
+    else delete stop.transitPref;
     stop.note = document.getElementById('tripsEditNote').value.trim().slice(0, 500);
     stop.updatedAt = Date.now();
 
@@ -4991,18 +5078,42 @@ window.installExpiryTrips = function (app) {
       activeStopId = stop.id;
     }
 
+    const activeDayObj = trip.data.days[activeDayIndex] || curDay;
+    const stopIdxInActiveDay = activeDayObj.stops.findIndex((s) => s.id === stop.id);
+    let switchedToTransit = false;
+    if (transitPrefChanged && nextTransitPref && stopIdxInActiveDay > 0 && getDayTravelMode(trip, activeDayObj) !== 'transit') {
+      activeDayObj.travelMode = 'transit';
+      switchedToTransit = true;
+    }
+
     pendingStopMotion = { [stop.id]: 'is-stop-pop' };
     markTripDirtyAndScheduleSync(trip);
     closeSheet('tripsEditStopSheet');
     renderDetailHeader();
     if (movedAcrossDay) {
       computeRouteAndRender(true);
-      app.toast(`已將「${stop.name}」移至 ${trip.data.days[targetDayIdx].label}`);
+      app.toast(switchedToTransit
+        ? `已移至 ${trip.data.days[targetDayIdx].label} 並切換為 ${TRANSIT_PREF_LABELS[nextTransitPref]} 優先`
+        : `已將「${stop.name}」移至 ${trip.data.days[targetDayIdx].label}`);
     } else if (locationChanged) {
       computeRouteAndRender(true);
-      app.toast(`已更新地點為「${stop.name}」`);
+      app.toast(switchedToTransit
+        ? `已更新地點並切換為 ${TRANSIT_PREF_LABELS[nextTransitPref]} 優先`
+        : `已更新地點為「${stop.name}」`);
+    } else if (transitPrefChanged) {
+      if (getDayTravelMode(trip, activeDayObj) === 'transit' && activeDayObj.stops.length >= 2) {
+        computeRouteAndRender(false);
+      } else {
+        renderTimeline();
+      }
+      renderMarkers(false);
+      if (switchedToTransit) {
+        app.toast(`已切換為大眾運輸，並將前往「${stop.name}」設為 ${TRANSIT_PREF_LABELS[nextTransitPref]} 優先`);
+      } else {
+        app.toast(nextTransitPref ? `已將前往「${stop.name}」設為 ${TRANSIT_PREF_LABELS[nextTransitPref]} 優先` : `已恢復「${stop.name}」為預設大眾運輸`);
+      }
     } else {
-      if (getDayTravelMode(trip, curDay) === 'transit' && curDay.stops.length >= 2) {
+      if (getDayTravelMode(trip, activeDayObj) === 'transit' && activeDayObj.stops.length >= 2) {
         computeRouteAndRender(false);
       } else {
         renderTimeline();
@@ -5015,6 +5126,12 @@ window.installExpiryTrips = function (app) {
   // =========================================================================
   // 監聽分頁切換
   // =========================================================================
+  window.addEventListener('app:preload-trips', () => {
+    try {
+      if (viewMode === 'list') renderListView();
+    } catch {}
+  }, { once: true });
+
   window.addEventListener('app:tab-changed', (ev) => {
     const tab = ev.detail?.tab;
     if (tab !== 'trips' && mapExpanded) setMapFullscreen(false);
@@ -5220,38 +5337,38 @@ window.installExpiryTrips = function (app) {
         pinnedMapPortal.hidden = false;
         pinnedMapPortal.appendChild(card);
         lastAppliedPinTop = pinTop;
-        // 避免在 120Hz 捲動幀中強制同步排版（offsetHeight），改於下一幀切換過渡狀態
+        // 避免在 120Hz 捲動幀中強制同步排版（offsetHeight），改於下一幀切換過渡狀態並啟動彈性置頂動畫
         requestAnimationFrame(() => {
           if (card.parentElement !== pinnedMapPortal) return;
           pinnedMapPortal.classList.remove('is-instant');
           pinnedMapPortal.classList.add('is-active');
-        });
-        if (!prefersReducedMotion()) {
-          card.style.transformOrigin = 'center top';
-          if (isFastFlick) {
-            // 放慢版 iOS 輕阻尼彈簧物理曲線：柔和滑入、緩慢微壓縮與舒緩回正
-            mapPinAnim = card.animate([
-              { transform: 'translate3d(0, -14px, 0) scale(0.992, 1.008)', opacity: 0.92, offset: 0 },
-              { transform: 'translate3d(0, 2px, 0) scale(1.006, 0.986)', opacity: 1, offset: 0.46 },
-              { transform: 'translate3d(0, 0, 0) scale(1, 1)', opacity: 1, offset: 1 }
-            ], { duration: 620, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-          } else if (Math.abs(dy) > 1) {
-            mapPinAnim = card.animate([
-              { transform: `translate3d(0, ${dy}px, 0) scale(1, 1)`, offset: 0 },
-              { transform: 'translate3d(0, 1px, 0) scale(1.003, 0.994)', offset: 0.48 },
-              { transform: 'translate3d(0, 0, 0) scale(1, 1)', offset: 1 }
-            ], { duration: 520, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-          }
-          if (mapPinAnim) {
+          if (!prefersReducedMotion()) {
+            cancelMapPinAnim();
+            card.style.transformOrigin = 'center top';
+            const keyframes = isFastFlick
+              ? [
+                  { transform: 'translate3d(0, -16px, 0) scale(0.986, 1.014)', opacity: 0.94, offset: 0 },
+                  { transform: 'translate3d(0, 4px, 0) scale(1.01, 0.982)', opacity: 1, offset: 0.45 },
+                  { transform: 'translate3d(0, -1.5px, 0) scale(0.998, 1.003)', opacity: 1, offset: 0.74 },
+                  { transform: 'translate3d(0, 0, 0) scale(1, 1)', opacity: 1, offset: 1 }
+                ]
+              : [
+                  { transform: 'translate3d(0, -10px, 0) scale(0.992, 1.008)', opacity: 0.96, offset: 0 },
+                  { transform: 'translate3d(0, 3px, 0) scale(1.008, 0.988)', opacity: 1, offset: 0.46 },
+                  { transform: 'translate3d(0, -1px, 0) scale(0.999, 1.002)', opacity: 1, offset: 0.76 },
+                  { transform: 'translate3d(0, 0, 0) scale(1, 1)', opacity: 1, offset: 1 }
+                ];
+            mapPinAnim = card.animate(keyframes, {
+              duration: isFastFlick ? 520 : 460,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+            });
             const curAnim = mapPinAnim;
             curAnim.finished.finally(() => {
               if (mapPinAnim === curAnim) mapPinAnim = null;
               card.style.transformOrigin = '';
             });
-          } else {
-            card.style.transformOrigin = '';
           }
-        }
+        });
       } else {
         if (lastPinWidth !== exactWidth) {
           card.style.width = `${exactWidth}px`;

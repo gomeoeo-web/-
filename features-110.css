@@ -31,7 +31,7 @@
 #featuresDialog .ios-modal-scroll{min-height:0;padding:0 20px 20px;overflow:auto}
 .features-dialog p{font-size:13px;line-height:1.65;overflow-wrap:anywhere}#featureDialogError{color:#d74c3c}
 .compact-list-mode #itemsGrid,.compact-list-mode #inventoryItemsGrid,.compact-list-mode #pendingItemsGrid,.compact-list-mode #sharedItemsGrid{display:flex!important;flex-direction:column!important;gap:9px!important;align-items:stretch!important}
-.compact-list-mode #itemsGrid>*,.compact-list-mode #inventoryItemsGrid>*,.compact-list-mode #pendingItemsGrid>*,.compact-list-mode #sharedItemsGrid>*{box-sizing:border-box;min-height:0!important;height:auto!important;width:100%!important;flex:none!important;padding:14px 16px!important}
+.compact-list-mode #itemsGrid>*,.compact-list-mode #inventoryItemsGrid>*,.compact-list-mode #pendingItemsGrid>*,.compact-list-mode #sharedItemsGrid>*{box-sizing:border-box;min-height:0!important;height:auto!important;width:100%!important;flex:none!important;padding:var(--item-card-inset,14px)!important}
 .compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .ios-item-card{display:block!important}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-summary{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-top-row{grid-column:1/-1;margin:0!important}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-item-title{margin:0!important;font-size:16px!important}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-metric-main{margin:0!important;font-size:13px!important}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-status-progress{grid-column:1/-1;margin:0!important}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-icon-box{width:32px!important;height:32px!important}.compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#pendingItemsGrid,#sharedItemsGrid) .card-note-preview{margin-top:6px!important}
 [data-screen-fit="tablet"] .compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#sharedItemsGrid) .card-item-title{grid-column:1/-1;grid-row:2}
 [data-screen-fit="tablet"] .compact-list-mode :is(#itemsGrid,#inventoryItemsGrid,#sharedItemsGrid) .card-metric-main{grid-column:2;grid-row:3;justify-self:end;align-self:start;white-space:nowrap}
@@ -92,7 +92,7 @@
 #sharedItemsGrid .shared-operation{grid-column:1/-1;margin-top:6px}
 .shared-profile-preview .shared-editor-avatar{width:64px;height:64px;font-size:24px}
 #sharedItemsGrid.shared-list-mode{display:flex!important;flex-direction:column!important;gap:9px!important}
-#sharedItemsGrid.shared-list-mode>*{min-height:0!important;height:auto!important;flex:none!important;width:100%!important;box-sizing:border-box;padding:14px 16px!important}
+#sharedItemsGrid.shared-list-mode>*{min-height:0!important;height:auto!important;flex:none!important;width:100%!important;box-sizing:border-box;padding:var(--item-card-inset,14px)!important}
 #sharedItemsGrid.shared-list-mode .card-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
 #sharedItemsGrid.shared-list-mode .card-top-row,#sharedItemsGrid.shared-list-mode .card-status-progress,#sharedItemsGrid.shared-list-mode .shared-card-date,#sharedItemsGrid.shared-list-mode .card-note-preview{grid-column:1/-1}
 #sharedItemsGrid.shared-list-mode .card-icon-box{width:32px!important;height:32px!important}
@@ -636,6 +636,39 @@
 .fortune-action-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .fortune-action-row > button{flex:1 1 auto;min-width:0;padding:8px 8px!important;min-height:38px!important;font-size:13px!important;white-space:nowrap}
 :root body .fortune-share-primary{border-radius:999px!important;border:0!important;background:var(--ink-green,#3e6b5e)!important;color:#fffdf8!important;-webkit-text-fill-color:#fffdf8!important;font:inherit;font-weight:600;cursor:pointer}
+/* 專業版六十甲子籤（單頁微捲動・S25 FE 384px 最佳化排版） */
+.paper-slip-card.is-pro-slip .paper-slip-inner{padding:11px 11px 10px}
+.fortune-pro-topbar{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.2px;font-weight:600;color:var(--ios-text-secondary);letter-spacing:.03em;margin-bottom:9px}
+.paper-slip-card.is-pro-slip .fortune-compact-hero{padding-bottom:10px;margin-bottom:9px;gap:11px}
+.paper-slip-card.is-pro-slip .fortune-seal-box{width:64px;min-height:64px;border-radius:14px}
+.paper-slip-card.is-pro-slip .fortune-seal-level{font-size:22px}
+.paper-slip-card.is-pro-slip .fortune-seal-sub{font-size:9.8px;letter-spacing:.08em}
+.paper-slip-card.is-pro-slip .fortune-tagline{font-size:16.5px;line-height:1.28}
+.fortune-allusion-chip{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-top:3px;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:600;color:var(--ios-text-secondary);background:color-mix(in srgb,var(--slip-bloom,#c9a97c) 14%,var(--ios-surface-secondary));border:1px solid color-mix(in srgb,var(--slip-bloom,#c9a97c) 28%,var(--ios-border))}
+.fortune-allusion-chip b{color:var(--fortune-color,#c24b35);font-weight:700}
+.fortune-poem-frame{display:flex;align-items:center;gap:9px;padding:10px 10px;margin-bottom:9px;border-radius:12px;background:color-mix(in srgb,var(--slip-bloom,#c9a97c) 10%,var(--ios-surface-elevated));border:1px solid color-mix(in srgb,var(--slip-bloom,#c9a97c) 28%,var(--ios-border))}
+.fortune-poem-stamp{writing-mode:vertical-rl;font-family:"Noto Serif TC",Georgia,serif;font-size:11px;font-weight:700;color:var(--fortune-color,#c24b35);border:1.2px solid var(--fortune-color,#c24b35);padding:4px 2px;border-radius:4px;letter-spacing:.18em;line-height:1;flex-shrink:0}
+.fortune-poem-lines{flex:1;margin:0;font-family:"Noto Serif TC",Georgia,serif;font-size:14.2px;font-weight:700;line-height:1.68;letter-spacing:.04em;color:var(--ios-text-primary);text-align:center}
+.fortune-pro-section{padding:9px 10px;margin-bottom:9px;border-radius:12px;background:var(--ios-surface-elevated);border:1px solid var(--ios-border)}
+.fortune-pro-sec-head{display:flex;align-items:center;gap:6px;font-size:11.6px;font-weight:700;color:var(--fortune-color,#c24b35);letter-spacing:.06em;margin-bottom:6px}
+.fortune-pro-sec-head::before{content:"";width:3px;height:11px;border-radius:2px;background:var(--fortune-color,#c24b35)}
+.fortune-interp-text{margin:0;font-size:12.6px;line-height:1.6;color:var(--ios-text-primary);text-align:justify}
+.fortune-aspects-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 7px}
+.fortune-asp-cell{padding:7px 8px;border-radius:10px;background:color-mix(in srgb,var(--slip-bloom,#c9a97c) 6%,var(--ios-surface));border:1px solid var(--ios-border)}
+.fortune-asp-top{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:2px}
+.fortune-asp-name{font-size:12px;font-weight:700;color:var(--ios-text-primary)}
+.fortune-asp-tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;color:var(--fortune-color,#c24b35);background:color-mix(in srgb,var(--fortune-color,#c24b35) 12%,transparent);white-space:nowrap}
+.fortune-asp-note{font-size:11.2px;line-height:1.38;color:var(--ios-text-secondary)}
+.paper-slip-almanac.is-pro-almanac{gap:7px;margin-bottom:9px}
+.slip-col-pro{padding:9px 10px;border-radius:12px;background:var(--ios-surface-elevated);border:1px solid var(--ios-border)}
+.slip-badge-pill{display:inline-block;font-size:10.8px;font-weight:700;padding:1.5px 8px;border-radius:999px;margin-bottom:5px;letter-spacing:.08em}
+.slip-badge-pill.is-do{color:#2f6653;background:rgba(62,107,94,.14);border:1px solid rgba(62,107,94,.28)}
+.slip-badge-pill.is-avoid{color:#a43e30;background:rgba(194,75,53,.13);border:1px solid rgba(194,75,53,.26)}
+:root[data-theme="dark"] .slip-badge-pill.is-do,:root[data-theme="amoled"] .slip-badge-pill.is-do{color:#8ad0b0}
+:root[data-theme="dark"] .slip-badge-pill.is-avoid,:root[data-theme="amoled"] .slip-badge-pill.is-avoid{color:#f09c8e}
+.slip-pro-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:11.4px;line-height:1.45;color:var(--ios-text-primary)}
+.slip-pro-list li::before{content:"· ";font-weight:900;color:var(--ios-text-secondary)}
+.fortune-pro-footer{margin-top:8px;text-align:center;font-size:10.5px;font-weight:600;color:var(--ios-text-secondary);letter-spacing:.08em;opacity:.82}
 .flc-swatch{display:inline-block;width:10px;height:10px;border-radius:50%;flex-shrink:0;box-shadow:0 0 0 1px rgba(0,0,0,.12)}
 .fortune-dots{display:inline-flex;align-items:center;gap:3.5px}
 .fortune-dots i{width:6.5px;height:6.5px;border-radius:50%;background:var(--ios-border-strong);display:block;font-style:normal}
@@ -815,3 +848,185 @@
 .wp-picker-check{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12.7px;font-weight:700;flex-shrink:0;border:1px solid var(--ios-border-strong);color:var(--ios-text-secondary);background:var(--ios-surface-secondary)}
 .wp-picker-item.is-selected .wp-picker-check{background:var(--ink-green,#3e6b5e);border-color:transparent;color:#ffffff}
 .wp-cfg-sync-note{margin:0;font-size:12.1px;line-height:1.45;color:var(--ios-text-secondary)}
+
+/* Global click-to-view image & avatar lightbox */
+:root body .ios-item-card .card-icon-box:has(> img),
+:root body .ios-item-card .card-icon-box:has(> img) > img,
+:root body #sharedItemsGrid .shared-card-editor:has(> img),
+:root body #sharedItemsGrid .shared-card-editor:has(> img) > img {
+  pointer-events: auto !important;
+  cursor: zoom-in;
+}
+:root body :is(#sheetEmoji, .shared-photo-preview, .shared-editor-avatar, .trips-avatar-circle, .trips-cover-circle, .trips-cover-swatch[data-cover-val="custom"]):not(#sharedEditorProfileSettings *):has(> img),
+:root body #avatarPreviewBox:has(> #previewImageEl[src]:not([src=""]):not([style*="display: none"]):not([style*="display:none"])),
+:root body #avatarPreviewBox:has(> #previewImageEl[src]:not([src=""]):not([style*="display: none"]):not([style*="display:none"])) #itemIconText,
+:root body #nlpConfirmImagePreview[src]:not([src=""]),
+:root body #aiScanPreviewImg[src]:not([src=""]) {
+  cursor: zoom-in;
+}
+:root body #globalImageViewer.image-viewer-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0 !important;
+  padding: 0;
+  border: 0;
+  border-radius: 0 !important;
+  background: transparent;
+  color: #f5f5f7;
+  overflow: hidden;
+}
+#globalImageViewer.image-viewer-dialog::backdrop {
+  background: rgba(10, 12, 15, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+html.is-android #globalImageViewer.image-viewer-dialog::backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(10, 12, 15, 0.92);
+}
+.image-viewer-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(16px, var(--safe-top, env(safe-area-inset-top, 0px))) 16px max(22px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  box-sizing: border-box;
+  gap: 12px;
+}
+.image-viewer-bar {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.image-viewer-caption {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #f5f5f7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+:root body #globalImageViewer .image-viewer-close {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.image-viewer-stage {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.image-viewer-img {
+  display: block;
+  max-width: min(92vw, 720px);
+  max-height: 76dvh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  transition: transform 220ms cubic-bezier(0.22, 0.72, 0.18, 1);
+  cursor: zoom-in;
+  -webkit-touch-callout: default;
+  user-select: none;
+}
+.image-viewer-img.is-zoomed {
+  transform: scale(1.65);
+  cursor: zoom-out;
+}
+.image-viewer-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(245, 245, 247, 0.72);
+  text-align: center;
+}
+
+/* Simple uploading animation (text-only, no leading icon) */
+@keyframes uploadPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@keyframes uploadShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.btn-ios-upload.is-uploading {
+  position: relative;
+  overflow: hidden;
+  pointer-events: none;
+}
+.btn-ios-upload.is-uploading > svg {
+  display: none !important;
+}
+.btn-ios-upload.is-uploading > span {
+  animation: uploadPulse 1.1s ease-in-out infinite;
+}
+.btn-ios-upload.is-uploading::after,
+#avatarPreviewBox.is-uploading::after,
+.shared-profile-preview.is-uploading .shared-editor-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  animation: uploadShimmer 1.15s ease-in-out infinite;
+  pointer-events: none;
+}
+#avatarPreviewBox.is-uploading {
+  overflow: hidden;
+}
+.shared-profile-preview.is-uploading .shared-editor-avatar {
+  position: relative;
+  overflow: hidden;
+}
+.upload-status-text {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ios-text-secondary);
+  animation: uploadPulse 1.1s ease-in-out infinite;
+}
+.upload-status-text[hidden] {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-ios-upload.is-uploading > span,
+  .btn-ios-upload.is-uploading::after,
+  #avatarPreviewBox.is-uploading::after,
+  .shared-profile-preview.is-uploading .shared-editor-avatar::after,
+  .upload-status-text {
+    animation: none !important;
+  }
+}

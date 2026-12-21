@@ -1057,15 +1057,15 @@ html {
 
 /* Scroll owns these transforms: timed easing would lag behind the finger. */
 .floating-island-dock.scroll-linked-navigation {
-  transform: translate(-50%, var(--nav-offset, 0px));
+  transform: translate3d(-50%, var(--nav-offset, 0px), 0);
   opacity: var(--nav-opacity, 1);
-  transition: none;
+  transition: transform 240ms cubic-bezier(.22, .72, .18, 1);
 }
 @media (max-width: 600px) {
   .ios-header.scroll-linked-navigation {
-    transform: translateY(var(--nav-offset, 0px));
+    transform: translate3d(0, var(--nav-offset, 0px), 0);
     opacity: var(--nav-opacity, 1);
-    transition: none;
+    transition: transform 240ms cubic-bezier(.22, .72, .18, 1);
   }
 }
 
@@ -1510,11 +1510,11 @@ html {
 :root body :is(.ios-item-card, .pending-card):active:not(:disabled):not([aria-disabled="true"]) { scale: .995; }
 :root body .view-panel { transition: none; }
 :root body .floating-island-dock.scroll-linked-navigation {
-  transform: translate(-50%, var(--nav-offset, 0px));
+  transform: translate3d(-50%, var(--nav-offset, 0px), 0);
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: none;
+  transition: transform 240ms cubic-bezier(.22, .72, .18, 1);
 }
 :root body .floating-island-dock.scroll-linked-navigation.dock-hidden {
   visibility: hidden;
@@ -2170,7 +2170,7 @@ html {
 }
 
 /* Use the same inset on every item card, including pending items. */
-:root body .ios-item-card { padding: var(--item-card-inset) var(--item-card-inset) 10px; }
+:root body :is(.ios-item-card, #pendingItemsGrid .pending-card) { padding: var(--item-card-inset) var(--item-card-inset) 10px; }
 
 /* Full item names wrap naturally, including long brands and model numbers. */
 :root body .ios-item-card .card-item-title {
