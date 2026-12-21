@@ -67,6 +67,56 @@ window.installExpiry110 = function (app) {
   const SHARED_DATA='lifespan_shared_data_v1_', SHARED_UI='lifespan_shared_ui_v1';
   const SHARED_SETTINGS=[...L.SETTINGS.filter(key=>/categories|category_overrides/.test(key)),L.BOARD_SETTING_KEY];
   const SYNC_ENDPOINT='https://expiry-ai.gomeoeo.workers.dev';
+  const largeStore=(()=>{
+    const DB_NAME='lifespan_large_store_v1', STORE='kv';
+    let dbPromise=null;
+    function openDb() {
+      if(dbPromise)return dbPromise;
+      if(typeof indexedDB==='undefined')return Promise.resolve(null);
+      dbPromise=new Promise(resolve=>{
+        try {
+          const req=indexedDB.open(DB_NAME,1);
+          req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};
+          req.onsuccess=()=>resolve(req.result);
+          req.onerror=()=>{dbPromise=null;resolve(null);};
+        } catch {dbPromise=null;resolve(null);}
+      });
+      return dbPromise;
+    }
+    async function get(key) {
+      const db=await openDb();if(!db)return null;
+      return new Promise(resolve=>{
+        try {
+          const tx=db.transaction(STORE,'readonly'),req=tx.objectStore(STORE).get(key);
+          req.onsuccess=()=>resolve(req.result??null);
+          req.onerror=()=>resolve(null);
+        } catch {resolve(null);}
+      });
+    }
+    async function set(key,value) {
+      const db=await openDb();if(!db)return false;
+      return new Promise(resolve=>{
+        try {
+          const tx=db.transaction(STORE,'readwrite');
+          tx.objectStore(STORE).put(value,key);
+          tx.oncomplete=()=>resolve(true);
+          tx.onerror=()=>resolve(false);
+        } catch {resolve(false);}
+      });
+    }
+    async function delPrefixes(prefixes) {
+      const db=await openDb();if(!db)return;
+      await new Promise(resolve=>{
+        try {
+          const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.getAllKeys();
+          req.onsuccess=()=>{for(const k of req.result||[])if(typeof k==='string'&&prefixes.some(p=>k.startsWith(p)))store.delete(k);};
+          tx.oncomplete=()=>resolve();
+          tx.onerror=()=>resolve();
+        } catch {resolve();}
+      });
+    }
+    return {get,set,delPrefixes,available:typeof indexedDB!=='undefined'};
+  })();
   let shopping=read(SHOP,[]), connection=loadConnection(), busy=false, conflict=null, applying=false;
   let generation=0, dialogPurpose='', importData=null, syncTimer;
   let liveSocket=null,liveKey='',liveRetryTimer,liveHeartbeatTimer,livePongTimer,liveAttempts=0,liveRevision=0,liveBlockedKey='';
@@ -75,10 +125,48 @@ window.installExpiry110 = function (app) {
   let sharedData=emptyShared();
   const SHARED_BASE='lifespan_shared_base_v1_';
   let sharedBase=connection?read(SHARED_BASE+connection.id,null):null;
+  let hasLocalSharedCache=false;
   if(connection) {
-    try {const cached=read(SHARED_DATA+connection.id,null);if(!cached)throw new Error('缺少快取');sharedData=L.validateSnapshot(cached);}
-    catch {connection.needsRead=true;connection.dirty=false;}
+    const cached=read(SHARED_DATA+connection.id,null);
+    if(cached) {
+      try {sharedData=L.validateSnapshot(cached);hasLocalSharedCache=true;}
+      catch {hasLocalSharedCache=false;}
+    }
+    if(!hasLocalSharedCache&&!largeStore.available){connection.needsRead=true;connection.dirty=false;}
   }
+  const idbReady=(async()=>{
+    try {
+      const legacyRecovery=localStorage.getItem(RECOVERY);
+      if(legacyRecovery){
+        const parsed=JSON.parse(legacyRecovery);
+        if(await largeStore.set(RECOVERY,parsed))localStorage.removeItem(RECOVERY);
+      }
+    } catch {try{localStorage.removeItem(RECOVERY);}catch{}}
+    if(!connection||!largeStore.available)return;
+    const roomId=connection.id, dataKey=SHARED_DATA+roomId, baseKey=SHARED_BASE+roomId;
+    if(hasLocalSharedCache) {
+      const okData=await largeStore.set(dataKey,sharedData);
+      if(okData)try{localStorage.removeItem(dataKey);}catch{}
+      if(sharedBase){
+        const okBase=await largeStore.set(baseKey,sharedBase);
+        if(okBase)try{localStorage.removeItem(baseKey);}catch{}
+      }
+      return;
+    }
+    const idbData=await largeStore.get(dataKey);
+    const idbBase=await largeStore.get(baseKey);
+    if(!connection||connection.id!==roomId)return;
+    if(idbData) {
+      try {
+        sharedData=L.validateSnapshot(idbData);
+        if(idbBase){try{sharedBase=L.validateSnapshot(idbBase);}catch{sharedBase=null;}}
+        if(!sharedBase&&!connection.dirty&&!connection.needsRead)sharedBase=structuredClone(sharedData);
+        cleanupSharedDeleted();backfillCachedEditors();refresh();
+        return;
+      } catch {}
+    }
+    connection.needsRead=true;connection.dirty=false;
+  })();
   let sharedUI=read(SHARED_UI,{filter:'active',sort:'expiry',view:'cards'}), sharedSearch='', sharedPillFilter='all';
   sharedUI.sort={expiry:'expiry_asc',name:'name_asc',newest:'created_desc'}[sharedUI.sort]||sharedUI.sort||'expiry_asc';
   sharedUI.filter='active';sharedUI.view='cards';
@@ -90,10 +178,17 @@ window.installExpiry110 = function (app) {
     const saved=legacy?.token?legacy:(legacy?.id&&session?.id===legacy.id?session:null);if(!saved?.token)return null;
     localStorage.setItem(SYNC,JSON.stringify(saved));sessionStorage.setItem(SYNC,JSON.stringify(saved));return saved;
   }
-  if(connection&&!connection.dirty&&!connection.needsRead)sharedBase=structuredClone(sharedData);
+  if(connection&&hasLocalSharedCache&&!connection.dirty&&!connection.needsRead)sharedBase=structuredClone(sharedData);
   function rememberSharedBase(data) {
     const next=L.validateSnapshot(data);
-    localStorage.setItem(SHARED_BASE+connection.id,JSON.stringify(next));sharedBase=next;
+    sharedBase=next;
+    if(!connection)return;
+    const baseKey=SHARED_BASE+connection.id;
+    if(largeStore.available) {
+      largeStore.set(baseKey,next).then(ok=>{if(ok)try{localStorage.removeItem(baseKey);}catch{}});
+    } else {
+      try{localStorage.setItem(baseKey,JSON.stringify(next));}catch{}
+    }
   }
   function persistConnection() {
     if(connection){localStorage.setItem(SYNC,JSON.stringify(connection));sessionStorage.setItem(SYNC,JSON.stringify(connection));}
@@ -106,7 +201,9 @@ window.installExpiry110 = function (app) {
     sharedSearch='';sharedPillFilter='all';liveBlockedKey='';syncRetryCount=0;
     editorRoom=null;editorRecord=null;
     const keys=Object.keys(localStorage).filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI);
-    keys.forEach(key=>localStorage.removeItem(key));persistConnection();
+    keys.forEach(key=>localStorage.removeItem(key));
+    largeStore.delPrefixes([SHARED_DATA,SHARED_BASE]);
+    persistConnection();
     const search=$('sharedSearch');if(search)search.value='';
     if(app.editorScope()==='shared')app.closeEditor();
     if(app.sheetScope()==='shared')app.closeSheet();
@@ -124,7 +221,19 @@ window.installExpiry110 = function (app) {
     const settings={}; for(const key of L.SETTINGS) {const value=localStorage.getItem(key);if(value!==null)settings[key]=value;}
     return {schemaVersion:1,version:'2.0.1',exportedAt:Date.now(),...app.data(),shoppingList:shopping,settings};
   }
-  async function normalizeSnapshotImages(source,{strict=true}={}) {
+  function canvasHasTransparency(ctx,w,h) {
+    try {
+      const pixels=ctx.getImageData(0,0,w,h).data;
+      const step=Math.max(4,Math.floor(pixels.length/4096)*4);
+      for(let i=3;i<pixels.length;i+=step)if(pixels[i]<250)return true;
+      return false;
+    } catch {return true;}
+  }
+  function encodeOptimizedImage(canvas,ctx,quality=0.82) {
+    if(canvasHasTransparency(ctx,canvas.width,canvas.height))return canvas.toDataURL('image/png');
+    return canvas.toDataURL('image/jpeg',quality);
+  }
+  async function normalizeSnapshotImages(source,{strict=true,maxSide=512,quality=0.82}={}) {
     if(!source||typeof source!=='object')return {data:source,droppedImages:0};
     const data=structuredClone(source);
     const lists=Array.isArray(data)?[data]:L.COLLECTIONS.map(key=>Array.isArray(data[key])?data[key]:[]);
@@ -135,11 +244,13 @@ window.installExpiry110 = function (app) {
         if(strict)throw new Error('「'+(item.name||'物品')+'」的照片無法同步，請重新選取照片');
         continue;
       }
-      if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(item.image))continue;
+      const isLargePng=/^data:image\/png;base64,/i.test(item.image)&&item.image.length>45000;
+      const isLargeJpeg=/^data:image\/jpe?g;base64,/i.test(item.image)&&item.image.length>120000;
+      if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(item.image)&&!isLargePng&&!isLargeJpeg)continue;
       const trimmed=item.image.trim();
       if(!trimmed){item.image=null;continue;}
       const base64Match=trimmed.match(/^data:image\/(jpg|jpeg|png|webp)(?:;[^;,]+)*;base64,([\s\S]+)$/i);
-      if(base64Match){
+      if(base64Match&&!isLargePng&&!isLargeJpeg){
         const mime=base64Match[1].toLowerCase()==='jpg'?'jpeg':base64Match[1].toLowerCase();
         const cleaned=base64Match[2].replace(/\s+/g,'');
         if(/^[A-Za-z0-9+/=]+$/.test(cleaned)){item.image=`data:image/${mime};base64,${cleaned}`;continue;}
@@ -160,11 +271,14 @@ window.installExpiry110 = function (app) {
         const width=image.naturalWidth||image.width||(isSvg?256:0);
         const height=image.naturalHeight||image.height||(isSvg?256:0);
         if(!width||!height)throw new Error('「'+(item.name||'物品')+'」的照片尺寸不正確');
-        const ratio=Math.min(1,2048/width,2048/height),canvas=document.createElement('canvas');
+        const ratio=Math.min(1,maxSide/width,maxSide/height),canvas=document.createElement('canvas');
         canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
-        canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-        item.image=canvas.toDataURL('image/png');
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(image,0,0,canvas.width,canvas.height);
+        const optimized=encodeOptimizedImage(canvas,ctx,quality);
+        if(!isLargePng&&!isLargeJpeg||optimized.length<trimmed.length)item.image=optimized;
       } catch(error) {
+        if(isLargePng||isLargeJpeg)continue;
         if(strict)throw error;
         item.image=null;
         droppedImages++;
@@ -239,17 +353,38 @@ window.installExpiry110 = function (app) {
     const before=snapshot(), stored={};
     const keys=[...L.SETTINGS,'lifespan_tracker_ios_v10','lifespan_archive_items_v1','lifespan_recently_deleted_v1',SHOP];
     for(const key of keys)stored[key]=localStorage.getItem(key);
+    // Free legacy localStorage recovery/shared caches before writing local items.
+    try{localStorage.removeItem(RECOVERY);}catch{}
+    if(recovery)await largeStore.set(RECOVERY,before);
+    const writeLocal=target=>{
+      for(const key of L.SETTINGS){if(target.settings[key]!=null)localStorage.setItem(key,target.settings[key]);else localStorage.removeItem(key);}
+      localStorage.setItem('lifespan_tracker_ios_v10',JSON.stringify(target.items));
+      localStorage.setItem('lifespan_archive_items_v1',JSON.stringify(target.archivedItems));
+      localStorage.setItem('lifespan_recently_deleted_v1',JSON.stringify(target.recentlyDeletedItems));
+      localStorage.setItem(SHOP,JSON.stringify(target.shoppingList));
+    };
+    const rollback=()=>{for(const [key,value] of Object.entries(stored)){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}};
     // Write everything before touching in-memory data. Roll back on quota errors.
-    if(recovery)localStorage.setItem(RECOVERY,JSON.stringify(before));
     try {
-      for(const key of L.SETTINGS){if(data.settings[key]!=null)localStorage.setItem(key,data.settings[key]);else localStorage.removeItem(key);}
-      localStorage.setItem('lifespan_tracker_ios_v10',JSON.stringify(data.items));
-      localStorage.setItem('lifespan_archive_items_v1',JSON.stringify(data.archivedItems));
-      localStorage.setItem('lifespan_recently_deleted_v1',JSON.stringify(data.recentlyDeletedItems));
-      localStorage.setItem(SHOP,JSON.stringify(data.shoppingList));
-    } catch(error) {
-      for(const [key,value] of Object.entries(stored)) {if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}
-      throw new Error('儲存空間不足，原有資料已保留');
+      writeLocal(data);
+    } catch {
+      // Evict any legacy shared caches still in localStorage (already stored in IndexedDB) and retry.
+      if(largeStore.available) {
+        if(connection&&sharedData)await largeStore.set(SHARED_DATA+connection.id,sharedData);
+        if(connection&&sharedBase)await largeStore.set(SHARED_BASE+connection.id,sharedBase);
+        for(const k of Object.keys(localStorage))if(k.startsWith(SHARED_DATA)||k.startsWith(SHARED_BASE)||k===RECOVERY)try{localStorage.removeItem(k);}catch{}
+      }
+      try {
+        writeLocal(data);
+      } catch {
+        try {
+          data=L.validateSnapshot((await normalizeSnapshotImages(data,{strict:false,maxSide:256,quality:0.72})).data);
+          writeLocal(data);
+        } catch {
+          rollback();
+          throw new Error('儲存空間不足，原有資料已保留');
+        }
+      }
     }
     applying=true;
     try { shopping=data.shoppingList;app.replace(data);app.render(); }
@@ -409,15 +544,26 @@ window.installExpiry110 = function (app) {
     if(pruneSharedDeleted(next))dirty=true;
     if(backfillSharedEditors(next))dirty=true;
     next.settings=Object.fromEntries(Object.entries(next.settings).filter(([key])=>SHARED_SETTINGS.includes(key)));
-    const dataKey=SHARED_DATA+connection.id,previous=localStorage.getItem(dataKey);let wrote=false;
-    try {
-      if(dirty&&sharedBase)localStorage.setItem(SHARED_BASE+connection.id,JSON.stringify(sharedBase));
-      localStorage.setItem(dataKey,JSON.stringify(next));
-      wrote=true;
-      if(dirty){localStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));sessionStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));}
-    } catch {
-      if(wrote){if(previous===null)localStorage.removeItem(dataKey);else localStorage.setItem(dataKey,previous);}
-      throw new Error('儲存空間不足，共享變更未儲存');
+    const dataKey=SHARED_DATA+connection.id, baseKey=SHARED_BASE+connection.id;
+    if(largeStore.available) {
+      try {
+        if(dirty){localStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));sessionStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));}
+      } catch {
+        throw new Error('儲存空間不足，共享變更未儲存');
+      }
+      largeStore.set(dataKey,next).then(ok=>{if(ok)try{localStorage.removeItem(dataKey);}catch{}});
+      if(dirty&&sharedBase)largeStore.set(baseKey,sharedBase).then(ok=>{if(ok)try{localStorage.removeItem(baseKey);}catch{}});
+    } else {
+      const previous=localStorage.getItem(dataKey);let wrote=false;
+      try {
+        if(dirty&&sharedBase)localStorage.setItem(baseKey,JSON.stringify(sharedBase));
+        localStorage.setItem(dataKey,JSON.stringify(next));
+        wrote=true;
+        if(dirty){localStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));sessionStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));}
+      } catch {
+        if(wrote){if(previous===null)localStorage.removeItem(dataKey);else localStorage.setItem(dataKey,previous);}
+        throw new Error('儲存空間不足，共享變更未儲存');
+      }
     }
     if(editorRoom===connection&&editorRecord){
       const canonical=next.items.find(item=>item.id===editorRecord.id);
@@ -664,6 +810,7 @@ window.installExpiry110 = function (app) {
     });return syncFlight;
   }
   async function performSync(manual=false) {
+    await idbReady;
     cleanupSharedDeleted();
     if(!connection){if(manual)app.toast('請先在共享空間頁建立或加入空間');return;}
     if(connection.retryAfter>Date.now()){retryPendingSync(connection);if(manual)app.toast('同步暫停，請稍後再試');return;}
@@ -815,7 +962,7 @@ window.installExpiry110 = function (app) {
       localSnap.items.unshift(copy);
     }
     if(customChanged)localSnap.settings[customKey]=JSON.stringify(customCats);
-    await applySnapshot(localSnap,{recovery:true});
+    await applySnapshot(localSnap,{recovery:false});
     changed();
   }
   if($('btnSheetAddLocal'))$('btnSheetAddLocal').onclick=async()=>{
