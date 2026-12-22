@@ -1530,16 +1530,17 @@ window.installExpiry110 = function (app) {
   let lastTransitionShown='', lastRenderedDay='', waterFxTimer=null;
   function loadBotanicalDev() {
     const raw=read(BOTANICAL_DEV_KEY,null);
-    return {unlocked:!!raw?.unlocked,unlimited:!!raw?.unlimited};
+    return {unlocked:!!raw?.unlocked,unlimited:!!raw?.unlimited,holidayOverride:typeof raw?.holidayOverride==='string'?raw.holidayOverride:''};
   }
   function saveBotanicalDev(next) {
-    localStorage.setItem(BOTANICAL_DEV_KEY,JSON.stringify({unlocked:!!next?.unlocked,unlimited:!!next?.unlimited}));
+    localStorage.setItem(BOTANICAL_DEV_KEY,JSON.stringify({unlocked:!!next?.unlocked,unlimited:!!next?.unlimited,holidayOverride:typeof next?.holidayOverride==='string'?next.holidayOverride:''}));
   }
   function renderBotanicalDev() {
     const dev=loadBotanicalDev();
-    const group=$('groupBotanicalDev'), sw=$('toggleUnlimitedWatering'), desc=$('settingsUnlimitedWaterDesc');
+    const group=$('groupBotanicalDev'), sw=$('toggleUnlimitedWatering'), desc=$('settingsUnlimitedWaterDesc'), sel=$('selectDevHoliday');
     if(group)group.hidden=!dev.unlocked;
     if(sw)sw.checked=dev.unlocked&&dev.unlimited;
+    if(sel)sel.value=dev.unlocked?(dev.holidayOverride||''):'';
     if(desc)desc.textContent=dev.unlimited?'已開啟：每次點擊植物都會立即推進 1 天成長':'開啟後可不限次數點擊植物推進成長';
   }
   let versionTapCount=0, versionTapTimer=null;
@@ -1562,9 +1563,18 @@ window.installExpiry110 = function (app) {
   }
   if($('toggleUnlimitedWatering'))$('toggleUnlimitedWatering').onchange=e=>{
     const cur=loadBotanicalDev();
-    saveBotanicalDev({unlocked:cur.unlocked,unlimited:e.target.checked});
+    saveBotanicalDev({...cur,unlimited:e.target.checked});
     renderBotanicalDev();
     app.toast(e.target.checked?'已開啟無限澆水測試模式':'已關閉無限澆水測試模式');
+  };
+  if($('selectDevHoliday'))$('selectDevHoliday').onchange=e=>{
+    const cur=loadBotanicalDev();
+    const nextOverride=e.target.value||'';
+    saveBotanicalDev({...cur,holidayOverride:nextOverride});
+    renderBotanical();
+    syncHolidayAmbient(nextOverride||getAmbientHolidayId(app.today()),true);
+    const label=e.target.options[e.target.selectedIndex]?.textContent||'自動';
+    app.toast(`已切換節日預覽（背景與花卉）：${label}`);
   };
   if($('btnResetTodayWater'))$('btnResetTodayWater').onclick=()=>{
     if(!B)return;
@@ -1587,6 +1597,44 @@ window.installExpiry110 = function (app) {
     saveBotanicalState(state);
     renderBotanical();
     app.toast(`已召喚「${chosen.name}」來到主頁植物上`);
+  };
+  if($('btnDevUnlockAllFlowers'))$('btnDevUnlockAllFlowers').onclick=()=>{
+    if(!B||typeof B.getAllCatalogEntries!=='function')return;
+    const state=loadBotanicalState();
+    const today=app.today();
+    const existingIds=new Set((state.collection||[]).map(c=>c.id));
+    let added=0;
+    for(const entry of B.getAllCatalogEntries()){
+      if(existingIds.has(entry.id))continue;
+      state.collection.push({
+        id:entry.id,
+        name:entry.name,
+        type:entry.type||'regular',
+        holidayName:entry.holidayName||'',
+        bloomedAt:today
+      });
+      existingIds.add(entry.id);
+      added++;
+    }
+    if(state.holiday)state.holiday.collected=true;
+    saveBotanicalState(state);
+    renderBotanical();
+    app.toast(added>0?`已不受節日限制解鎖 ${added} 朵花`:'所有常駐與節日花朵皆已解鎖');
+  };
+  if($('btnDevResetFlowers'))$('btnDevResetFlowers').onclick=()=>{
+    if(!B)return;
+    const state=loadBotanicalState();
+    state.collection=[];
+    state.holiday=null;
+    state.pausedRegular=null;
+    state.speciesIndex=0;
+    state.days=0;
+    state.lastWateredDate=null;
+    state.preferredFlowerId=null;
+    saveBotanicalState(state);
+    renderBotanical();
+    app.syncWateringReminder?.();
+    app.toast('已重置所有花朵為未解鎖狀態');
   };
   const FIRST_FLOWER_GIFT_KEY='lifespan_first_flower_gift_claimed_v1';
   const FIRST_FLOWER_TOPUP_KEY='lifespan_first_flower_topup_v2';
@@ -1638,13 +1686,42 @@ window.installExpiry110 = function (app) {
     if(!B)return;
     localStorage.setItem(B.WATER_REMINDER_KEY,JSON.stringify(B.validateWaterReminderConfig(next)));
   }
+  function applyDevHolidayPreview(baseView, dev) {
+    if(!B||!baseView||!dev?.unlocked||!dev?.holidayOverride)return baseView;
+    const h=B.HOLIDAY_CATALOG?.[dev.holidayOverride];
+    if(!h)return baseView;
+    return {
+      ...baseView,
+      isHoliday:true,
+      holidayId:h.id,
+      holidayName:h.name,
+      speciesId:h.id,
+      plantName:h.plantName,
+      latinName:h.latinName,
+      effect:h.effect||'none',
+      accent:h.accent,
+      stemDark:h.stemDark,
+      leafColor:h.leafColor,
+      leafLight:h.leafLight,
+      bloomColor:h.bloomColor,
+      petalDeep:h.petalDeep,
+      petalOuter:h.petalOuter,
+      petalInner:h.petalInner,
+      centerColor:h.centerColor,
+      stage:'full_bloom',
+      days:7,
+      phase:'bloom',
+      isPreview:true
+    };
+  }
   function renderBotanical(growFromStep = null) {
     if(!B)return;
     const state=loadBotanicalState();
     const today=app.today();
+    const devState=loadBotanicalDev();
     lastRenderedDay=today;
-    const view=B.describeView(state,today);
-    if(Number.isInteger(growFromStep))view.growFromStep=growFromStep;
+    const view=applyDevHolidayPreview(B.describeView(state,today),devState);
+    if(Number.isInteger(growFromStep)&&!view.isPreview)view.growFromStep=growFromStep;
     const heading=$('homeJournalHeading');
     const isFullBloom=view.stage==='full_bloom'||view.days>=14;
     if(heading){
@@ -1723,7 +1800,794 @@ window.installExpiry110 = function (app) {
     renderBotanicalDev();
     renderWaterReminderSettings(state);
     if(heading)heading.classList.toggle('has-care-sunlight',!!view.careSunlightActive);
+    syncHolidayAmbient((devState.unlocked&&devState.holidayOverride)||getAmbientHolidayId(today));
     syncAndroidWidget();
+  }
+  function getAmbientHolidayId(todayStr){
+    if(!B||typeof B.buildYearHolidays!=='function'||typeof B.diffDays!=='function'||!todayStr)return '';
+    const year=Number(String(todayStr).slice(0,4));
+    if(!year)return '';
+    const candidates=[
+      ...B.buildYearHolidays(year-1),
+      ...B.buildYearHolidays(year),
+      ...B.buildYearHolidays(year+1)
+    ];
+    let best=null, bestAbs=Infinity;
+    for(const h of candidates){
+      if(!h?.coreDate)continue;
+      const abs=Math.abs(B.diffDays(h.coreDate,todayStr));
+      if(abs<=3&&abs<bestAbs){best=h;bestAbs=abs;}
+    }
+    return best?best.id:'';
+  }
+  const HOLIDAY_AMBIENT_ENABLED_KEY='lifespan_holiday_ambient_enabled_v1';
+  const HOLIDAY_AMBIENT_COUNTS={
+    christmas:14,new_year:12,spring_festival:12,lantern_festival:10,
+    valentine:12,qingming:14,mothers_day:12,dragon_boat:12,
+    fathers_day:10,qixi:14,mid_autumn:12,halloween:12
+  };
+  function isHolidayAmbientEnabled(){
+    try{
+      const v=localStorage.getItem(HOLIDAY_AMBIENT_ENABLED_KEY);
+      return v===null?true:v!=='0';
+    }catch(_){return true;}
+  }
+  if($('toggleHolidayAmbient')){
+    const sw=$('toggleHolidayAmbient');
+    const desc=$('settingsHolidayAmbientDesc');
+    const applyState=enabled=>{
+      sw.checked=enabled;
+      if(desc)desc.textContent=enabled?'已開啟：依節日在背景顯示緩慢光暈與飄落粒子':'已關閉：隱藏背景的節日飄落光暈特效';
+    };
+    applyState(isHolidayAmbientEnabled());
+    sw.onchange=e=>{
+      const enabled=!!e.target.checked;
+      try{localStorage.setItem(HOLIDAY_AMBIENT_ENABLED_KEY,enabled?'1':'0');}catch(_){}
+      applyState(enabled);
+      const dev=loadBotanicalDev();
+      syncHolidayAmbient((dev.unlocked&&dev.holidayOverride)||getAmbientHolidayId(app.today()),enabled);
+      app.toast(enabled?'已開啟節日背景特效':'已關閉節日背景特效');
+    };
+  }
+  const HOLIDAY_AMBIENT_HEIGHT=340;
+  const HOLIDAY_AMBIENT_PLAY_MS=15000;
+  const HOLIDAY_AMBIENT_FADE_START_MS=13000;
+  const haState={id:'',dark:false,raf:0,lastTs:0,playStartTs:0,finished:false,particles:[],sprites:[],w:0,h:0,canvas:null,ctx:null};
+  function stopHolidayAmbientLoop(){
+    if(haState.raf){cancelAnimationFrame(haState.raf);haState.raf=0;}
+  }
+  function isDarkTheme(){
+    const t=document.documentElement.getAttribute('data-theme');
+    return t==='dark'||t==='amoled';
+  }
+  function makeSprite(drawFn){
+    const c=document.createElement('canvas');
+    c.width=48;c.height=48;
+    const g=c.getContext('2d');
+    g.save();
+    g.translate(24,24);
+    drawFn(g);
+    g.restore();
+    return c;
+  }
+  function drawSpark4(g,r,fill,core){
+    g.beginPath();
+    for(let i=0;i<8;i++){
+      const ang=(i*Math.PI)/4;
+      const rad=i%2===0?r:r*0.24;
+      const x=Math.cos(ang)*rad, y=Math.sin(ang)*rad;
+      if(i===0)g.moveTo(x,y);else g.lineTo(x,y);
+    }
+    g.closePath();
+    g.fillStyle=fill;
+    g.fill();
+    if(core){
+      g.beginPath();
+      g.arc(0,0,r*0.22,0,Math.PI*2);
+      g.fillStyle=core;
+      g.fill();
+    }
+  }
+  function drawSoftOrb(g,r,inner,outer){
+    const grad=g.createRadialGradient(0,0,0,0,0,r);
+    grad.addColorStop(0,inner);
+    grad.addColorStop(0.55,outer);
+    grad.addColorStop(1,'rgba(255,255,255,0)');
+    g.fillStyle=grad;
+    g.beginPath();
+    g.arc(0,0,r,0,Math.PI*2);
+    g.fill();
+  }
+  function drawBlossom(g,petals,r,fill,center,rot=0){
+    g.save();
+    g.rotate(rot);
+    g.fillStyle=fill;
+    for(let i=0;i<petals;i++){
+      g.save();
+      g.rotate((i*Math.PI*2)/petals);
+      g.beginPath();
+      g.ellipse(0,-r*0.62,r*0.36,r*0.52,0,0,Math.PI*2);
+      g.fill();
+      g.restore();
+    }
+    g.beginPath();
+    g.arc(0,0,r*0.24,0,Math.PI*2);
+    g.fillStyle=center;
+    g.fill();
+    g.restore();
+  }
+  function drawPetal(g,c1,c2,rot=-0.4){
+    g.save();
+    g.rotate(rot);
+    const grad=g.createLinearGradient(0,-13,0,13);
+    grad.addColorStop(0,c1);
+    grad.addColorStop(1,c2);
+    g.fillStyle=grad;
+    g.beginPath();
+    g.moveTo(0,-12);
+    g.bezierCurveTo(9,-8,10,5,0,12);
+    g.bezierCurveTo(-8,5,-7,-7,0,-12);
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+  function drawCrescent(g,r,fill,rot=-0.35){
+    g.save();
+    g.rotate(rot);
+    g.fillStyle=fill;
+    g.beginPath();
+    g.arc(0,0,r,0,Math.PI*2);
+    g.fill();
+    g.globalCompositeOperation='destination-out';
+    g.beginPath();
+    g.arc(r*0.42,-r*0.18,r*0.84,0,Math.PI*2);
+    g.fill();
+    g.restore();
+  }
+  function buildHolidaySprites(id){
+    const dark=isDarkTheme();
+    switch(id){
+      case 'christmas':{
+        const main=dark?'rgba(242,250,255,0.92)':'rgba(120,178,232,0.88)';
+        const soft=dark?'rgba(210,235,255,0.6)':'rgba(155,205,245,0.52)';
+        const core=dark?'rgba(255,255,255,0.98)':'rgba(255,255,255,0.9)';
+        return [
+          makeSprite(g=>{
+            g.strokeStyle=main;g.lineWidth=2.1;g.lineCap='round';
+            for(let i=0;i<6;i++){
+              g.save();g.rotate((i*Math.PI)/3);
+              g.beginPath();g.moveTo(0,0);g.lineTo(0,-15);g.stroke();
+              g.beginPath();g.moveTo(0,-8);g.lineTo(-4.2,-11.5);g.moveTo(0,-8);g.lineTo(4.2,-11.5);g.stroke();
+              g.restore();
+            }
+            g.beginPath();g.arc(0,0,2.4,0,Math.PI*2);g.fillStyle=core;g.fill();
+          }),
+          makeSprite(g=>{drawSoftOrb(g,10,core,soft);}),
+          makeSprite(g=>{drawSpark4(g,12,main,core);})
+        ];
+      }
+      case 'new_year':
+        return [
+          makeSprite(g=>{drawSpark4(g,15,'rgba(245,196,72,0.92)','rgba(255,248,215,0.95)');}),
+          makeSprite(g=>{drawSoftOrb(g,11,'rgba(255,242,185,0.95)','rgba(242,188,68,0.45)');}),
+          makeSprite(g=>{
+            g.rotate(0.45);
+            g.fillStyle='rgba(248,206,92,0.86)';
+            g.beginPath();g.moveTo(0,-9);g.lineTo(6,0);g.lineTo(0,9);g.lineTo(-6,0);g.closePath();g.fill();
+          })
+        ];
+      case 'spring_festival':
+        return [
+          makeSprite(g=>{drawBlossom(g,5,12,'rgba(232,90,78,0.86)','rgba(255,220,115,0.96)',0.2);}),
+          makeSprite(g=>{
+            g.fillStyle='rgba(222,72,62,0.88)';
+            g.beginPath();g.moveTo(0,-11);g.lineTo(11,0);g.lineTo(0,11);g.lineTo(-11,0);g.closePath();g.fill();
+            g.strokeStyle='rgba(252,212,102,0.92)';g.lineWidth=1.8;g.stroke();
+            g.beginPath();g.arc(0,0,2.4,0,Math.PI*2);g.fillStyle='rgba(255,232,145,0.95)';g.fill();
+          }),
+          makeSprite(g=>{drawSpark4(g,11,'rgba(248,198,82,0.9)','rgba(255,244,195,0.95)');})
+        ];
+      case 'lantern_festival':
+        return [
+          makeSprite(g=>{
+            const grad=g.createLinearGradient(0,-13,0,12);
+            grad.addColorStop(0,'rgba(244,116,52,0.88)');
+            grad.addColorStop(0.65,'rgba(255,186,88,0.92)');
+            grad.addColorStop(1,'rgba(255,242,175,0.96)');
+            g.fillStyle=grad;
+            g.beginPath();
+            g.moveTo(-8,-11);g.quadraticCurveTo(0,-15,8,-11);
+            g.quadraticCurveTo(11,-2,6,10);g.lineTo(-6,10);
+            g.quadraticCurveTo(-11,-2,-8,-11);g.closePath();g.fill();
+            g.fillStyle='rgba(175,78,34,0.65)';g.fillRect(-5,10,10,2);
+            drawSoftOrb(g,5,'rgba(255,250,210,0.95)','rgba(255,195,95,0.25)');
+          }),
+          makeSprite(g=>{drawSoftOrb(g,11,'rgba(255,236,160,0.92)','rgba(248,150,62,0.38)');}),
+          makeSprite(g=>{drawSpark4(g,9,'rgba(255,205,105,0.86)','rgba(255,248,215,0.92)');})
+        ];
+      case 'valentine':
+        return [
+          makeSprite(g=>{drawPetal(g,'rgba(255,196,214,0.92)','rgba(235,108,148,0.86)',-0.45);}),
+          makeSprite(g=>{
+            g.fillStyle='rgba(238,112,150,0.86)';
+            g.beginPath();g.moveTo(0,9);
+            g.bezierCurveTo(-12,1,-12,-10,-5,-10);
+            g.bezierCurveTo(-1,-10,0,-6,0,-5);
+            g.bezierCurveTo(0,-6,1,-10,5,-10);
+            g.bezierCurveTo(12,-10,12,1,0,9);g.closePath();g.fill();
+          }),
+          makeSprite(g=>{drawSoftOrb(g,9,'rgba(255,222,234,0.92)','rgba(242,135,172,0.36)');})
+        ];
+      case 'qingming':
+        return [
+          makeSprite(g=>{
+            g.rotate(0.18);
+            const grad=g.createLinearGradient(0,-16,0,14);
+            grad.addColorStop(0,'rgba(120,185,168,0)');
+            grad.addColorStop(0.75,'rgba(105,175,158,0.72)');
+            grad.addColorStop(1,'rgba(145,205,190,0.88)');
+            g.strokeStyle=grad;g.lineWidth=2.2;g.lineCap='round';
+            g.beginPath();g.moveTo(0,-15);g.lineTo(0,13);g.stroke();
+          }),
+          makeSprite(g=>{
+            g.rotate(-0.55);
+            g.fillStyle='rgba(118,182,148,0.82)';
+            g.beginPath();g.moveTo(0,-13);g.quadraticCurveTo(6,0,0,13);g.quadraticCurveTo(-5,0,0,-13);g.closePath();g.fill();
+          }),
+          makeSprite(g=>{drawSoftOrb(g,7,'rgba(195,232,222,0.86)','rgba(120,185,168,0.28)');})
+        ];
+      case 'mothers_day':
+        return [
+          makeSprite(g=>{drawPetal(g,'rgba(255,205,218,0.94)','rgba(236,122,155,0.84)',0.35);}),
+          makeSprite(g=>{drawBlossom(g,5,11,'rgba(246,154,182,0.86)','rgba(255,236,188,0.95)',0.4);}),
+          makeSprite(g=>{drawSoftOrb(g,9,'rgba(255,232,238,0.92)','rgba(245,158,184,0.34)');})
+        ];
+      case 'dragon_boat':
+        return [
+          makeSprite(g=>{
+            g.rotate(-0.5);
+            const grad=g.createLinearGradient(0,-15,0,15);
+            grad.addColorStop(0,'rgba(138,205,148,0.92)');
+            grad.addColorStop(1,'rgba(68,148,98,0.86)');
+            g.fillStyle=grad;
+            g.beginPath();g.moveTo(0,-15);g.quadraticCurveTo(7.5,-2,0,15);g.quadraticCurveTo(-6.5,-2,0,-15);g.closePath();g.fill();
+            g.strokeStyle='rgba(220,248,218,0.55)';g.lineWidth=1.1;
+            g.beginPath();g.moveTo(0,-12);g.lineTo(0,12);g.stroke();
+          }),
+          makeSprite(g=>{
+            g.rotate(0.45);
+            g.fillStyle='rgba(116,192,135,0.82)';
+            g.beginPath();g.moveTo(0,-11);g.quadraticCurveTo(5.5,0,0,11);g.quadraticCurveTo(-5,0,0,-11);g.closePath();g.fill();
+          }),
+          makeSprite(g=>{drawSoftOrb(g,8,'rgba(218,248,220,0.88)','rgba(110,185,132,0.3)');})
+        ];
+      case 'fathers_day':
+        return [
+          makeSprite(g=>{drawSpark4(g,13,'rgba(104,162,228,0.88)','rgba(232,245,255,0.94)');}),
+          makeSprite(g=>{drawSoftOrb(g,10,'rgba(222,240,255,0.9)','rgba(102,160,228,0.36)');}),
+          makeSprite(g=>{
+            g.fillStyle='rgba(128,178,234,0.84)';
+            g.beginPath();g.moveTo(0,-9);g.lineTo(6.5,0);g.lineTo(0,9);g.lineTo(-6.5,0);g.closePath();g.fill();
+          })
+        ];
+      case 'qixi':
+        return [
+          makeSprite(g=>{drawSpark4(g,14,'rgba(182,158,246,0.92)','rgba(248,244,255,0.96)');}),
+          makeSprite(g=>{drawSoftOrb(g,10,'rgba(235,226,255,0.92)','rgba(165,142,240,0.42)');}),
+          makeSprite(g=>{drawCrescent(g,9,'rgba(212,196,255,0.88)',-0.4);})
+        ];
+      case 'mid_autumn':
+        return [
+          makeSprite(g=>{drawBlossom(g,4,10,'rgba(246,194,64,0.92)','rgba(255,244,196,0.96)',0.4);}),
+          makeSprite(g=>{drawPetal(g,'rgba(255,222,118,0.94)','rgba(236,174,48,0.88)',0.5);}),
+          makeSprite(g=>{drawCrescent(g,10,'rgba(250,208,88,0.92)',-0.3);})
+        ];
+      case 'halloween':
+        return [
+          makeSprite(g=>{drawCrescent(g,10,'rgba(250,158,62,0.92)',-0.35);}),
+          makeSprite(g=>{
+            g.fillStyle=dark?'rgba(195,148,238,0.88)':'rgba(132,88,178,0.84)';
+            g.beginPath();
+            g.moveTo(0,-3);
+            g.quadraticCurveTo(4,-9,14,-5);
+            g.quadraticCurveTo(10,2,5,3);
+            g.quadraticCurveTo(2,0,0,5);
+            g.quadraticCurveTo(-2,0,-5,3);
+            g.quadraticCurveTo(-10,2,-14,-5);
+            g.quadraticCurveTo(-4,-9,0,-3);
+            g.closePath();g.fill();
+          }),
+          makeSprite(g=>{drawSoftOrb(g,9,'rgba(255,212,135,0.92)','rgba(245,135,52,0.4)');})
+        ];
+      default:
+        return [makeSprite(g=>{drawSpark4(g,11,'rgba(255,255,255,0.85)','rgba(255,255,255,0.95)');})];
+    }
+  }
+  function resizeHolidayCanvas(){
+    if(!haState.canvas)return;
+    const w=window.innerWidth||390, h=HOLIDAY_AMBIENT_HEIGHT;
+    if(haState.w===w&&haState.h===h)return;
+    haState.w=w;haState.h=h;
+    haState.canvas.width=w;
+    haState.canvas.height=h;
+  }
+  function seedHolidayParticles(id){
+    const count=HOLIDAY_AMBIENT_COUNTS[id]||12;
+    const rising=id==='new_year'||id==='spring_festival'||id==='lantern_festival'||id==='fathers_day'||id==='halloween';
+    const drifting=id==='qixi';
+    const w=haState.w||window.innerWidth||390, h=HOLIDAY_AMBIENT_HEIGHT;
+    const list=[];
+    for(let i=0;i<count;i++){
+      const s=0.78+((i*0.17)%0.5);
+      const speed=rising?-(18+((i*7)%20)):(drifting?(8+((i*5)%12)):(id==='qingming'?(56+((i*9)%28)):(18+((i*7)%22))));
+      const drift=(i%2===0?1:-1)*(id==='qingming'?-8:(4+((i*3)%8)));
+      list.push({
+        x:(((i*37+11)%94)+3)/100*w,
+        y:((i*53+17)%100)/100*h,
+        s,
+        vy:speed,
+        vx:drift,
+        swayAmp:id==='qingming'?0:(8+((i*5)%14)),
+        swayFreq:0.7+((i*0.23)%0.9),
+        phase:(i*1.37)%(Math.PI*2),
+        sprite:i%Math.max(1,haState.sprites.length),
+        alpha:0.62+((i*0.11)%0.32)
+      });
+    }
+    haState.particles=list;
+  }
+  function tickHolidayAmbient(ts){
+    haState.raf=0;
+    if(!haState.id||document.hidden||!haState.ctx)return;
+    if(!haState.playStartTs)haState.playStartTs=ts;
+    const elapsed=ts-haState.playStartTs;
+    if(elapsed>=HOLIDAY_AMBIENT_PLAY_MS){
+      haState.ctx.clearRect(0,0,haState.w,haState.h);
+      haState.finished=true;
+      return;
+    }
+    if(ts-haState.lastTs>=16){
+      const dt=Math.min(0.1,(ts-(haState.lastTs||ts))/1000);
+      haState.lastTs=ts;
+      const tSec=ts/1000;
+      const fade=elapsed>HOLIDAY_AMBIENT_FADE_START_MS
+        ?Math.max(0,1-(elapsed-HOLIDAY_AMBIENT_FADE_START_MS)/(HOLIDAY_AMBIENT_PLAY_MS-HOLIDAY_AMBIENT_FADE_START_MS))
+        :1;
+      const ctx=haState.ctx, w=haState.w, h=haState.h;
+      ctx.clearRect(0,0,w,h);
+      for(let i=0;i<haState.particles.length;i++){
+        const p=haState.particles[i];
+        p.x+=p.vx*dt;
+        p.y+=p.vy*dt;
+        if(p.vy<0&&p.y<-28){p.y=h+18;p.x=Math.random()*w;}
+        else if(p.vy>0&&p.y>h+28){p.y=-18;p.x=Math.random()*w;}
+        if(p.x<-24)p.x=w+18;
+        else if(p.x>w+24)p.x=-18;
+        const edgeFade=p.y>h-44?Math.max(0,(h-p.y)/44):1;
+        const sp=haState.sprites[p.sprite];
+        if(sp){
+          const sz=34*p.s;
+          const swayX=p.swayAmp?Math.sin(tSec*p.swayFreq+p.phase)*p.swayAmp:0;
+          ctx.globalAlpha=p.alpha*fade*edgeFade;
+          ctx.drawImage(sp,p.x+swayX-sz/2,p.y-sz/2,sz,sz);
+        }
+      }
+      ctx.globalAlpha=1;
+    }
+    haState.raf=requestAnimationFrame(tickHolidayAmbient);
+  }
+  function startHolidayAmbientLoop(replay=false){
+    if(replay){haState.playStartTs=0;haState.finished=false;}
+    if(haState.raf||haState.finished||!haState.id||document.hidden)return;
+    if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    haState.lastTs=0;
+    haState.raf=requestAnimationFrame(tickHolidayAmbient);
+  }
+  function syncHolidayAmbientPause(){
+    if(document.hidden)stopHolidayAmbientLoop();
+    else startHolidayAmbientLoop(false);
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)stopHolidayAmbientLoop();
+    else startHolidayAmbientLoop(true);
+  });
+  window.addEventListener('resize',()=>{if(haState.id)resizeHolidayCanvas();},{passive:true});
+  if(typeof MutationObserver==='function'){
+    new MutationObserver(()=>{
+      if(haState.id&&haState.dark!==isDarkTheme()){
+        haState.dark=isDarkTheme();
+        haState.sprites=buildHolidaySprites(haState.id);
+      }
+    }).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  }
+  const _haDecorCache={};
+  function _haPineBranch(x1,y1,cx,cy,x2,y2,n=22,len=16){
+    const out=[];
+    for(let i=0;i<=n;i++){
+      const t=i/n, mt=1-t;
+      const x=mt*mt*x1+2*mt*t*cx+t*t*x2;
+      const y=mt*mt*y1+2*mt*t*cy+t*t*y2;
+      const dx=2*mt*(cx-x1)+2*t*(x2-cx);
+      const dy=2*mt*(cy-y1)+2*t*(y2-cy);
+      const a=Math.atan2(dy,dx);
+      const l=len*(0.55+0.45*Math.sin(t*Math.PI));
+      const c1=i%3===0?'#1b4a32':(i%3===1?'#2a6847':'#418c62');
+      for(const s of [-1,1]){
+        const na=a+s*(0.58+((i*7)%10)*0.03);
+        const nx=x+Math.cos(na)*l, ny=y+Math.sin(na)*l;
+        out.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${c1}" stroke-width="${(1.8+0.6*(1-t)).toFixed(1)}" stroke-linecap="round"/>`);
+      }
+    }
+    out.push(`<path d="M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}" fill="none" stroke="#4d3626" stroke-width="2.6" stroke-linecap="round"/>`);
+    return out.join('');
+  }
+  function _haHollyLeaf(x,y,ang,sc=1){
+    return `<g transform="translate(${x} ${y}) rotate(${ang}) scale(${sc})">
+      <path d="M0 0 C6 -8 10 -6 14 -12 C14 -5 20 -6 24 -2 C19 2 20 8 26 10 C18 11 16 16 12 20 C8 15 4 14 0 12 C4 8 2 4 0 0 Z" fill="url(#xmHolly)"/>
+      <path d="M1 2 Q11 6 22 9" fill="none" stroke="#80be93" stroke-width="0.9" opacity=".65"/>
+    </g>`;
+  }
+  function _haBerryCluster(x,y){
+    return `<g><circle cx="${x}" cy="${y}" r="4.6" fill="url(#xmBerry)"/><circle cx="${x+5.8}" cy="${y+3.2}" r="4.1" fill="url(#xmBerry)"/><circle cx="${x-1.2}" cy="${y+6.2}" r="3.9" fill="url(#xmBerry)"/></g>`;
+  }
+  function _haBauble(x,y,r,topY,grad,accent='#f5d98a'){
+    return `<g><line x1="${x}" y1="${topY}" x2="${x}" y2="${y-r-2}" stroke="#c99f3c" stroke-width="1" opacity=".82"/>
+      <rect x="${x-3.4}" y="${y-r-4.2}" width="6.8" height="4.4" rx="1.2" fill="#d9ad42"/>
+      <path d="M${x-2.4} ${y-r-4.2} A2.4 2.4 0 0 1 ${x+2.4} ${y-r-4.2}" fill="none" stroke="#b58924" stroke-width="1.1"/>
+      <circle cx="${x}" cy="${y}" r="${r}" fill="url(#${grad})"/>
+      <path d="M${(x-r*0.78).toFixed(1)} ${(y+r*0.18).toFixed(1)} Q${x} ${(y+r*0.58).toFixed(1)} ${(x+r*0.78).toFixed(1)} ${(y+r*0.18).toFixed(1)}" fill="none" stroke="${accent}" stroke-width="1" opacity=".48"/>
+      <ellipse cx="${(x-r*0.32).toFixed(1)}" cy="${(y-r*0.32).toFixed(1)}" rx="${(r*0.26).toFixed(1)}" ry="${(r*0.15).toFixed(1)}" fill="#fff" opacity=".62" transform="rotate(-28 ${(x-r*0.32).toFixed(1)} ${(y-r*0.32).toFixed(1)})"/>
+    </g>`;
+  }
+  function _haFirework(cx,cy,r,rays,col,tip){
+    const out=[`<circle cx="${cx}" cy="${cy}" r="${r*1.15}" fill="url(#nyGlow)"/>`];
+    for(let i=0;i<rays;i++){
+      const a=(i*Math.PI*2)/rays;
+      const len=r*(i%2===0?1:0.68);
+      const ex=cx+Math.cos(a)*len, ey=cy+Math.sin(a)*len+len*0.12;
+      const mx=cx+Math.cos(a)*len*0.55, my=cy+Math.sin(a)*len*0.55;
+      out.push(`<path d="M${cx} ${cy} Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="${col}" stroke-width="${i%2===0?'1.4':'0.9'}" stroke-linecap="round" opacity="${i%2===0?'0.72':'0.48'}"/>`);
+      out.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${i%2===0?'2':'1.3'}" fill="${tip}" opacity=".88"/>`);
+    }
+    out.push(`<circle cx="${cx}" cy="${cy}" r="3.6" fill="#fff7d4" opacity=".9"/>`);
+    return out.join('');
+  }
+  function _haPlumBlossom(x,y,r,rot=0){
+    const p=[];
+    for(let i=0;i<5;i++){
+      const a=rot+i*72;
+      p.push(`<ellipse cx="0" cy="${(-r*0.62).toFixed(1)}" rx="${(r*0.44).toFixed(1)}" ry="${(r*0.52).toFixed(1)}" fill="url(#sfPetal)" transform="rotate(${a})"/>`);
+    }
+    for(let i=0;i<5;i++){
+      const a=(rot+i*72+36)*Math.PI/180;
+      p.push(`<line x1="0" y1="0" x2="${(Math.cos(a)*r*0.46).toFixed(1)}" y2="${(Math.sin(a)*r*0.46).toFixed(1)}" stroke="#ffe28a" stroke-width="0.7"/>`);
+      p.push(`<circle cx="${(Math.cos(a)*r*0.48).toFixed(1)}" cy="${(Math.sin(a)*r*0.48).toFixed(1)}" r="0.9" fill="#ffe89c"/>`);
+    }
+    return `<g transform="translate(${x} ${y})">${p.join('')}<circle r="${(r*0.2).toFixed(1)}" fill="#c8372d"/></g>`;
+  }
+  function _haRose(x,y,r,outer,mid,inner){
+    const out=[];
+    for(let i=0;i<6;i++)out.push(`<ellipse cx="0" cy="${(-r*0.52).toFixed(1)}" rx="${(r*0.52).toFixed(1)}" ry="${(r*0.46).toFixed(1)}" fill="${outer}" transform="rotate(${i*60})" opacity=".86"/>`);
+    for(let i=0;i<5;i++)out.push(`<ellipse cx="0" cy="${(-r*0.32).toFixed(1)}" rx="${(r*0.38).toFixed(1)}" ry="${(r*0.34).toFixed(1)}" fill="${mid}" transform="rotate(${i*72+24})" opacity=".9"/>`);
+    out.push(`<circle r="${(r*0.26).toFixed(1)}" fill="${inner}"/><path d="M-${(r*0.14).toFixed(1)} 0 A${(r*0.14).toFixed(1)} ${(r*0.14).toFixed(1)} 0 1 1 ${(r*0.12).toFixed(1)} ${(r*0.06).toFixed(1)}" fill="none" stroke="#fff4f7" stroke-width="1" opacity=".7"/>`);
+    return `<g transform="translate(${x} ${y})">${out.join('')}</g>`;
+  }
+  function _haBambooLeaf(x,y,ang,len=44,w=7.5){
+    return `<g transform="translate(${x} ${y}) rotate(${ang})">
+      <path d="M0 0 Q${(len*0.45).toFixed(1)} ${(-w).toFixed(1)} ${len} 0 Q${(len*0.45).toFixed(1)} ${(w*0.85).toFixed(1)} 0 0 Z" fill="url(#dbLeaf)"/>
+      <path d="M2 0 Q${(len*0.48).toFixed(1)} -0.8 ${(len-2).toFixed(1)} 0" fill="none" stroke="#b9e3b8" stroke-width="0.7" opacity=".55"/>
+    </g>`;
+  }
+  function _haWeb(cx,cy,r,startDeg,endDeg,spokes=6,rings=5){
+    const out=[];
+    const pts=[];
+    for(let i=0;i<spokes;i++){
+      const a=(startDeg+(endDeg-startDeg)*(i/(spokes-1)))*Math.PI/180;
+      const ex=cx+Math.cos(a)*r, ey=cy+Math.sin(a)*r;
+      pts.push(a);
+      out.push(`<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#8f6bb8" stroke-width="0.9" opacity=".52"/>`);
+    }
+    for(let k=1;k<=rings;k++){
+      const rr=r*(k/rings);
+      let d='';
+      for(let i=0;i<pts.length;i++){
+        const a=pts[i], x=cx+Math.cos(a)*rr, y=cy+Math.sin(a)*rr;
+        if(i===0)d+=`M${x.toFixed(1)} ${y.toFixed(1)}`;
+        else{
+          const pa=pts[i-1], ma=(pa+a)/2, mr=rr*0.86;
+          d+=` Q${(cx+Math.cos(ma)*mr).toFixed(1)} ${(cy+Math.sin(ma)*mr).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }
+      }
+      out.push(`<path d="${d}" fill="none" stroke="#9b78c2" stroke-width="0.8" opacity=".46"/>`);
+    }
+    return out.join('');
+  }
+  function buildHolidayDecorSvg(id){
+    if(_haDecorCache[id])return _haDecorCache[id];
+    let svg='';
+    switch(id){
+      case 'christmas':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="xmHolly" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b5235"/><stop offset="1" stop-color="#489166"/></linearGradient>
+            <radialGradient id="xmBerry" cx="35%" cy="30%"><stop offset="0" stop-color="#ff9ca3"/><stop offset="0.4" stop-color="#d62d38"/><stop offset="1" stop-color="#7a121a"/></radialGradient>
+            <radialGradient id="xmGold" cx="34%" cy="28%"><stop offset="0" stop-color="#fff8d4"/><stop offset="0.48" stop-color="#e5b342"/><stop offset="1" stop-color="#8c6212"/></radialGradient>
+            <radialGradient id="xmRed" cx="34%" cy="28%"><stop offset="0" stop-color="#ffd1d5"/><stop offset="0.45" stop-color="#d63541"/><stop offset="1" stop-color="#78131b"/></radialGradient>
+            <radialGradient id="xmPineBall" cx="34%" cy="28%"><stop offset="0" stop-color="#b7e8c9"/><stop offset="0.5" stop-color="#357d55"/><stop offset="1" stop-color="#163d28"/></radialGradient>
+          </defs>
+          <g opacity=".68">
+            ${_haPineBranch(-10,12,96,54,202,16,24,17)}
+            ${_haPineBranch(410,12,304,54,198,16,24,17)}
+            ${_haPineBranch(-6,36,42,78,86,108,16,15)}
+            ${_haPineBranch(406,36,358,78,314,108,16,15)}
+          </g>
+          <path d="M-8 14 Q96 58 200 22 Q304 58 408 14" fill="none" stroke="#c99e3a" stroke-width="1.5" opacity=".7"/>
+          <path d="M-8 19 Q96 63 200 27 Q304 63 408 19" fill="none" stroke="#d9424b" stroke-width="1.2" opacity=".48"/>
+          <g opacity=".82">
+            ${_haHollyLeaf(42,40,-18,1.05)}${_haHollyLeaf(56,42,52,0.9)}${_haBerryCluster(48,40)}
+            ${_haHollyLeaf(358,40,198,1.05)}${_haHollyLeaf(344,42,128,0.9)}${_haBerryCluster(352,40)}
+            ${_haHollyLeaf(186,18,-25,0.8)}${_haHollyLeaf(214,18,155,0.8)}${_haBerryCluster(199,18)}
+          </g>
+          ${_haBauble(34,90,9,32,'xmGold','#fff2be')}
+          ${_haBauble(74,70,11.5,24,'xmRed','#ffd5d8')}
+          ${_haBauble(114,56,7.5,22,'xmPineBall','#d4f5df')}
+          ${_haBauble(286,58,8,22,'xmGold','#fff2be')}
+          ${_haBauble(326,74,12,24,'xmRed','#ffd5d8')}
+          ${_haBauble(366,92,9,34,'xmPineBall','#d4f5df')}
+          <g fill="#ffffff" opacity=".82">
+            <path d="M150 38 L152 45 L159 47 L152 49 L150 56 L148 49 L141 47 L148 45 Z"/>
+            <path d="M248 34 L250 42 L258 44 L250 46 L248 54 L246 46 L238 44 L246 42 Z"/>
+          </g>
+        </svg>`;
+        break;
+      case 'new_year':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <radialGradient id="nyGlow" cx="50%" cy="50%"><stop offset="0" stop-color="#fff9db" stop-opacity=".75"/><stop offset="0.5" stop-color="#f2be42" stop-opacity=".28"/><stop offset="1" stop-color="#f2be42" stop-opacity="0"/></radialGradient>
+          </defs>
+          ${_haFirework(66,58,50,18,'#e5b33e','#fff4c2')}
+          ${_haFirework(330,66,58,20,'#e8b842','#fff7d6')}
+          ${_haFirework(202,38,34,14,'#f0c456','#fff8dc')}
+          <path d="M-8 16 Q102 58 200 18 Q298 58 408 16" fill="none" stroke="#e5b138" stroke-width="1.4" opacity=".55"/>
+          <path d="M-8 24 Q102 66 200 26 Q298 66 408 24" fill="none" stroke="#f5d273" stroke-width="1" stroke-dasharray="4 5" opacity=".62"/>
+          <g fill="#f2c44d" opacity=".78">
+            <rect x="128" y="34" width="5" height="2.4" transform="rotate(28 128 34)"/>
+            <rect x="268" y="38" width="5.5" height="2.4" transform="rotate(-32 268 38)"/>
+            <rect x="174" y="64" width="4.5" height="2.2" transform="rotate(52 174 64)"/>
+            <rect x="228" y="62" width="4.8" height="2.2" transform="rotate(-48 228 62)"/>
+            <rect x="94" y="92" width="4.5" height="2" transform="rotate(18 94 92)"/>
+            <rect x="298" y="98" width="4.8" height="2" transform="rotate(-22 298 98)"/>
+          </g>
+        </svg>`;
+        break;
+      case 'spring_festival':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="sfLan" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a81d18"/><stop offset="0.3" stop-color="#e33e32"/><stop offset="0.55" stop-color="#f26b55"/><stop offset="0.82" stop-color="#d43026"/><stop offset="1" stop-color="#9e1915"/></linearGradient>
+            <radialGradient id="sfPetal" cx="40%" cy="35%"><stop offset="0" stop-color="#ffd5d2"/><stop offset="0.6" stop-color="#e86258"/><stop offset="1" stop-color="#b82e26"/></radialGradient>
+          </defs>
+          <path d="M0 10 Q100 32 200 12 Q300 32 400 10" fill="none" stroke="#d9a13a" stroke-width="1.6" opacity=".62"/>
+          <path d="M-8 38 Q56 18 118 46 M408 38 Q344 18 282 46" fill="none" stroke="#4f372d" stroke-width="2.6" stroke-linecap="round" opacity=".55"/>
+          <path d="M120 22 Q138 6 158 20 Q176 8 190 24 Q170 32 152 28 Q134 36 120 22 Z" fill="#f0c259" opacity=".32"/>
+          <path d="M214 24 Q232 8 252 22 Q270 10 284 26 Q264 34 246 30 Q228 38 214 24 Z" fill="#f0c259" opacity=".32"/>
+          <g opacity=".85">
+            <line x1="42" y1="0" x2="42" y2="26" stroke="#d9a13a" stroke-width="1.5"/>
+            <rect x="24" y="26" width="36" height="40" rx="17" fill="url(#sfLan)"/>
+            <path d="M33 27 Q29 46 33 65 M42 26 L42 66 M51 27 Q55 46 51 65" fill="none" stroke="#f5cb62" stroke-width="1" opacity=".72"/>
+            <rect x="31" y="23" width="22" height="5" rx="1.5" fill="#e0aa36"/><rect x="31" y="64" width="22" height="5" rx="1.5" fill="#e0aa36"/>
+            <path d="M42 69 L37 76 L42 83 L47 76 Z" fill="#d9a13a"/><path d="M38 83 L36 108 M42 83 L42 114 M46 83 L48 108" stroke="#d9a13a" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="358" y1="0" x2="358" y2="26" stroke="#d9a13a" stroke-width="1.5"/>
+            <rect x="340" y="26" width="36" height="40" rx="17" fill="url(#sfLan)"/>
+            <path d="M349 27 Q345 46 349 65 M358 26 L358 66 M367 27 Q371 46 367 65" fill="none" stroke="#f5cb62" stroke-width="1" opacity=".72"/>
+            <rect x="347" y="23" width="22" height="5" rx="1.5" fill="#e0aa36"/><rect x="347" y="64" width="22" height="5" rx="1.5" fill="#e0aa36"/>
+            <path d="M358 69 L353 76 L358 83 L363 76 Z" fill="#d9a13a"/><path d="M354 83 L352 108 M358 83 L358 114 M362 83 L364 108" stroke="#d9a13a" stroke-width="1.5" stroke-linecap="round"/>
+          </g>
+          <g opacity=".8">
+            ${_haPlumBlossom(74,34,10,12)}${_haPlumBlossom(98,42,7.5,35)}${_haPlumBlossom(18,48,7,22)}
+            ${_haPlumBlossom(324,34,10,18)}${_haPlumBlossom(300,42,7.5,42)}${_haPlumBlossom(382,48,7,8)}
+          </g>
+        </svg>`;
+        break;
+      case 'lantern_festival':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <radialGradient id="lfGlow" cx="50%" cy="62%"><stop offset="0" stop-color="#fff8cc"/><stop offset="0.45" stop-color="#f79f40" stop-opacity=".85"/><stop offset="1" stop-color="#d95c1e" stop-opacity="0"/></radialGradient>
+            <linearGradient id="lfPaper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e36d2d"/><stop offset="0.55" stop-color="#f7a448"/><stop offset="1" stop-color="#ffe9a6"/></linearGradient>
+          </defs>
+          <path d="M0 14 Q200 44 400 14" fill="none" stroke="#d99a42" stroke-width="1.2" opacity=".52"/>
+          ${[[38,40,1.15],[82,66,0.85],[126,38,0.72],[200,44,0.68],[274,36,0.74],[318,68,0.9],[364,42,1.2]].map(([x,y,s])=>`
+            <g transform="translate(${x} ${y}) scale(${s})">
+              <line x1="0" y1="${-y/s}" x2="0" y2="-15" stroke="#c98e3a" stroke-width="1.1" opacity=".68"/>
+              <circle r="24" fill="url(#lfGlow)" opacity=".6"/>
+              <path d="M-11 -13 Q0 -17 11 -13 Q15 -2 8 11 L-8 11 Q-15 -2 -11 -13 Z" fill="url(#lfPaper)"/>
+              <path d="M-5 -14 Q-7 -1 -4 11 M5 -14 Q7 -1 4 11" fill="none" stroke="#c45f26" stroke-width="0.7" opacity=".42"/>
+              <ellipse cx="0" cy="4" rx="5.5" ry="6.5" fill="#fff3bd" opacity=".82"/>
+              <rect x="-7" y="11" width="14" height="2.8" rx="1" fill="#8f4318" opacity=".8"/>
+            </g>`).join('')}
+        </svg>`;
+        break;
+      case 'valentine':
+      case 'mothers_day':{
+        const isV=id==='valentine';
+        const cOut=isV?'#d95f86':'#e67aa0', cMid=isV?'#f08cab':'#f4a4c0', cIn=isV?'#ffd1e0':'#ffdfea';
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <path d="M-8 22 Q54 6 108 42 Q144 66 176 34 M408 22 Q346 6 292 42 Q256 66 224 34" fill="none" stroke="#5b8a6b" stroke-width="2.2" stroke-linecap="round" opacity=".52"/>
+          <path d="M12 0 Q42 46 22 98 M388 0 Q358 46 378 98" fill="none" stroke="#6c9979" stroke-width="1.4" opacity=".45"/>
+          <g fill="#6ea07d" opacity=".58">
+            <path d="M22 28 Q12 16 20 8 Q32 16 22 28 Z"/><path d="M62 28 Q74 14 84 22 Q76 34 62 28 Z"/><path d="M98 44 Q112 32 122 42 Q112 52 98 44 Z"/>
+            <path d="M378 28 Q388 16 380 8 Q368 16 378 28 Z"/><path d="M338 28 Q326 14 316 22 Q324 34 338 28 Z"/><path d="M302 44 Q288 32 278 42 Q288 52 302 44 Z"/>
+          </g>
+          ${_haRose(42,36,15,cOut,cMid,cIn)}${_haRose(76,52,10.5,cOut,cMid,cIn)}${_haRose(20,62,9,cOut,cMid,cIn)}
+          ${_haRose(358,36,15,cOut,cMid,cIn)}${_haRose(324,52,10.5,cOut,cMid,cIn)}${_haRose(380,62,9,cOut,cMid,cIn)}
+          ${isV?`<path d="M196 34 C186 24 186 12 194 12 C198 12 200 16 200 17 C200 16 202 12 206 12 C214 12 214 24 200 34 Z" fill="#eb7fa2" opacity=".62"/>`:''}
+        </svg>`;
+        break;
+      }
+      case 'qingming':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <path d="M0 98 Q68 58 148 82 Q232 46 318 76 Q364 62 400 74 L400 0 L0 0 Z" fill="#9bc2b3" opacity=".14"/>
+          ${[12,34,58,84,316,342,366,388].map((bx,idx)=>{
+            const sway=idx<4?-14:14, len=76+((idx*17)%56);
+            const leaves=[];
+            for(let k=1;k<=6;k++){
+              const t=k/7, lx=bx+sway*t*t, ly=len*t;
+              const col=k%2===0?'#66a388':'#80bca0';
+              leaves.push(`<path d="M${lx.toFixed(1)} ${ly.toFixed(1)} Q${(lx+(k%2?8:-8)).toFixed(1)} ${(ly+6).toFixed(1)} ${(lx+(k%2?5:-5)).toFixed(1)} ${(ly+15).toFixed(1)} Q${(lx+(k%2?-2:2)).toFixed(1)} ${(ly+7).toFixed(1)} ${lx.toFixed(1)} ${ly.toFixed(1)} Z" fill="${col}" opacity=".62"/>`);
+            }
+            return `<path d="M${bx} 0 Q${bx-sway*0.4} ${len*0.45} ${bx+sway} ${len}" fill="none" stroke="#538f76" stroke-width="${idx%3===0?'1.8':'1.2'}" stroke-linecap="round" opacity=".55"/>${leaves.join('')}`;
+          }).join('')}
+        </svg>`;
+        break;
+      case 'dragon_boat':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="dbLeaf" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2e6f46"/><stop offset="0.6" stop-color="#58a36f"/><stop offset="1" stop-color="#9ad49f"/></linearGradient>
+          </defs>
+          <path d="M-8 0 Q24 46 68 88 M408 0 Q376 46 332 88" fill="none" stroke="#3c734e" stroke-width="3" opacity=".48"/>
+          <g opacity=".72">
+            ${_haBambooLeaf(8,10,12,68,9.5)}${_haBambooLeaf(24,24,38,62,8.5)}${_haBambooLeaf(34,42,64,52,7.5)}${_haBambooLeaf(12,38,78,48,7)}${_haBambooLeaf(52,58,28,46,6.8)}
+            ${_haBambooLeaf(392,10,168,68,9.5)}${_haBambooLeaf(376,24,142,62,8.5)}${_haBambooLeaf(366,42,116,52,7.5)}${_haBambooLeaf(388,38,102,48,7)}${_haBambooLeaf(348,58,152,46,6.8)}
+          </g>
+          <path d="M112 24 Q156 12 200 24 Q244 12 288 24" fill="none" stroke="#76b88d" stroke-width="1.4" opacity=".42"/>
+          <path d="M138 34 Q169 26 200 34 Q231 26 262 34" fill="none" stroke="#90cfa0" stroke-width="1" opacity=".36"/>
+        </svg>`;
+        break;
+      case 'fathers_day':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <g stroke="#5086c2" stroke-linecap="round" opacity=".46">
+            <line x1="0" y1="18" x2="128" y2="18" stroke-width="1.5"/><line x1="0" y1="30" x2="92" y2="30" stroke-width="1.1"/><line x1="0" y1="42" x2="56" y2="42" stroke-width="0.9"/>
+            <line x1="272" y1="18" x2="400" y2="18" stroke-width="1.5"/><line x1="308" y1="30" x2="400" y2="30" stroke-width="1.1"/><line x1="344" y1="42" x2="400" y2="42" stroke-width="0.9"/>
+          </g>
+          <g transform="translate(56 42)" fill="none" stroke="#6aa0d9" opacity=".62">
+            <circle r="14" stroke-width="1"/><circle r="9" stroke-width="0.7" stroke-dasharray="2 2"/>
+            <path d="M0 -18 L3 -3 L18 0 L3 3 L0 18 L-3 3 L-18 0 L-3 -3 Z" fill="#82b4eb" stroke="none" opacity=".72"/>
+          </g>
+          <g transform="translate(344 42)" fill="none" stroke="#c9a864" opacity=".62">
+            <circle r="14" stroke-width="1"/><circle r="9" stroke-width="0.7" stroke-dasharray="2 2"/>
+            <path d="M0 -18 L3 -3 L18 0 L3 3 L0 18 L-3 3 L-18 0 L-3 -3 Z" fill="#e2c27a" stroke="none" opacity=".72"/>
+          </g>
+        </svg>`;
+        break;
+      case 'qixi':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="qxBand" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9e82f0" stop-opacity="0"/><stop offset="0.35" stop-color="#9e82f0" stop-opacity=".22"/><stop offset="0.65" stop-color="#7eb8fc" stop-opacity=".22"/><stop offset="1" stop-color="#f2a2d8" stop-opacity="0"/></linearGradient>
+          </defs>
+          <path d="M-10 88 Q120 12 220 46 Q320 80 410 10 L410 42 Q320 108 220 74 Q120 40 -10 116 Z" fill="url(#qxBand)"/>
+          <path d="M22 42 L66 18 L112 46 L154 22 L188 42 M234 26 L278 48 L322 18 L358 38 L382 22" fill="none" stroke="#a68ef0" stroke-width="1.1" stroke-dasharray="3 4" opacity=".58"/>
+          <g fill="#dfd2ff" opacity=".88">
+            <circle cx="22" cy="42" r="3"/><circle cx="66" cy="18" r="2.4"/><circle cx="112" cy="46" r="3.4"/><circle cx="154" cy="22" r="2.2"/><circle cx="188" cy="42" r="2.6"/>
+            <circle cx="234" cy="26" r="2.4"/><circle cx="278" cy="48" r="3.2"/><circle cx="322" cy="18" r="3"/><circle cx="358" cy="38" r="2.6"/><circle cx="382" cy="22" r="2.2"/>
+          </g>
+          <g fill="#6d56a8" opacity=".52">
+            <path d="M168 38 Q174 30 184 34 Q178 40 172 40 Q168 42 164 46 Q165 40 160 36 Q166 36 168 38 Z"/>
+            <path d="M222 40 Q216 32 206 36 Q212 42 218 42 Q222 44 226 48 Q225 42 230 38 Q224 38 222 40 Z"/>
+          </g>
+          <g fill="#fff7ff" opacity=".9">
+            <path d="M112 34 L114.2 43.8 L124 46 L114.2 48.2 L112 58 L109.8 48.2 L100 46 L109.8 43.8 Z"/>
+            <path d="M322 8 L323.8 16.2 L332 18 L323.8 19.8 L322 28 L320.2 19.8 L312 18 L320.2 16.2 Z"/>
+          </g>
+        </svg>`;
+        break;
+      case 'mid_autumn':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <radialGradient id="maMoon" cx="38%" cy="32%"><stop offset="0" stop-color="#fffdf0"/><stop offset="0.62" stop-color="#fce28d"/><stop offset="1" stop-color="#e3ad38"/></radialGradient>
+            <linearGradient id="maLeaf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#58704a"/><stop offset="1" stop-color="#879e6a"/></linearGradient>
+          </defs>
+          <circle cx="328" cy="54" r="54" fill="#f7d26a" opacity=".14"/>
+          <circle cx="328" cy="54" r="40" fill="#f7d26a" opacity=".22"/>
+          <circle cx="328" cy="54" r="30" fill="url(#maMoon)" opacity=".88"/>
+          <g fill="#dfab3c" opacity=".2"><circle cx="318" cy="46" r="6"/><circle cx="338" cy="60" r="8"/><circle cx="322" cy="66" r="4"/></g>
+          <path d="M256 70 Q278 56 304 68 Q326 60 352 74 Q326 84 298 76 Q274 84 256 70 Z" fill="#fff7e0" opacity=".76"/>
+          <path d="M312 34 Q332 22 354 32 Q370 24 388 38 Q364 46 342 40 Q324 46 312 34 Z" fill="#fff7e0" opacity=".48"/>
+          <path d="M12 36 Q42 20 76 34 Q98 26 122 40 Q94 50 66 42 Q38 48 12 36 Z" fill="#faeab8" opacity=".52"/>
+          <path d="M-8 32 Q42 48 92 22 Q112 12 132 18" fill="none" stroke="#61503b" stroke-width="3" stroke-linecap="round" opacity=".68"/>
+          <g fill="url(#maLeaf)" opacity=".72">
+            <ellipse cx="28" cy="42" rx="9" ry="4" transform="rotate(-24 28 42)"/>
+            <ellipse cx="56" cy="30" rx="8.5" ry="3.8" transform="rotate(28 56 30)"/>
+            <ellipse cx="88" cy="28" rx="9" ry="3.8" transform="rotate(-18 88 28)"/>
+          </g>
+          <g fill="#f5c038" opacity=".88">
+            <circle cx="40" cy="38" r="3"/><circle cx="46" cy="35" r="2.8"/><circle cx="43" cy="42" r="2.6"/><circle cx="36" cy="43" r="2.4"/>
+            <circle cx="72" cy="24" r="3"/><circle cx="78" cy="28" r="2.6"/><circle cx="68" cy="30" r="2.5"/><circle cx="74" cy="33" r="2.4"/>
+            <circle cx="106" cy="18" r="2.6"/><circle cx="112" cy="22" r="2.4"/><circle cx="102" cy="24" r="2.2"/>
+          </g>
+        </svg>`;
+        break;
+      case 'halloween':
+        svg=`<svg class="ha-decor" viewBox="0 0 400 220" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+          <defs>
+            <radialGradient id="hwPump" cx="38%" cy="32%"><stop offset="0" stop-color="#ffc27a"/><stop offset="0.55" stop-color="#f07e28"/><stop offset="1" stop-color="#a8420c"/></radialGradient>
+          </defs>
+          ${_haWeb(0,0,118,6,84,6,5)}
+          ${_haWeb(400,0,98,96,174,5,4)}
+          <line x1="72" y1="36" x2="72" y2="82" stroke="#7c56a8" stroke-width="1" opacity=".62"/>
+          <g fill="#4c2d70" opacity=".82">
+            <circle cx="72" cy="86" r="4.4"/><circle cx="72" cy="80.5" r="2.6"/>
+            <path d="M68 83 L63 79 M68 86 L62 86 M68 89 L64 93 M76 83 L81 79 M76 86 L82 86 M76 89 L80 93" stroke="#4c2d70" stroke-width="1" fill="none"/>
+          </g>
+          <g fill="#6b4299" opacity=".66">
+            <path d="M306 42 Q314 30 332 36 Q323 46 316 46 Q310 44 306 52 Q302 44 296 46 Q289 46 280 36 Q298 30 306 42 Z"/>
+            <path d="M348 66 Q354 57 368 62 Q361 69 355 69 Q351 67 348 73 Q345 67 341 69 Q335 69 328 62 Q342 57 348 66 Z"/>
+            <path d="M128 32 Q133 26 144 29 Q138 35 134 35 Q130 33 128 38 Q126 33 122 35 Q118 35 112 29 Q123 26 128 32 Z"/>
+          </g>
+          <g transform="translate(40 58)" opacity=".84">
+            <ellipse cx="-6" cy="0" rx="6" ry="8" fill="url(#hwPump)"/>
+            <ellipse cx="6" cy="0" rx="6" ry="8" fill="url(#hwPump)"/>
+            <ellipse cx="0" cy="0" rx="6.5" ry="9" fill="url(#hwPump)"/>
+            <path d="M0 -8 Q2 -14 6 -15" fill="none" stroke="#537d3d" stroke-width="2" stroke-linecap="round"/>
+          </g>
+        </svg>`;
+        break;
+      default:
+        svg='';
+    }
+    _haDecorCache[id]=svg;
+    return svg;
+  }
+  function syncHolidayAmbient(holidayId,forceReplay=false){
+    const id=isHolidayAmbientEnabled()&&HOLIDAY_AMBIENT_COUNTS[holidayId]?holidayId:'';
+    document.body.classList.toggle('has-holiday-ambient',!!id);
+    let layer=$('holidayAmbientLayer');
+    if(!id){
+      stopHolidayAmbientLoop();
+      haState.id='';
+      haState.finished=false;
+      if(layer)layer.remove();
+      haState.canvas=null;haState.ctx=null;
+      return;
+    }
+    if(!layer){
+      layer=document.createElement('div');
+      layer.id='holidayAmbientLayer';
+      layer.className='holiday-ambient-layer';
+      layer.setAttribute('aria-hidden','true');
+      document.body.prepend(layer);
+    }
+    if(!haState.canvas||!haState.canvas.isConnected){
+      layer.innerHTML='<div class="ha-decor-wrap"></div><canvas class="holiday-ambient-canvas"></canvas>';
+      haState.canvas=layer.querySelector('canvas');
+      haState.ctx=haState.canvas?haState.canvas.getContext('2d',{alpha:true}):null;
+      haState.w=0;haState.h=0;
+    }
+    const decorWrap=layer.querySelector('.ha-decor-wrap');
+    if(decorWrap&&decorWrap.dataset.decor!==id){
+      decorWrap.dataset.decor=id;
+      decorWrap.innerHTML=buildHolidayDecorSvg(id);
+    }
+    resizeHolidayCanvas();
+    const darkNow=isDarkTheme();
+    const changed=layer.dataset.holiday!==id||haState.id!==id||haState.dark!==darkNow;
+    if(changed){
+      layer.dataset.holiday=id;
+      haState.id=id;
+      haState.dark=darkNow;
+      haState.sprites=buildHolidaySprites(id);
+      seedHolidayParticles(id);
+    }
+    if(changed||forceReplay)startHolidayAmbientLoop(true);
+    else syncHolidayAmbientPause();
   }
   function openVisitorSpecimen(visitor, rec, locked = false) {
     if(!B||!visitor)return;
@@ -1882,11 +2746,33 @@ window.installExpiry110 = function (app) {
     try {
       const Ctx=window.AudioContext||window.webkitAudioContext;
       if(!Ctx)return null;
-      if(!audioCtx)audioCtx=new Ctx();
-      if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+      if(!audioCtx||audioCtx.state==='closed'){
+        audioCtx=new Ctx();
+        soundMasterNode=null;
+        fortuneAudioBus=null;
+      }
+      if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
+        audioCtx.resume().catch(()=>{});
+      }
       return audioCtx;
     } catch { return null; }
   }
+  function resumeAudioIfNeeded() {
+    if(!isSoundEnabled()||!audioCtx)return;
+    try {
+      if(audioCtx.state==='closed'){
+        audioCtx=null;
+        soundMasterNode=null;
+        fortuneAudioBus=null;
+      } else if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
+        audioCtx.resume().catch(()=>{});
+      }
+    } catch {}
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeAudioIfNeeded();});
+  window.addEventListener('pageshow',resumeAudioIfNeeded);
+  window.addEventListener('focus',resumeAudioIfNeeded);
+  document.addEventListener('pointerdown',resumeAudioIfNeeded,{passive:true,capture:true});
   function stopFortuneDrawAudio() {
     if(!fortuneAudioBus)return;
     const bus=fortuneAudioBus;
@@ -2028,45 +2914,872 @@ window.installExpiry110 = function (app) {
       }
     } catch {}
   }
+  let holidayAudioBus=null;
+  const holidayLastTrackMap=new Map();
+  function stopHolidayAudio() {
+    if(!holidayAudioBus)return;
+    const bus=holidayAudioBus;
+    holidayAudioBus=null;
+    try {
+      if(audioCtx){
+        const now=audioCtx.currentTime;
+        bus.gain.cancelScheduledValues(now);
+        bus.gain.setValueAtTime(Math.max(0.0001,bus.gain.value),now);
+        bus.gain.exponentialRampToValueAtTime(0.0001,now+0.04);
+        setTimeout(()=>{try{bus.disconnect();}catch{}},80);
+      } else {
+        bus.disconnect();
+      }
+    } catch {}
+  }
+  function playSleighShake(ctx, out, startTime, vol = 0.048, dur = 0.12) {
+    const noise=ctx.createBufferSource();
+    noise.buffer=createNoiseBuffer(ctx,dur,false);
+    const bp=ctx.createBiquadFilter();
+    bp.type='bandpass';
+    bp.frequency.setValueAtTime(6400,startTime);
+    bp.Q.value=1.4;
+    const g=ctx.createGain();
+    g.gain.setValueAtTime(0.0001,startTime);
+    g.gain.linearRampToValueAtTime(vol,startTime+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+    noise.connect(bp);bp.connect(g);g.connect(out);
+    noise.start(startTime);noise.stop(startTime+dur+0.02);
+    [3135.96,4186.01,5274.04].forEach((f,idx)=>{
+      const o=ctx.createOscillator(), og=ctx.createGain();
+      o.type='sine';
+      o.frequency.setValueAtTime(f+idx*140,startTime);
+      og.gain.setValueAtTime(0.0001,startTime);
+      og.gain.linearRampToValueAtTime(vol*0.18,startTime+0.005);
+      og.gain.exponentialRampToValueAtTime(0.0001,startTime+dur*1.15);
+      o.connect(og);og.connect(out);
+      o.start(startTime);o.stop(startTime+dur*1.2+0.02);
+    });
+  }
+  let holidayReverbNode=null;
+  let holidayReverbGain=null;
+  let holidayReverbCtx=null;
+  let holidayActivePadMode='warm';
+  function getHolidayReverb(ctx, master) {
+    if(!ctx)return null;
+    if(holidayReverbNode&&holidayReverbGain&&holidayReverbCtx===ctx){
+      return { conv:holidayReverbNode, gain:holidayReverbGain };
+    }
+    try {
+      const conv=ctx.createConvolver();
+      const duration=1.35, decay=2.8;
+      const len=Math.max(1,Math.floor(ctx.sampleRate*duration));
+      const ir=ctx.createBuffer(2,len,ctx.sampleRate);
+      for(let ch=0;ch<2;ch++){
+        const d=ir.getChannelData(ch);
+        let prev=0;
+        for(let i=0;i<len;i++){
+          const env=Math.pow(1-i/len,decay);
+          const n=(Math.random()*2-1)*env;
+          prev=prev*0.56+n*0.44;
+          d[i]=prev*0.8;
+        }
+      }
+      conv.buffer=ir;
+      const gain=ctx.createGain();
+      gain.gain.value=0.22;
+      conv.connect(gain);
+      gain.connect(master||getSoundMaster(ctx));
+      holidayReverbNode=conv;
+      holidayReverbGain=gain;
+      holidayReverbCtx=ctx;
+      return { conv, gain };
+    } catch { return null; }
+  }
+  const HOLIDAY_INSTRUMENTS={
+    christmas: {
+      id:'celesta', name:'鋼片琴＋小提琴＋星光鈴', reverb:0.28,
+      layers:[
+        { id:'celesta',  gain:0.86, oct:1 },
+        { id:'violin',   gain:0.32, oct:0.5, minDur:0.20, delay:0.012 },
+        { id:'musicbox', gain:0.20, oct:1,   delay:0.018 }
+      ]
+    },
+    new_year: {
+      id:'chime', name:'鐘樓管鐘＋鋼琴＋星光琴', reverb:0.34,
+      layers:[
+        { id:'chime',   gain:0.78, oct:1 },
+        { id:'piano',   gain:0.46, oct:0.5, delay:0.008 },
+        { id:'celesta', gain:0.24, oct:2,   delay:0.022 }
+      ]
+    },
+    spring_festival: {
+      id:'guzheng', name:'古箏＋竹笛＋馬林巴', reverb:0.22,
+      layers:[
+        { id:'guzheng', gain:0.84, oct:1 },
+        { id:'flute',   gain:0.34, oct:1,   minDur:0.18, delay:0.010 },
+        { id:'marimba', gain:0.26, oct:0.5, delay:0.004 }
+      ]
+    },
+    lantern_festival: {
+      id:'flute', name:'清亮竹笛＋豎琴', reverb:0.30,
+      layers:[
+        { id:'flute', gain:0.82, oct:1 },
+        { id:'harp',  gain:0.46, oct:1, delay:0.014 }
+      ]
+    },
+    valentine: {
+      id:'violin', name:'小提琴＋鋼琴＋豎琴', reverb:0.32,
+      layers:[
+        { id:'violin', gain:0.82, oct:1 },
+        { id:'piano',  gain:0.42, oct:0.5, delay:0.006 },
+        { id:'harp',   gain:0.22, oct:2,   delay:0.020 }
+      ]
+    },
+    qingming: {
+      id:'harp', name:'溫柔豎琴＋月夜洞簫', reverb:0.34,
+      layers:[
+        { id:'harp', gain:0.84, oct:1 },
+        { id:'xiao', gain:0.44, oct:1, minDur:0.22, delay:0.018 }
+      ]
+    },
+    mothers_day: {
+      id:'piano', name:'柔音鋼琴＋小提琴', reverb:0.26,
+      layers:[
+        { id:'piano',  gain:0.86, oct:1 },
+        { id:'violin', gain:0.36, oct:1, minDur:0.20, delay:0.016 }
+      ]
+    },
+    dragon_boat: {
+      id:'marimba', name:'馬林巴＋木吉他＋竹笛', reverb:0.18,
+      layers:[
+        { id:'marimba', gain:0.84, oct:1 },
+        { id:'guitar',  gain:0.44, oct:0.5, delay:0.008 },
+        { id:'flute',   gain:0.20, oct:2,   minDur:0.24, delay:0.014 }
+      ]
+    },
+    fathers_day: {
+      id:'guitar', name:'暖陽木吉他＋柔音鋼琴', reverb:0.20,
+      layers:[
+        { id:'guitar', gain:0.86, oct:1 },
+        { id:'piano',  gain:0.44, oct:1, delay:0.010 }
+      ]
+    },
+    qixi: {
+      id:'musicbox', name:'星光八音盒＋豎琴＋小提琴', reverb:0.32,
+      layers:[
+        { id:'musicbox', gain:0.82, oct:1 },
+        { id:'harp',     gain:0.38, oct:0.5, delay:0.012 },
+        { id:'violin',   gain:0.24, oct:1,   minDur:0.26, delay:0.022 }
+      ]
+    },
+    mid_autumn: {
+      id:'xiao', name:'月夜洞簫＋古箏', reverb:0.34,
+      layers:[
+        { id:'xiao',    gain:0.82, oct:1 },
+        { id:'guzheng', gain:0.42, oct:1, delay:0.012 }
+      ]
+    },
+    halloween: {
+      id:'harpsichord', name:'大鍵琴＋低音馬林巴＋管鐘', reverb:0.26,
+      layers:[
+        { id:'harpsichord', gain:0.82, oct:1 },
+        { id:'marimba',     gain:0.38, oct:0.5, delay:0.005 },
+        { id:'chime',       gain:0.18, oct:2,   delay:0.018 }
+      ]
+    }
+  };
+  function playWarmPad(ctx, out, freqs, startTime, dur = 1.4, vol = 0.025, mode) {
+    const m=mode||holidayActivePadMode||'warm';
+    freqs.forEach(f=>{
+      const o=ctx.createOscillator(), g=ctx.createGain();
+      if(m==='strings'){
+        o.type='sawtooth';
+        o.frequency.setValueAtTime(f*0.5,startTime);
+        const lp=ctx.createBiquadFilter();
+        lp.type='lowpass';
+        lp.frequency.value=680;
+        g.gain.setValueAtTime(0.0001,startTime);
+        g.gain.linearRampToValueAtTime(vol*0.72,startTime+0.28);
+        g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+        o.connect(lp);lp.connect(g);g.connect(out);
+      } else if(m==='organ'){
+        o.type='triangle';
+        o.frequency.setValueAtTime(f,startTime);
+        const lp=ctx.createBiquadFilter();
+        lp.type='lowpass';
+        lp.frequency.value=1200;
+        g.gain.setValueAtTime(0.0001,startTime);
+        g.gain.linearRampToValueAtTime(vol*0.8,startTime+0.12);
+        g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+        o.connect(lp);lp.connect(g);g.connect(out);
+      } else {
+        o.type='sine';
+        o.frequency.setValueAtTime(f,startTime);
+        g.gain.setValueAtTime(0.0001,startTime);
+        g.gain.linearRampToValueAtTime(vol,startTime+0.14);
+        g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+        o.connect(g);g.connect(out);
+      }
+      o.start(startTime);o.stop(startTime+dur+0.06);
+    });
+  }
+  function playHolidayInstrumentNote(ctx, out, inst, freq, startTime, dur = 0.58, vol = 0.056, opts = {}) {
+    const f = Math.max(80, Math.min(4800, freq));
+    if(inst==='violin'){
+      const attack=Math.min(0.11,Math.max(0.05,dur*0.18));
+      const release=Math.min(0.24,Math.max(0.10,dur*0.26));
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator(), sub=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain(), gs=ctx.createGain();
+      o1.type='sawtooth'; o2.type='sawtooth'; sub.type='sine';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f,startTime);
+      o2.detune.setValueAtTime(4.5,startTime);
+      sub.frequency.setValueAtTime(f,startTime);
+      g1.gain.value=0.52; g2.gain.value=0.24; gs.gain.value=0.38;
+      const lfo=ctx.createOscillator(), lg=ctx.createGain();
+      lfo.type='sine';
+      lfo.frequency.setValueAtTime(5.4+(Math.random()-0.5)*0.25,startTime);
+      lg.gain.setValueAtTime(0.0001,startTime);
+      if(dur>0.34){
+        const vd=Math.min(0.16,dur*0.24), vf=Math.min(0.26,dur*0.36);
+        lg.gain.setValueAtTime(0.0001,startTime+vd);
+        lg.gain.linearRampToValueAtTime(f*0.0068,startTime+vd+vf);
+      }
+      lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency); lg.connect(sub.frequency);
+      const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=190;
+      const b1=ctx.createBiquadFilter(); b1.type='peaking'; b1.frequency.value=470; b1.Q.value=1.6; b1.gain.value=4.0;
+      const b2=ctx.createBiquadFilter(); b2.type='peaking'; b2.frequency.value=2150; b2.Q.value=1.9; b2.gain.value=2.6;
+      const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.Q.value=0.8;
+      const bpFreq=Math.min(4300,Math.max(2100,f*3.6));
+      lp.frequency.setValueAtTime(bpFreq*0.58,startTime);
+      lp.frequency.linearRampToValueAtTime(bpFreq,startTime+attack+dur*0.18);
+      lp.frequency.exponentialRampToValueAtTime(bpFreq*0.65,startTime+dur+release);
+      const env=ctx.createGain();
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*1.12,startTime+attack);
+      env.gain.linearRampToValueAtTime(vol*1.28,startTime+attack+(dur-attack)*0.35);
+      env.gain.exponentialRampToValueAtTime(vol*0.92,startTime+dur);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+dur+release);
+      const bowDur=Math.min(0.10,attack*1.2);
+      const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,bowDur,true);
+      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass'; nbp.frequency.value=Math.min(3400,Math.max(1500,f*2.4)); nbp.Q.value=1.9;
+      const ng=ctx.createGain();
+      ng.gain.setValueAtTime(0.0001,startTime);
+      ng.gain.linearRampToValueAtTime(vol*0.18,startTime+0.02);
+      ng.gain.exponentialRampToValueAtTime(0.0001,startTime+bowDur);
+      o1.connect(g1); o2.connect(g2); sub.connect(gs);
+      g1.connect(hp); g2.connect(hp); gs.connect(hp);
+      hp.connect(b1); b1.connect(b2); b2.connect(lp); lp.connect(env); env.connect(out);
+      n.connect(nbp); nbp.connect(ng); ng.connect(out);
+      const stopAt=startTime+dur+release+0.04;
+      o1.start(startTime); o2.start(startTime); sub.start(startTime); lfo.start(startTime); n.start(startTime);
+      o1.stop(stopAt); o2.stop(stopAt); sub.stop(stopAt); lfo.stop(stopAt); n.stop(startTime+bowDur+0.02);
+      return;
+    }
+    if(inst==='celesta'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator(), o3=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain(), g3=ctx.createGain();
+      o1.type='sine'; o2.type='sine'; o3.type='triangle';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f*2.002,startTime);
+      o3.frequency.setValueAtTime(f*4.0,startTime);
+      const d=Math.max(0.55,dur*1.25);
+      g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.12,startTime+0.008); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(vol*0.36,startTime+0.006); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+d*0.58);
+      g3.gain.setValueAtTime(0.0001,startTime); g3.gain.linearRampToValueAtTime(vol*0.14,startTime+0.004); g3.gain.exponentialRampToValueAtTime(0.0001,startTime+0.14);
+      o1.connect(g1); o2.connect(g2); o3.connect(g3);
+      g1.connect(out); g2.connect(out); g3.connect(out);
+      const stopAt=startTime+d+0.04;
+      o1.start(startTime); o2.start(startTime); o3.start(startTime);
+      o1.stop(stopAt); o2.stop(stopAt); o3.stop(startTime+0.18);
+      return;
+    }
+    if(inst==='chime'){
+      const ratios=[1,2.0,2.41,3.0];
+      const weights=[1.0,0.42,0.22,0.16];
+      const decays=[1.45,1.0,0.72,0.48];
+      const baseD=Math.max(0.75,dur*1.3);
+      ratios.forEach((r,idx)=>{
+        const o=ctx.createOscillator(), g=ctx.createGain();
+        o.type=idx===0?'sine':'triangle';
+        o.frequency.setValueAtTime(f*r,startTime);
+        const nd=baseD*decays[idx];
+        g.gain.setValueAtTime(0.0001,startTime);
+        g.gain.linearRampToValueAtTime(vol*weights[idx],startTime+0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001,startTime+nd);
+        o.connect(g); g.connect(out);
+        o.start(startTime); o.stop(startTime+nd+0.03);
+      });
+      return;
+    }
+    if(inst==='guzheng'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const lp=ctx.createBiquadFilter(), body=ctx.createBiquadFilter(), env=ctx.createGain();
+      o1.type='sawtooth'; o2.type='triangle';
+      // 輕微撥弦音高回滑（韻味）
+      o1.frequency.setValueAtTime(f*1.016,startTime);
+      o1.frequency.exponentialRampToValueAtTime(f,startTime+0.055);
+      o2.frequency.setValueAtTime(f*2.0,startTime);
+      const d=Math.max(0.65,dur*1.45);
+      lp.type='lowpass'; lp.Q.value=1.2;
+      lp.frequency.setValueAtTime(Math.min(5200,f*6.0),startTime);
+      lp.frequency.exponentialRampToValueAtTime(Math.max(680,f*1.5),startTime+d*0.75);
+      body.type='peaking'; body.frequency.value=880; body.Q.value=1.4; body.gain.value=3.0;
+      const g2=ctx.createGain(); g2.gain.value=0.35;
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*1.2,startTime+0.005);
+      env.gain.exponentialRampToValueAtTime(vol*0.26,startTime+0.24);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      o1.connect(lp); o2.connect(g2); g2.connect(lp);
+      lp.connect(body); body.connect(env); env.connect(out);
+      // 撥片瞬態
+      const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,0.032,false);
+      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass'; nbp.frequency.value=Math.min(4800,f*3.5); nbp.Q.value=2.0;
+      const ng=ctx.createGain();
+      ng.gain.setValueAtTime(vol*0.32,startTime);
+      ng.gain.exponentialRampToValueAtTime(0.0001,startTime+0.03);
+      n.connect(nbp); nbp.connect(ng); ng.connect(out);
+      o1.start(startTime); o2.start(startTime); n.start(startTime);
+      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04); n.stop(startTime+0.04);
+      return;
+    }
+    if(inst==='flute'||inst==='xiao'){
+      const isXiao=inst==='xiao';
+      const tone=isXiao?f*0.5:f; // 洞簫低八度更沉靜溫潤
+      const attack=isXiao?0.095:0.055;
+      const release=isXiao?0.22:0.15;
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain();
+      o1.type='sine'; o2.type='triangle';
+      o1.frequency.setValueAtTime(tone,startTime);
+      o2.frequency.setValueAtTime(tone*2.0,startTime);
+      g1.gain.value=isXiao?0.95:0.88;
+      g2.gain.value=isXiao?0.11:0.20;
+      const lfo=ctx.createOscillator(), lg=ctx.createGain();
+      lfo.type='sine';
+      lfo.frequency.setValueAtTime(isXiao?4.4:5.3,startTime);
+      lg.gain.setValueAtTime(0.0001,startTime);
+      if(dur>0.30){
+        lg.gain.setValueAtTime(0.0001,startTime+Math.min(0.14,dur*0.26));
+        lg.gain.linearRampToValueAtTime(tone*(isXiao?0.0045:0.0055),startTime+Math.min(0.32,dur*0.55));
+      }
+      lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
+      const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=isXiao?1850:3400;
+      const env=ctx.createGain();
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*(isXiao?1.55:1.25),startTime+attack);
+      env.gain.exponentialRampToValueAtTime(vol*(isXiao?1.15:0.95),startTime+dur);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+dur+release);
+      // 氣息聲（竹笛亮一點、洞簫溫厚一點）
+      const breathDur=Math.min(0.16,dur*0.45+0.05);
+      const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,breathDur,true);
+      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass';
+      nbp.frequency.value=isXiao?Math.min(1800,tone*2.2):Math.min(3600,tone*2.8);
+      nbp.Q.value=isXiao?1.4:2.2;
+      const ng=ctx.createGain();
+      ng.gain.setValueAtTime(0.0001,startTime);
+      ng.gain.linearRampToValueAtTime(vol*(isXiao?0.24:0.18),startTime+0.03);
+      ng.gain.exponentialRampToValueAtTime(0.0001,startTime+breathDur);
+      o1.connect(g1); o2.connect(g2); g1.connect(lp); g2.connect(lp); lp.connect(env); env.connect(out);
+      n.connect(nbp); nbp.connect(ng); ng.connect(out);
+      const stopAt=startTime+dur+release+0.04;
+      o1.start(startTime); o2.start(startTime); lfo.start(startTime); n.start(startTime);
+      o1.stop(stopAt); o2.stop(stopAt); lfo.stop(stopAt); n.stop(startTime+breathDur+0.02);
+      return;
+    }
+    if(inst==='harp'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const lp=ctx.createBiquadFilter(), env=ctx.createGain(), g2=ctx.createGain();
+      o1.type='triangle'; o2.type='sine';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f*2.0,startTime);
+      g2.gain.value=0.32;
+      const d=Math.max(0.85,dur*1.65);
+      lp.type='lowpass'; lp.Q.value=0.6;
+      lp.frequency.setValueAtTime(Math.min(4400,f*4.5),startTime);
+      lp.frequency.exponentialRampToValueAtTime(Math.max(580,f*1.35),startTime+d*0.7);
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*1.28,startTime+0.010);
+      env.gain.exponentialRampToValueAtTime(vol*0.28,startTime+0.32);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(env); env.connect(out);
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04);
+      return;
+    }
+    if(inst==='piano'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator(), o3=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain(), g3=ctx.createGain();
+      const lp=ctx.createBiquadFilter(), env=ctx.createGain();
+      o1.type='triangle'; o2.type='sine'; o3.type='sawtooth';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f,startTime); o2.detune.setValueAtTime(1.8,startTime);
+      o3.frequency.setValueAtTime(f,startTime);
+      g1.gain.value=0.68; g2.gain.value=0.45; g3.gain.value=0.18;
+      const d=Math.max(0.75,dur*1.55);
+      lp.type='lowpass'; lp.Q.value=0.7;
+      lp.frequency.setValueAtTime(Math.min(3600,f*4.2),startTime);
+      lp.frequency.exponentialRampToValueAtTime(Math.max(480,f*1.2),startTime+d*0.65);
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*1.32,startTime+0.009);
+      env.gain.exponentialRampToValueAtTime(vol*0.36,startTime+0.26);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      o1.connect(g1); o2.connect(g2); o3.connect(g3);
+      g1.connect(lp); g2.connect(lp); g3.connect(lp); lp.connect(env); env.connect(out);
+      o1.start(startTime); o2.start(startTime); o3.start(startTime);
+      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04); o3.stop(startTime+d+0.04);
+      return;
+    }
+    if(inst==='marimba'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain();
+      o1.type='sine'; o2.type='sine';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f*4.0,startTime); // 木片典型四倍泛音
+      const d=Math.max(0.28,Math.min(0.65,dur*0.95));
+      g1.gain.setValueAtTime(0.0001,startTime);
+      g1.gain.linearRampToValueAtTime(vol*1.45,startTime+0.004);
+      g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      g2.gain.setValueAtTime(0.0001,startTime);
+      g2.gain.linearRampToValueAtTime(vol*0.38,startTime+0.003);
+      g2.gain.exponentialRampToValueAtTime(0.0001,startTime+0.075);
+      o1.connect(g1); o2.connect(g2); g1.connect(out); g2.connect(out);
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(startTime+d+0.03); o2.stop(startTime+0.1);
+      return;
+    }
+    if(inst==='guitar'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const g2=ctx.createGain(), lp=ctx.createBiquadFilter(), body=ctx.createBiquadFilter(), env=ctx.createGain();
+      o1.type='sawtooth'; o2.type='triangle';
+      const tone=f>900?f*0.5:f;
+      o1.frequency.setValueAtTime(tone,startTime);
+      o2.frequency.setValueAtTime(tone,startTime);
+      g2.gain.value=0.45;
+      const d=Math.max(0.65,dur*1.45);
+      lp.type='lowpass'; lp.Q.value=0.9;
+      lp.frequency.setValueAtTime(Math.min(4200,tone*5.2),startTime);
+      lp.frequency.exponentialRampToValueAtTime(Math.max(520,tone*1.4),startTime+0.35);
+      body.type='peaking'; body.frequency.value=230; body.Q.value=1.5; body.gain.value=3.2;
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*1.22,startTime+0.006);
+      env.gain.exponentialRampToValueAtTime(vol*0.32,startTime+0.22);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(body); body.connect(env); env.connect(out);
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04);
+      return;
+    }
+    if(inst==='harpsichord'){
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain();
+      const bp=ctx.createBiquadFilter(), lp=ctx.createBiquadFilter(), env=ctx.createGain();
+      o1.type='sawtooth'; o2.type='square';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f*2.0,startTime);
+      g1.gain.value=0.58; g2.gain.value=0.18;
+      bp.type='peaking'; bp.frequency.value=1450; bp.Q.value=1.8; bp.gain.value=4.0;
+      lp.type='lowpass'; lp.frequency.value=Math.min(5400,f*6.0);
+      const d=Math.max(0.38,dur*1.05);
+      env.gain.setValueAtTime(0.0001,startTime);
+      env.gain.linearRampToValueAtTime(vol*0.95,startTime+0.003);
+      env.gain.exponentialRampToValueAtTime(vol*0.24,startTime+0.14);
+      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+      o1.connect(g1); o2.connect(g2); g1.connect(bp); g2.connect(bp); bp.connect(lp); lp.connect(env); env.connect(out);
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(startTime+d+0.03); o2.stop(startTime+d+0.03);
+      return;
+    }
+    // 預設：星光八音盒 (musicbox)
+    playBellPartial(ctx,out,f,startTime,Math.max(0.6,dur*1.2),vol*1.05,opts.ratio||2.003);
+    playBellPartial(ctx,out,f*3.0,startTime,Math.max(0.25,dur*0.45),vol*0.18,2.0);
+  }
+  function playLowPercussion(ctx, out, startTime, f0 = 135, f1 = 58, dur = 0.22, vol = 0.095) {
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.type='triangle';
+    o.frequency.setValueAtTime(f0,startTime);
+    o.frequency.exponentialRampToValueAtTime(f1,startTime+dur*0.7);
+    g.gain.setValueAtTime(0.0001,startTime);
+    g.gain.linearRampToValueAtTime(vol,startTime+0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+    o.connect(g);g.connect(out);
+    o.start(startTime);o.stop(startTime+dur+0.03);
+  }
+  function pickHolidayTrackIndex(key, count) {
+    if(count<=1)return 0;
+    const prev=holidayLastTrackMap.get(key);
+    let idx=Math.floor(Math.random()*count);
+    if(typeof prev==='number'&&idx===prev)idx=(idx+1+Math.floor(Math.random()*(count-1)))%count;
+    holidayLastTrackMap.set(key,idx);
+    return idx;
+  }
   function playHolidaySound(view, fullIntensity = true) {
     const ctx=getAudioCtx();
     if(!ctx||!view?.isHoliday)return;
     try {
-      const now=ctx.currentTime+0.08, out=getSoundMaster(ctx);
+      stopHolidayAudio();
+      const master=getSoundMaster(ctx);
+      const bus=ctx.createGain();
+      bus.gain.setValueAtTime(1.0,ctx.currentTime);
+      bus.connect(master);
+      holidayAudioBus=bus;
+
       const hid=view.holidayId||view.speciesId||'';
       const eff=view.effect||'none';
+      const key=HOLIDAY_INSTRUMENTS[hid]?hid
+        :eff==='snow'?'christmas'
+        :eff==='moonlight'?'mid_autumn'
+        :eff==='starlight'?'new_year'
+        :eff==='petals'?'valentine'
+        :eff==='lanterns'?'spring_festival'
+        :eff==='mist'?'dragon_boat'
+        :eff==='sunbeams'?'fathers_day'
+        :'christmas';
+      const instCfg=HOLIDAY_INSTRUMENTS[key]||{id:'celesta',reverb:0.24};
+      const rev=getHolidayReverb(ctx,master);
+      if(rev&&instCfg.reverb>0){
+        rev.gain.gain.setValueAtTime(instCfg.reverb,ctx.currentTime);
+        bus.connect(rev.conv);
+      }
+
+      const now=ctx.currentTime+0.04, out=bus;
       const isPeak=fullIntensity&&view.phase!=='prep';
-      const volScale=isPeak?1:0.68;
-      const playMotif=(notes,opts={})=>{
-        const step=opts.step||0.08, dur=opts.dur||0.72, vol=(opts.vol||0.058)*volScale, ratio=opts.ratio||2.0;
-        notes.forEach((freq,i)=>{
-          playBellPartial(ctx,out,freq,now+i*step,dur,vol*(i===notes.length-1?1.16:1),ratio);
+      const volScale=isPeak?1:0.78;
+      holidayActivePadMode=instCfg.id==='violin'?'strings':(instCfg.id==='chime'||instCfg.id==='harpsichord')?'organ':'warm';
+      const playSeq=(notes,opts={})=>{
+        const defDur=opts.dur||0.58, defVol=(opts.vol||0.056)*volScale, ratio=opts.ratio||2.0, oct=opts.oct||1;
+        const layers=instCfg.layers||[{id:instCfg.id,gain:1,oct:1}];
+        notes.forEach((n,i)=>{
+          const baseF=(Array.isArray(n)?n[0]:n.f)*oct;
+          const t=Array.isArray(n)?n[1]:n.t;
+          const d=Array.isArray(n)?(n[2]||defDur):(n.d||defDur);
+          const v=Array.isArray(n)?(n[3]?n[3]*volScale:defVol*(i===notes.length-1?1.15:1)):(n.v?n.v*volScale:defVol*(i===notes.length-1?1.15:1));
+          layers.forEach(layer=>{
+            if(layer.minDur&&d<layer.minDur)return;
+            const lf=baseF*(layer.oct||1);
+            const lt=now+t+(layer.delay||0);
+            const lv=v*(layer.gain||1);
+            playHolidayInstrumentNote(ctx,out,layer.id,lf,lt,d,lv,{ratio});
+          });
+          if(opts.doubleOct)playHolidayInstrumentNote(ctx,out,instCfg.id,baseF*2,now+t,d*0.95,v*0.28,{ratio});
         });
       };
 
-      if(hid==='christmas'||eff==='snow'){
-        // 聖誕節：冬夜鋼片琴與雪鈴和鳴
-        playMotif(isPeak?[659.25,987.77,830.61,1318.51,1661.22,1975.53]:[987.77,1318.51,1661.22],{step:0.072,dur:0.8,vol:0.056,ratio:3.0});
-      } else if(hid==='halloween'){
-        // 萬聖節：神秘木琴小調音型
-        playMotif(isPeak?[880.0,1046.5,1244.51,1174.66,830.61,880.0]:[880.0,1046.5,1244.51,1174.66],{step:0.088,dur:0.48,vol:0.058,ratio:2.75});
-      } else if(hid==='spring_festival'||hid==='lantern_festival'){
-        // 春節／元宵：慶典銅鐘＋五聲弦音
-        playMotif(isPeak?[783.99,880.0,1046.5,1174.66,1318.51,1567.98]:[783.99,1046.5,1318.51,1567.98],{step:0.074,dur:0.75,vol:0.06,ratio:2.0});
-        if(isPeak)playBellPartial(ctx,out,261.63,now,1.35,0.052,2.41);
-      } else if(hid==='mid_autumn'||eff==='moonlight'){
-        // 中秋節：月夜古箏五聲流水
-        playMotif(isPeak?[587.33,739.99,880.0,987.77,1174.66,1479.98]:[587.33,880.0,1174.66],{step:0.076,dur:0.9,vol:0.056,ratio:2.0});
-      } else if(hid==='new_year'||hid==='qixi'||eff==='starlight'){
-        // 元旦／七夕：星夜晶鈴琶音
-        playMotif(isPeak?[523.25,783.99,987.77,1174.66,1318.51,1975.53]:[783.99,1174.66,1567.98],{step:0.068,dur:0.86,vol:0.056,ratio:3.0});
-      } else if(hid==='valentine'||hid==='qingming'||hid==='mothers_day'||eff==='petals'){
-        // 情人節／清明／母親節：柔美花瓣八音盒
-        playMotif(isPeak?[698.46,880.0,1046.5,1318.51,1567.98,1760.0]:[698.46,1046.5,1567.98],{step:0.084,dur:0.8,vol:0.054,ratio:2.0});
-      } else {
-        // 端午／父親節及其他節日：暖陽大九和弦
-        playMotif(isPeak?[783.99,987.77,1174.66,1479.98,1567.98]:[783.99,1174.66,1567.98],{step:0.078,dur:0.74,vol:0.056,ratio:2.0});
-      }
+      const library={
+        christmas:[
+          // 1. Jingle Bells 叮叮噹（鋼片琴＋雪橇搖鈴）
+          ()=>{
+            playSeq([[659.25,0,.28],[659.25,.19,.28],[659.25,.38,.48],[659.25,.72,.28],[659.25,.91,.28],[659.25,1.10,.48],[659.25,1.44,.28],[783.99,1.62,.28],[523.25,1.80,.34],[587.33,2.02,.28],[659.25,2.18,1.05]],{oct:2,ratio:3.0,vol:0.056});
+            playSeq([[659.25,0,.3],[659.25,.38,.45],[659.25,.72,.3],[659.25,1.10,.45],[523.25,1.80,.4],[659.25,2.18,1.0]],{vol:0.032,ratio:2.0});
+            [0,.38,.72,1.10,1.44,1.80,2.18].forEach((t,i)=>playSleighShake(ctx,out,now+t,(i===6?0.06:0.04)*volScale,i===6?0.16:0.10));
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,2.6,0.024*volScale);
+          },
+          // 2. We Wish You a Merry Christmas（暖心八音盒）
+          ()=>{
+            playSeq([[523.25,0,.34],[698.46,.24,.3],[698.46,.48,.2],[783.99,.62,.2],[698.46,.76,.2],[659.25,.90,.2],[587.33,1.04,.34],[587.33,1.28,.34],[783.99,1.52,.34],[783.99,1.76,.2],[880,1.90,.2],[783.99,2.04,.2],[698.46,2.18,.2],[659.25,2.32,.34],[523.25,2.56,1.05]],{oct:2,ratio:2.002,vol:0.054});
+            playWarmPad(ctx,out,[174.61,261.63,349.23],now+0.08,1.5,0.023*volScale);
+            playWarmPad(ctx,out,[196.0,293.66,392.0],now+1.4,1.65,0.023*volScale);
+            playSleighShake(ctx,out,now,0.03*volScale,0.10);
+            playSleighShake(ctx,out,now+2.56,0.046*volScale,0.16);
+          },
+          // 3. Silent Night 平安夜（空靈鐘琴慢板）
+          ()=>{
+            playSeq([[783.99,0,.7],[880,.42,.35],[783.99,.66,.55],[659.25,1.02,1.05],[783.99,1.62,.7],[880,2.04,.35],[783.99,2.28,.55],[659.25,2.64,1.15]],{ratio:2.004,vol:0.058,doubleOct:true});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,3.2,0.024*volScale);
+          },
+          // 4. O Christmas Tree 聖誕樹（溫潤三拍鐘聲）
+          ()=>{
+            playSeq([[392.0,0,.35],[523.25,.24,.26],[523.25,.42,.26],[523.25,.60,.45],[587.33,.92,.28],[659.25,1.12,.26],[659.25,1.30,.26],[659.25,1.48,.55],[659.25,1.82,.26],[587.33,2.0,.26],[659.25,2.18,.28],[698.46,2.38,.45],[493.88,2.66,.35],[587.33,2.86,.35],[523.25,3.06,.95]],{oct:2,ratio:2.5,vol:0.052});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now+0.2,3.1,0.022*volScale);
+          },
+          // 5. 冬夜雪鈴短音（雪鈴＋教堂鐘聲）
+          ()=>{
+            playSleighShake(ctx,out,now,0.058*volScale,0.14);
+            playSleighShake(ctx,out,now+0.22,0.046*volScale,0.12);
+            playSeq([[1318.51,.04,.48],[1318.51,.22,.48],[1318.51,.40,.68],[1567.98,.62,.58],[1046.5,.78,1.0],[2093.0,.86,1.0]],{ratio:3.0,vol:0.058});
+            playWarmPad(ctx,out,[261.63,392.0,523.25],now+0.4,1.2,0.026*volScale);
+            playSleighShake(ctx,out,now+0.78,0.05*volScale,0.16);
+          }
+        ],
+        new_year:[
+          // 1. Auld Lang Syne 友誼萬歲開頭
+          ()=>{
+            playSeq([[392.0,0,.38],[523.25,.28,.5],[523.25,.66,.26],[523.25,.86,.45],[659.25,1.22,.45],[587.33,1.56,.42],[523.25,1.88,.3],[587.33,2.08,.45],[659.25,2.40,.5],[523.25,2.78,.95]],{oct:2,ratio:2.0,vol:0.055});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now+0.2,2.9,0.024*volScale);
+          },
+          // 2. 明亮鐘樓迎新連音（西敏寺鐘聲風）
+          ()=>{
+            playSeq([[659.25,0,.62],[523.25,.38,.62],[587.33,.76,.62],[392.0,1.14,1.05],[392.0,1.76,.62],[587.33,2.14,.62],[659.25,2.52,.62],[523.25,2.90,1.1]],{ratio:2.41,vol:0.058});
+            playBellPartial(ctx,out,261.63,now+2.9,1.35,0.045*volScale,2.0);
+          },
+          // 3. 星光倒數琶音
+          ()=>{
+            playSeq([[523.25,0,.32],[659.25,.14,.32],[783.99,.28,.36],[987.77,.42,.42],[1046.5,.58,.75],[1318.51,.72,.82],[1567.98,.86,.95],[2093.0,1.02,1.15]],{ratio:3.0,vol:0.056});
+            playWarmPad(ctx,out,[261.63,392.0,523.25],now+0.55,1.6,0.026*volScale);
+          },
+          // 4. 金色晨曦號角音型
+          ()=>{
+            playSeq([[523.25,0,.28],[523.25,.16,.24],[783.99,.32,.48],[659.25,.66,.28],[783.99,.84,.36],[1046.5,1.08,1.15]],{ratio:2.0,vol:0.058,doubleOct:true});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,2.0,0.026*volScale);
+          },
+          // 5. 清亮迎春八音盒
+          ()=>{
+            playSeq([[1046.5,0,.42],[1174.66,.16,.42],[1318.51,.32,.45],[1567.98,.52,.5],[1318.51,.76,.42],[1567.98,.96,.5],[2093.0,1.22,1.05]],{ratio:2.003,vol:0.054});
+          }
+        ],
+        spring_festival:[
+          // 1. 恭喜恭喜經典開頭
+          ()=>{
+            playSeq([[659.25,0,.32],[659.25,.18,.28],[587.33,.36,.28],[523.25,.54,.38],[659.25,.82,.32],[659.25,1.0,.28],[587.33,1.18,.28],[523.25,1.36,.42],[587.33,1.66,.3],[659.25,1.84,.3],[783.99,2.02,.52],[659.25,2.38,.36],[587.33,2.58,.36],[523.25,2.78,.95]],{ratio:2.0,vol:0.058});
+            [0,.82,1.66,2.78].forEach(t=>playLowPercussion(ctx,out,now+t,150,64,0.2,0.075*volScale));
+          },
+          // 2. 鑼鼓迎春銅鐘五聲
+          ()=>{
+            playLowPercussion(ctx,out,now,125,52,0.34,0.11*volScale);
+            playBellPartial(ctx,out,261.63,now,1.5,0.055*volScale,2.41);
+            playSeq([[783.99,.12,.45],[880,.28,.45],[1046.5,.44,.55],[1174.66,.64,.55],[1318.51,.84,.65],[1567.98,1.08,1.1]],{ratio:2.0,vol:0.058});
+          },
+          // 3. 迎春花輕快五聲音型
+          ()=>{
+            playSeq([[523.25,0,.26],[659.25,.16,.26],[783.99,.32,.34],[880,.52,.26],[783.99,.68,.26],[659.25,.84,.34],[783.99,1.06,.32],[1046.5,1.26,.45],[880,1.56,.28],[1046.5,1.76,.95]],{ratio:2.0,vol:0.056});
+            [0,.52,1.06,1.76].forEach(t=>playLowPercussion(ctx,out,now+t,140,62,0.18,0.068*volScale));
+          },
+          // 4. 新春祥雲上行琶音
+          ()=>{
+            playSeq([[523.25,0,.4],[587.33,.10,.4],[659.25,.20,.4],[783.99,.30,.45],[880,.40,.45],[1046.5,.52,.55],[1174.66,.64,.6],[1318.51,.76,.7],[1567.98,.90,1.05]],{ratio:2.002,vol:0.052});
+            playBellPartial(ctx,out,392.0,now+0.9,1.2,0.042*volScale,2.41);
+          },
+          // 5. 喜慶宮調鐘磬和鳴
+          ()=>{
+            playSeq([[783.99,0,.45],[1046.5,.22,.45],[1318.51,.44,.55],[1174.66,.74,.42],[1046.5,.96,.5],[1567.98,1.22,1.15]],{ratio:2.41,vol:0.056});
+            playWarmPad(ctx,out,[261.63,392.0,523.25],now,2.0,0.025*volScale);
+          }
+        ],
+        lantern_festival:[
+          // 1. 圓燈五聲流水
+          ()=>{
+            playSeq([[587.33,0,.42],[659.25,.18,.42],[783.99,.36,.48],[987.77,.58,.52],[1174.66,.82,.65],[987.77,1.10,.48],[1174.66,1.34,.95]],{ratio:2.0,vol:0.055});
+            playWarmPad(ctx,out,[293.66,440.0],now,2.0,0.022*volScale);
+          },
+          // 2. 夜市燈籠跳躍音型
+          ()=>{
+            playSeq([[783.99,0,.28],[880,.16,.28],[1046.5,.32,.36],[783.99,.56,.28],[1046.5,.72,.28],[1174.66,.88,.4],[1318.51,1.12,.55],[1567.98,1.38,.95]],{ratio:2.002,vol:0.054});
+          },
+          // 3. 湯圓暖月慢板
+          ()=>{
+            playSeq([[523.25,0,.6],[659.25,.34,.55],[783.99,.68,.6],[659.25,1.02,.52],[587.33,1.34,.58],[783.99,1.72,1.05]],{ratio:2.0,vol:0.056,doubleOct:true});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,2.5,0.024*volScale);
+          },
+          // 4. 花燈高照上行旋律
+          ()=>{
+            playSeq([[659.25,0,.35],[783.99,.18,.35],[987.77,.36,.42],[1174.66,.58,.48],[1318.51,.82,.6],[1567.98,1.08,1.0]],{ratio:3.0,vol:0.052});
+          },
+          // 5. 古風宮商角徵羽短曲
+          ()=>{
+            playSeq([[1046.5,0,.38],[880,.20,.38],[783.99,.40,.42],[659.25,.64,.42],[783.99,.88,.48],[1046.5,1.18,1.05]],{ratio:2.0,vol:0.055});
+            playBellPartial(ctx,out,261.63,now+1.18,1.2,0.04*volScale,2.41);
+          }
+        ],
+        valentine:[
+          // 1. 柔粉大七和弦圓舞曲
+          ()=>{
+            playSeq([[698.46,0,.42],[880,.26,.34],[1046.5,.52,.34],[1318.51,.78,.58],[1174.66,1.16,.4],[1046.5,1.42,.4],[1318.51,1.68,.95]],{ratio:2.0,vol:0.052});
+            playWarmPad(ctx,out,[174.61,220.0,329.63],now,2.3,0.024*volScale);
+          },
+          // 2. 心跳雙拍甜美音型
+          ()=>{
+            playSeq([[880,0,.34],[1046.5,.16,.42],[880,.46,.34],[1174.66,.62,.42],[1046.5,.92,.38],[1318.51,1.10,.95]],{ratio:2.002,vol:0.054});
+            playWarmPad(ctx,out,[261.63,329.63,440.0],now,1.9,0.022*volScale);
+          },
+          // 3. 玫瑰花瓣下行慢板
+          ()=>{
+            playSeq([[1760,0,.55],[1567.98,.28,.55],[1318.51,.56,.58],[1174.66,.86,.58],[1318.51,1.18,.6],[1567.98,1.52,1.0]],{ratio:2.003,vol:0.05});
+            playWarmPad(ctx,out,[261.63,349.23,440.0],now,2.2,0.022*volScale);
+          },
+          // 4. 星空告白琶音
+          ()=>{
+            playSeq([[523.25,0,.45],[659.25,.12,.45],[783.99,.24,.45],[987.77,.36,.52],[1318.51,.52,.72],[1567.98,.68,.85],[1975.53,.86,1.1]],{ratio:2.0,vol:0.05});
+          },
+          // 5. 溫柔豎琴雙聲部
+          ()=>{
+            playSeq([[698.46,0,.5],[1046.5,.2,.5],[1396.91,.4,.65],[1318.51,.72,.52],[1174.66,.96,.52],[1318.51,1.22,1.0]],{ratio:2.0,vol:0.052});
+            playSeq([[349.23,0,.9],[440,.72,.9]],{vol:0.032});
+          }
+        ],
+        qingming:[
+          // 1. 落櫻五聲泛音
+          ()=>{
+            playSeq([[1174.66,0,.58],[1046.5,.32,.52],[880,.64,.58],[783.99,.98,.58],[880,1.32,.95]],{ratio:2.0,vol:0.05});
+            playWarmPad(ctx,out,[293.66,440.0],now,2.1,0.02*volScale);
+          },
+          // 2. 細雨古箏輕撥
+          ()=>{
+            playSeq([[587.33,0,.45],[783.99,.18,.45],[880,.36,.48],[1174.66,.58,.62],[1046.5,.88,.48],[880,1.12,.52],[783.99,1.38,.95]],{ratio:2.0,vol:0.05});
+          },
+          // 3. 思念小調八音盒
+          ()=>{
+            playSeq([[880,0,.55],[1046.5,.32,.48],[987.77,.62,.48],[880,.92,.58],[659.25,1.24,.68],[880,1.62,1.05]],{ratio:2.003,vol:0.05});
+            playWarmPad(ctx,out,[220.0,261.63,329.63],now,2.4,0.022*volScale);
+          },
+          // 4. 初春微風長音和鳴
+          ()=>{
+            playSeq([[523.25,0,.7],[659.25,.35,.7],[783.99,.7,.75],[1046.5,1.1,1.15]],{ratio:2.0,vol:0.052,doubleOct:true});
+            playWarmPad(ctx,out,[261.63,392.0],now,2.2,0.022*volScale);
+          },
+          // 5. 山谷清笛悠揚音型
+          ()=>{
+            playSeq([[659.25,0,.5],[783.99,.28,.45],[880,.56,.58],[1174.66,.92,.65],[987.77,1.26,.55],[1174.66,1.56,1.0]],{ratio:2.0,vol:0.052});
+          }
+        ],
+        mothers_day:[
+          // 1. 搖籃曲溫柔三拍子
+          ()=>{
+            playSeq([[659.25,0,.38],[659.25,.24,.32],[783.99,.48,.62],[659.25,.92,.38],[659.25,1.16,.32],[783.99,1.40,.62],[659.25,1.84,.34],[783.99,2.04,.34],[1046.5,2.24,.72],[987.77,2.70,.38],[880,2.94,.95]],{ratio:2.0,vol:0.052});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,3.2,0.023*volScale);
+          },
+          // 2. 暖心八音盒慢板
+          ()=>{
+            playSeq([[523.25,0,.48],[659.25,.26,.44],[783.99,.52,.5],[880,.82,.48],[783.99,1.10,.48],[659.25,1.38,.52],[523.25,1.68,1.05]],{oct:2,ratio:2.002,vol:0.05});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,2.4,0.022*volScale);
+          },
+          // 3. 康乃馨陽光琶音
+          ()=>{
+            playSeq([[698.46,0,.4],[880,.16,.4],[1046.5,.32,.45],[1318.51,.50,.55],[1567.98,.72,.68],[1760,.96,1.05]],{ratio:2.0,vol:0.052});
+            playWarmPad(ctx,out,[174.61,261.63,349.23],now,1.9,0.024*volScale);
+          },
+          // 4. 懷抱低音暖墊和弦
+          ()=>{
+            playWarmPad(ctx,out,[261.63,329.63,392.0,493.88],now,2.2,0.025*volScale);
+            playSeq([[1046.5,.18,.58],[1174.66,.52,.52],[1318.51,.84,.68],[1567.98,1.22,1.1]],{ratio:2.0,vol:0.05});
+          },
+          // 5. 晨光致謝旋律
+          ()=>{
+            playSeq([[783.99,0,.4],[880,.22,.36],[1046.5,.44,.52],[987.77,.78,.4],[880,1.0,.4],[1046.5,1.24,1.05]],{ratio:2.0,vol:0.054});
+          }
+        ],
+        dragon_boat:[
+          // 1. 龍舟鼓點＋五聲齊鳴
+          ()=>{
+            [0,.22,.44,.72].forEach((t,i)=>playLowPercussion(ctx,out,now+t,i===3?155:125,58,0.2,0.095*volScale));
+            playSeq([[587.33,.12,.3],[783.99,.28,.3],[880,.44,.36],[1046.5,.72,.48],[1174.66,.96,.95]],{ratio:2.0,vol:0.056});
+          },
+          // 2. 艾草清風笛音型
+          ()=>{
+            playSeq([[659.25,0,.4],[783.99,.22,.38],[987.77,.44,.48],[1174.66,.74,.52],[987.77,1.06,.44],[783.99,1.32,.95]],{ratio:2.0,vol:0.054});
+          },
+          // 3. 江畔水波琶音
+          ()=>{
+            playSeq([[523.25,0,.38],[659.25,.14,.38],[783.99,.28,.42],[987.77,.42,.46],[1174.66,.58,.52],[1318.51,.74,.6],[1567.98,.92,1.0]],{ratio:2.0,vol:0.05});
+          },
+          // 4. 夏日鐘磬短曲
+          ()=>{
+            playLowPercussion(ctx,out,now,130,56,0.24,0.08*volScale);
+            playSeq([[783.99,.04,.48],[1046.5,.28,.48],[1174.66,.52,.52],[1567.98,.82,1.05]],{ratio:2.41,vol:0.056});
+          },
+          // 5. 菖蒲翠影悠揚旋律
+          ()=>{
+            playSeq([[587.33,0,.45],[739.99,.22,.42],[880,.44,.5],[1174.66,.76,.62],[1479.98,1.08,1.05]],{ratio:2.0,vol:0.052});
+          }
+        ],
+        fathers_day:[
+          // 1. 向日葵陽光進行曲
+          ()=>{
+            playSeq([[523.25,0,.3],[659.25,.18,.3],[783.99,.36,.42],[1046.5,.64,.48],[880,.94,.32],[1046.5,1.14,.95]],{ratio:2.0,vol:0.058});
+            [0,.36,.64,1.14].forEach(t=>playLowPercussion(ctx,out,now+t,135,60,0.18,0.07*volScale));
+          },
+          // 2. 低音木琴沉穩音型
+          ()=>{
+            playSeq([[392.0,0,.42],[493.88,.20,.42],[587.33,.40,.45],[783.99,.66,.55],[987.77,.94,.95]],{ratio:2.0,vol:0.06,doubleOct:true});
+          },
+          // 3. 暖陽九和弦鐘聲
+          ()=>{
+            playWarmPad(ctx,out,[196.0,293.66,392.0],now,2.1,0.028*volScale);
+            playSeq([[783.99,.06,.5],[987.77,.24,.5],[1174.66,.42,.56],[1479.98,.64,.68],[1567.98,.92,1.05]],{ratio:2.0,vol:0.054});
+          },
+          // 4. 厚實慢板致敬
+          ()=>{
+            playSeq([[523.25,0,.55],[659.25,.32,.52],[783.99,.64,.62],[659.25,.98,.48],[783.99,1.26,1.05]],{ratio:2.0,vol:0.056});
+            playWarmPad(ctx,out,[261.63,329.63,392.0],now,2.3,0.026*volScale);
+          },
+          // 5. 盛夏晴空明亮琶音
+          ()=>{
+            playSeq([[587.33,0,.35],[739.99,.14,.35],[880,.28,.4],[1174.66,.44,.48],[1318.51,.62,.55],[1479.98,.82,1.05]],{ratio:2.0,vol:0.054});
+          }
+        ],
+        qixi:[
+          // 1. 銀河星塵琶音
+          ()=>{
+            playSeq([[523.25,0,.45],[783.99,.12,.45],[987.77,.24,.48],[1174.66,.36,.52],[1318.51,.50,.6],[1975.53,.66,1.15]],{ratio:3.0,vol:0.052});
+          },
+          // 2. 鵲橋古箏五聲上行
+          ()=>{
+            playSeq([[587.33,0,.4],[659.25,.14,.4],[880,.28,.45],[987.77,.42,.48],[1174.66,.58,.58],[1318.51,.74,.68],[1760,.94,1.1]],{ratio:2.0,vol:0.052});
+          },
+          // 3. 夏夜雙星對話音型
+          ()=>{
+            playSeq([[1318.51,0,.45],[1567.98,.22,.45],[1975.53,.46,.55],[1567.98,.82,.45],[1318.51,1.04,.48],[1975.53,1.32,1.05]],{ratio:3.0,vol:0.05});
+            playWarmPad(ctx,out,[261.63,392.0,493.88],now,2.2,0.02*volScale);
+          },
+          // 4. 紫桔梗微光八音盒
+          ()=>{
+            playSeq([[987.77,0,.42],[1174.66,.2,.42],[1479.98,.42,.52],[1318.51,.72,.45],[1479.98,.96,.52],[1975.53,1.26,1.05]],{ratio:2.004,vol:0.05});
+          },
+          // 5. 月下誓約空靈和弦
+          ()=>{
+            playWarmPad(ctx,out,[293.66,440.0,587.33],now,2.4,0.022*volScale);
+            playSeq([[1174.66,.12,.6],[1318.51,.44,.58],[1479.98,.78,.7],[1760,1.14,1.15]],{ratio:2.0,vol:0.052});
+          }
+        ],
+        mid_autumn:[
+          // 1. 明月幾時有風格宮調音型
+          ()=>{
+            playSeq([[587.33,0,.42],[739.99,.24,.38],[880,.48,.48],[1174.66,.80,.55],[987.77,1.14,.42],[880,1.38,.48],[739.99,1.66,.46],[880,1.94,1.05]],{ratio:2.0,vol:0.054});
+            playWarmPad(ctx,out,[293.66,440.0],now,2.8,0.022*volScale);
+          },
+          // 2. 桂花飄香五聲流水
+          ()=>{
+            playSeq([[587.33,0,.42],[739.99,.16,.42],[880,.32,.46],[987.77,.48,.5],[1174.66,.66,.62],[1479.98,.88,1.05]],{ratio:2.0,vol:0.054});
+          },
+          // 3. 團圓圓舞五聲音型
+          ()=>{
+            playSeq([[880,0,.38],[1046.5,.24,.34],[1174.66,.48,.48],[1046.5,.80,.34],[880,1.04,.38],[1318.51,1.30,1.05]],{ratio:2.0,vol:0.054});
+            playWarmPad(ctx,out,[261.63,392.0],now,2.2,0.022*volScale);
+          },
+          // 4. 銀盤映水慢板
+          ()=>{
+            playSeq([[1479.98,0,.55],[1174.66,.32,.52],[987.77,.64,.55],[880,.96,.58],[1174.66,1.34,1.05]],{ratio:2.002,vol:0.052});
+          },
+          // 5. 玉兔清脆鐘磬短曲
+          ()=>{
+            playSeq([[783.99,0,.45],[1174.66,.22,.45],[1318.51,.44,.52],[1567.98,.72,1.05]],{ratio:2.41,vol:0.056});
+            playBellPartial(ctx,out,293.66,now+0.72,1.25,0.04*volScale,2.0);
+          }
+        ],
+        halloween:[
+          // 1. 怪奇南瓜木琴小調
+          ()=>{
+            playSeq([[880,0,.3],[1046.5,.16,.28],[1244.51,.32,.34],[1174.66,.54,.3],[1046.5,.70,.28],[830.61,.88,.38],[880,1.16,.78]],{ratio:2.75,vol:0.058});
+            [0,.54,1.16].forEach(t=>playLowPercussion(ctx,out,now+t,110,48,0.18,0.075*volScale));
+          },
+          // 2. 月夜蝙蝠滑音琶音
+          ()=>{
+            playSeq([[659.25,0,.32],[783.99,.12,.32],[987.77,.24,.34],[1244.51,.36,.38],[1567.98,.50,.48],[1479.98,.68,.42],[1244.51,.84,.82]],{ratio:2.75,vol:0.054});
+          },
+          // 3. 神秘鐘樓減七和弦
+          ()=>{
+            playSeq([[440,0,.6],[523.25,.24,.6],[622.25,.48,.6],[739.99,.72,.68],[880,1.04,.95]],{ratio:2.41,vol:0.056});
+            playWarmPad(ctx,out,[220.0,311.13],now,2.0,0.025*volScale);
+          },
+          // 4. 搞怪糖果跳音
+          ()=>{
+            playSeq([[1046.5,0,.22],[830.61,.16,.22],[1046.5,.32,.22],[830.61,.48,.22],[1174.66,.68,.32],[1244.51,.88,.32],[1046.5,1.10,.72]],{ratio:2.75,vol:0.056});
+          },
+          // 5. 魔法掃帚低音行進
+          ()=>{
+            playSeq([[440,0,.36],[466.16,.24,.36],[493.88,.48,.36],[523.25,.72,.42],[622.25,1.0,.48],[523.25,1.26,.36],[440,1.48,.9]],{ratio:2.0,vol:0.058,doubleOct:true});
+          }
+        ]
+      };
+
+      const tracks=library[key];
+      const idx=pickHolidayTrackIndex(key,tracks.length);
+      tracks[idx]();
     } catch {}
   }
   function playVisitorChimeSound() {
@@ -2221,6 +3934,149 @@ window.installExpiry110 = function (app) {
         [1046.5,1318.51,1567.98,2093.0,2637.02].forEach((f,i)=>{
           playBellPartial(ctx,out,f,now+0.19+i*0.058,0.78,i>=3?0.042:0.046,2.002);
         });
+      } else if(visitorId==='formosan_magpie'){
+        // 台灣藍鵲：活潑清脆的「嘎～嘎～嘎」帶鼻音滑音
+        [{t:0,f0:1680,f1:1180,d:0.13},{t:0.15,f0:1760,f1:1220,d:0.12},{t:0.29,f0:1880,f1:1320,d:0.15}].forEach(c=>{
+          const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
+          osc.type='sawtooth';
+          osc.frequency.setValueAtTime(c.f0,now+c.t);
+          osc.frequency.exponentialRampToValueAtTime(c.f1,now+c.t+c.d);
+          bp.type='bandpass';bp.frequency.setValueAtTime(1450,now+c.t);bp.Q.value=3.2;
+          g.gain.setValueAtTime(0.0001,now+c.t);
+          g.gain.linearRampToValueAtTime(0.048,now+c.t+0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001,now+c.t+c.d+0.02);
+          osc.connect(bp);bp.connect(g);g.connect(out);
+          osc.start(now+c.t);osc.stop(now+c.t+c.d+0.03);
+        });
+      } else if(visitorId==='mikado_pheasant'){
+        // 台灣帝雉：低柔「咕－咕－咕」喉音共鳴
+        [0,0.16,0.32].forEach((t,i)=>{
+          const osc=ctx.createOscillator(), lp=ctx.createBiquadFilter(), g=ctx.createGain();
+          osc.type='triangle';
+          osc.frequency.setValueAtTime(340+i*18,now+t);
+          osc.frequency.exponentialRampToValueAtTime(240,now+t+0.11);
+          lp.type='lowpass';lp.frequency.setValueAtTime(680,now+t);
+          g.gain.setValueAtTime(0.0001,now+t);
+          g.gain.linearRampToValueAtTime(0.085,now+t+0.018);
+          g.gain.exponentialRampToValueAtTime(0.0001,now+t+0.13);
+          osc.connect(lp);lp.connect(g);g.connect(out);
+          osc.start(now+t);osc.stop(now+t+0.14);
+        });
+      } else if(visitorId==='swinhoes_pheasant'){
+        // 藍腹鷳：溫潤「咯、咯、咯」中低音共鳴短鳴
+        [0,0.14,0.28].forEach((t,i)=>{
+          const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
+          osc.type='sawtooth';
+          osc.frequency.setValueAtTime(420+i*25,now+t);
+          osc.frequency.exponentialRampToValueAtTime(310,now+t+0.095);
+          bp.type='bandpass';bp.frequency.setValueAtTime(620,now+t);bp.Q.value=4.0;
+          g.gain.setValueAtTime(0.0001,now+t);
+          g.gain.linearRampToValueAtTime(0.068,now+t+0.014);
+          g.gain.exponentialRampToValueAtTime(0.0001,now+t+0.11);
+          osc.connect(bp);bp.connect(g);g.connect(out);
+          osc.start(now+t);osc.stop(now+t+0.12);
+        });
+      } else if(visitorId==='taiwan_barbet'){
+        // 五色鳥：經典木魚般「郭、郭、郭、郭」敲擊鳴叫
+        [0,0.135,0.27,0.405].forEach((t)=>{
+          const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
+          osc.type='sine';
+          osc.frequency.setValueAtTime(790,now+t);
+          osc.frequency.exponentialRampToValueAtTime(640,now+t+0.085);
+          bp.type='bandpass';bp.frequency.setValueAtTime(740,now+t);bp.Q.value=5.2;
+          g.gain.setValueAtTime(0.0001,now+t);
+          g.gain.linearRampToValueAtTime(0.092,now+t+0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001,now+t+0.11);
+          osc.connect(bp);bp.connect(g);g.connect(out);
+          osc.start(now+t);osc.stop(now+t+0.12);
+        });
+      } else if(visitorId==='taiwan_yuhina'){
+        // 冠羽畫眉：俏皮「吐～米～酒～」上揚三音節鳥鳴
+        [{t:0,f0:1950,f1:2200,d:0.085},{t:0.10,f0:2250,f1:2680,d:0.085},{t:0.20,f0:2650,f1:3420,d:0.15}].forEach(c=>{
+          const osc=ctx.createOscillator(), g=ctx.createGain();
+          osc.type='sine';
+          osc.frequency.setValueAtTime(c.f0,now+c.t);
+          osc.frequency.exponentialRampToValueAtTime(c.f1,now+c.t+c.d);
+          g.gain.setValueAtTime(0.0001,now+c.t);
+          g.gain.linearRampToValueAtTime(0.052,now+c.t+0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001,now+c.t+c.d+0.02);
+          osc.connect(g);g.connect(out);
+          osc.start(now+c.t);osc.stop(now+c.t+c.d+0.03);
+        });
+      } else if(visitorId==='flamecrest'){
+        // 火冠戴菊鳥：極細緻高音「唧－唧－唧－哩」迷你顫鳴
+        [0,0.065,0.13,0.195,0.26].forEach((t,i)=>{
+          const osc=ctx.createOscillator(), g=ctx.createGain();
+          osc.type='sine';
+          osc.frequency.setValueAtTime(3800+(i%2)*420,now+t);
+          osc.frequency.exponentialRampToValueAtTime(4450-(i%2)*350,now+t+0.05);
+          g.gain.setValueAtTime(0.0001,now+t);
+          g.gain.linearRampToValueAtTime(0.032,now+t+0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001,now+t+0.06);
+          osc.connect(g);g.connect(out);
+          osc.start(now+t);osc.stop(now+t+0.065);
+        });
+      } else if(visitorId==='taiwan_sika'){
+        // 台灣梅花鹿：可愛輕柔的「咪～」鼻音短鳴
+        const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
+        osc.type='triangle';
+        osc.frequency.setValueAtTime(640,now);
+        osc.frequency.exponentialRampToValueAtTime(980,now+0.09);
+        osc.frequency.exponentialRampToValueAtTime(760,now+0.26);
+        bp.type='bandpass';bp.frequency.setValueAtTime(1100,now);bp.Q.value=2.8;
+        g.gain.setValueAtTime(0.0001,now);
+        g.gain.linearRampToValueAtTime(0.072,now+0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001,now+0.30);
+        osc.connect(bp);bp.connect(g);g.connect(out);
+        osc.start(now);osc.stop(now+0.32);
+      } else if(visitorId==='taiwan_bear'){
+        // 台灣黑熊：軟萌低沉「嗯～呼～」鼻息輕哼
+        const osc=ctx.createOscillator(), lp=ctx.createBiquadFilter(), g=ctx.createGain();
+        osc.type='sawtooth';
+        osc.frequency.setValueAtTime(185,now);
+        osc.frequency.exponentialRampToValueAtTime(225,now+0.12);
+        osc.frequency.exponentialRampToValueAtTime(145,now+0.32);
+        lp.type='lowpass';lp.frequency.setValueAtTime(420,now);lp.Q.value=1.8;
+        g.gain.setValueAtTime(0.0001,now);
+        g.gain.linearRampToValueAtTime(0.078,now+0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001,now+0.36);
+        osc.connect(lp);lp.connect(g);g.connect(out);
+        osc.start(now);osc.stop(now+0.38);
+      } else if(visitorId==='formosan_serow'){
+        // 台灣長鬃山羊：輕快「咩～」微顫羊鳴
+        const osc=ctx.createOscillator(), lfo=ctx.createOscillator(), lfoGain=ctx.createGain();
+        const bp=ctx.createBiquadFilter(), g=ctx.createGain();
+        osc.type='sawtooth';
+        osc.frequency.setValueAtTime(520,now);
+        osc.frequency.exponentialRampToValueAtTime(440,now+0.28);
+        lfo.type='sine';lfo.frequency.setValueAtTime(16,now);
+        lfoGain.gain.setValueAtTime(22,now);
+        lfo.connect(lfoGain);lfoGain.connect(osc.frequency);
+        bp.type='bandpass';bp.frequency.setValueAtTime(880,now);bp.Q.value=3.2;
+        g.gain.setValueAtTime(0.0001,now);
+        g.gain.linearRampToValueAtTime(0.056,now+0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001,now+0.30);
+        osc.connect(bp);bp.connect(g);g.connect(out);
+        osc.start(now);lfo.start(now);osc.stop(now+0.32);lfo.stop(now+0.32);
+      } else if(visitorId==='swallowtail_tw'){
+        // 台灣寬尾鳳蝶：絲綢般輕柔拍翅聲 + 花露水滴音
+        const n=ctx.createBufferSource();
+        n.buffer=createNoiseBuffer(ctx,0.34,true);
+        const bp=ctx.createBiquadFilter(), ng=ctx.createGain();
+        bp.type='bandpass';bp.frequency.setValueAtTime(1250,now);bp.frequency.exponentialRampToValueAtTime(2600,now+0.26);bp.Q.value=1.8;
+        ng.gain.setValueAtTime(0.0001,now);ng.gain.linearRampToValueAtTime(0.032,now+0.05);ng.gain.exponentialRampToValueAtTime(0.0001,now+0.32);
+        n.connect(bp);bp.connect(ng);ng.connect(out);n.start(now);n.stop(now+0.34);
+        [1567.98,1975.53,2349.32].forEach((f,i)=>{
+          const d=ctx.createOscillator(), dg=ctx.createGain(), t=now+0.08+i*0.08;
+          d.type='sine';
+          d.frequency.setValueAtTime(f*0.85,t);
+          d.frequency.exponentialRampToValueAtTime(f,t+0.055);
+          dg.gain.setValueAtTime(0.0001,t);
+          dg.gain.linearRampToValueAtTime(0.034,t+0.01);
+          dg.gain.exponentialRampToValueAtTime(0.0001,t+0.18);
+          d.connect(dg);dg.connect(out);
+          d.start(t);d.stop(t+0.20);
+        });
       } else {
         playVisitorChimeSound();
       }
@@ -2233,7 +4089,11 @@ window.installExpiry110 = function (app) {
         'visitor-flutter',
         'visitor-anim-honeybee','visitor-anim-ladybug','visitor-anim-blue_butterfly',
         'visitor-anim-white_eye','visitor-anim-firefly','visitor-anim-tree_frog',
-        'visitor-anim-luna_moth','visitor-anim-golden_finch'
+        'visitor-anim-luna_moth','visitor-anim-golden_finch',
+        'visitor-anim-formosan_magpie','visitor-anim-mikado_pheasant','visitor-anim-swinhoes_pheasant',
+        'visitor-anim-taiwan_barbet','visitor-anim-taiwan_yuhina','visitor-anim-flamecrest',
+        'visitor-anim-taiwan_sika','visitor-anim-taiwan_bear','visitor-anim-formosan_serow',
+        'visitor-anim-swallowtail_tw'
       ];
       anchorEl.classList.remove(...allAnimClasses);
       void anchorEl.offsetWidth;
@@ -2421,12 +4281,61 @@ window.installExpiry110 = function (app) {
       bg?.classList.remove('watering-pulse');
     },fullWatering?3000:2400);
   }
-  function handlePlantWaterTap() {
+  const CROP_CONFIRM_AUTO_HIDE_MS=4500;
+  const CROP_CONFIRM_FADE_MS=650;
+  function createCropConfirmController(btnId, labelId, onConfirm) {
+    let autoHideTimer=null, fadeTimer=null;
+    const clearTimers=()=>{
+      if(autoHideTimer){clearTimeout(autoHideTimer);autoHideTimer=null;}
+      if(fadeTimer){clearTimeout(fadeTimer);fadeTimer=null;}
+    };
+    const hide=(immediate=false)=>{
+      clearTimers();
+      const btn=$(btnId);
+      if(!btn||btn.hidden)return;
+      if(immediate){
+        btn.classList.remove('is-entering','is-leaving');
+        btn.hidden=true;
+        return;
+      }
+      if(btn.classList.contains('is-leaving'))return;
+      btn.classList.remove('is-entering');
+      btn.classList.add('is-leaving');
+      fadeTimer=setTimeout(()=>{
+        btn.hidden=true;
+        btn.classList.remove('is-leaving');
+        fadeTimer=null;
+      },CROP_CONFIRM_FADE_MS);
+    };
+    const show=(labelText='確認更換')=>{
+      const btn=$(btnId), lbl=$(labelId);
+      if(!btn)return;
+      clearTimers();
+      if(lbl&&!lbl.querySelector('span'))lbl.textContent=labelText;
+      btn.setAttribute('aria-label',labelText);
+      btn.hidden=false;
+      btn.classList.remove('is-leaving','is-entering');
+      void btn.offsetWidth;
+      btn.classList.add('is-entering');
+      autoHideTimer=setTimeout(()=>hide(false),CROP_CONFIRM_AUTO_HIDE_MS);
+    };
+    const btnEl=$(btnId);
+    if(btnEl){
+      btnEl.onclick=e=>{
+        e.stopPropagation();
+        if(btnEl.hidden||btnEl.classList.contains('is-leaving'))return;
+        hide(false);
+        onConfirm();
+      };
+    }
+    return {show,hide,isVisible:()=>{const b=$(btnId);return !!(b&&!b.hidden&&!b.classList.contains('is-leaving'));}};
+  }
+  function executePlantWater() {
     if(!B)return;
     const state=loadBotanicalState(), today=app.today(), dev=loadBotanicalDev();
     const beforeView=B.describeView(state,today);
     const res=B.waterToday(state,today,{unlimited:dev.unlocked&&dev.unlimited});
-    const afterView=res.watered?B.describeView(res.state,today):beforeView;
+    const afterView=applyDevHolidayPreview(res.watered?B.describeView(res.state,today):beforeView,dev);
     if(res.watered){
       saveBotanicalState(res.state);
       if(navigator.vibrate)try{navigator.vibrate([14,35,10]);}catch{}
@@ -2434,14 +4343,38 @@ window.installExpiry110 = function (app) {
       renderBotanical(growFrom);
       app.syncWateringReminder?.();
     }
-    playWaterSound(res.watered);
     if(afterView.isHoliday){
       playHolidaySound(afterView,res.watered||afterView.stage==='full_bloom'||afterView.stage==='afterglow');
-    } else if(afterView.days>=14||afterView.stage==='full_bloom'){
-      playFullBloomSound(res.watered);
+    } else {
+      playWaterSound(res.watered);
+      if(afterView.days>=14||afterView.stage==='full_bloom'){
+        playFullBloomSound(res.watered);
+      }
     }
     triggerWaterSplashEffect(res.watered);
     if(res.message)app.toast(res.message);
+  }
+  const homeCropConfirm=createCropConfirmController('btnConfirmCropSwitch','cropConfirmLabel',executePlantWater);
+  function handlePlantWaterTap() {
+    if(!B)return;
+    const state=loadBotanicalState(), today=app.today(), dev=loadBotanicalDev();
+    const beforeView=B.describeView(state,today);
+    const previewView=applyDevHolidayPreview(beforeView,dev);
+    const canSwitchNow=beforeView.pendingHolidaySwitch||(!beforeView.isHoliday&&state.days>=14&&(beforeView.canWaterNow||(dev.unlocked&&dev.unlimited)));
+    if(canSwitchNow){
+      homeCropConfirm.show('確認更換');
+      if(navigator.vibrate)try{navigator.vibrate(10);}catch{}
+      if(previewView.isHoliday){
+        playHolidaySound(previewView,true);
+      } else {
+        playWaterSound(false);
+        playFullBloomSound(true);
+      }
+      triggerWaterSplashEffect(false);
+      return;
+    }
+    homeCropConfirm.hide(true);
+    executePlantWater();
   }
   if($('homeBotanicalBg')){
     $('homeBotanicalBg').onclick=handlePlantWaterTap;
@@ -3860,8 +5793,11 @@ window.installExpiry110 = function (app) {
       else if(view.wateredByToday.length===1)copy.textContent=`${view.wateredByToday[0].name}今日已澆水（${view.progress}/${view.maxProgress}），另一位成員同日澆水可觸發暖陽加成。`;
       else copy.textContent=`點擊右側「${view.plantName}」即可澆水（進度 ${view.progress}/${view.maxProgress}），兩人同日澆水享暖陽加成。`;
     }
+    if(view.progress<view.maxProgress||!connection){
+      sharedCropConfirm.hide(true);
+    }
   }
-  function handleSharedPlantWater() {
+  function executeSharedPlantWater() {
     if(!B)return;
     if(!connection){openShared();app.toast('建立或加入共享空間後，即可和成員一起澆水培育植物');return;}
     const today=app.today(), me=editorIdentity(), dev=loadBotanicalDev();
@@ -3883,6 +5819,25 @@ window.installExpiry110 = function (app) {
     if(res?.justBloomed)playFullBloomSound(true);
     triggerSharedWaterSplashEffect(!!res?.watered);
     if(res?.message)app.toast(res.message);
+  }
+  const sharedCropConfirm=createCropConfirmController('btnSharedConfirmCropSwitch','sharedCropConfirmLabel',executeSharedPlantWater);
+  function handleSharedPlantWater() {
+    if(!B)return;
+    if(!connection){openShared();app.toast('建立或加入共享空間後，即可和成員一起澆水培育植物');return;}
+    const today=app.today(), me=editorIdentity(), dev=loadBotanicalDev();
+    const beforeSharedView=B.describeSharedGardenView(sharedData.sharedGarden||B.createDefaultSharedGarden(),today);
+    const iWateredToday=beforeSharedView.wateredByToday.some(m=>m.id===me.id);
+    const canSwitchNow=beforeSharedView.progress>=beforeSharedView.maxProgress&&(!iWateredToday||(dev.unlocked&&dev.unlimited));
+    if(canSwitchNow){
+      sharedCropConfirm.show('確認更換');
+      if(navigator.vibrate)try{navigator.vibrate(10);}catch{}
+      playWaterSound(false);
+      playFullBloomSound(true);
+      triggerSharedWaterSplashEffect(false);
+      return;
+    }
+    sharedCropConfirm.hide(true);
+    executeSharedPlantWater();
   }
   function openSharedGardenSpecimen(sp, rec, locked = false) {
     if(!B||!sp)return;

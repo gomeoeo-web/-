@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1OuFnZ31Yh5JFiXvMGpMCSKX4wgnMiHOmfJIwxm9dHg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-84OGbxZhUiWgN7xPUmH8gWo3uUj1+jW904a3yplmAJY=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1OuFnZ31Yh5JFiXvMGpMCSKX4wgnMiHOmfJIwxm9dHg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-IVvppZG31N0IJ3TmEIXYjHqgDkLkwC0CbzM4BhhOXbE=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -318,10 +318,6 @@
 
     .dock-tab {
       min-width: 0;
-    }
-
-    #fabAddBtn {
-      bottom: calc(6.6rem + env(safe-area-inset-bottom, 0px));
     }
 
     .tracking-mode-form-row {
@@ -1125,6 +1121,10 @@
                   </button>
                 </div>
               </div>
+              <button type="button" id="btnConfirmCropSwitch" class="botanical-crop-confirm" hidden aria-label="確認更換">
+                <span class="crop-confirm-label" id="cropConfirmLabel"><span>確認</span><span>更換</span></span>
+                <span class="crop-confirm-timer" aria-hidden="true"></span>
+              </button>
             </section>
             <div class="home-overview-frame">
               <!-- Home Filter Buttons Bar (全部 / 將到期 / 已過期) -->
@@ -1312,6 +1312,10 @@
                     </button>
                   </div>
                 </div>
+                <button type="button" id="btnSharedConfirmCropSwitch" class="botanical-crop-confirm" hidden aria-label="確認更換">
+                  <span class="crop-confirm-label" id="sharedCropConfirmLabel"><span>確認</span><span>更換</span></span>
+                  <span class="crop-confirm-timer" aria-hidden="true"></span>
+                </button>
               </section>
               <section class="shared-board-bar" id="sharedBoardBar" hidden aria-label="空間留言板">
                 <button type="button" class="shared-board-preview" id="sharedBoardPreview">
@@ -1377,15 +1381,6 @@
         </div>
       </div>
     </main>
-
-    <!-- Floating Action Button (FAB 右下角懸浮新增按鈕) -->
-    <button type="button" id="fabAddBtn" class="ios-fab-btn fab-add-btn floating-btn" title="手動新增物品" aria-label="新增物品">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-        stroke-linecap="round" stroke-linejoin="round">
-        <line x1="12" y1="5" x2="12" y2="19"></line>
-        <line x1="5" y1="12" x2="19" y2="12"></line>
-      </svg>
-    </button>
 
     <!-- Bottom Floating Island Dock (Navigation Bar) -->
     <nav class="floating-island-dock" role="navigation" aria-label="底部導航">
@@ -2118,6 +2113,23 @@
           </button>
         </div>
 
+        <div class="settings-group" id="groupHolidayAmbient">
+          <div class="settings-row" id="rowHolidayAmbient">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2l2.4 7.4H22l-6 4.4 2.3 7.2L12 16.6 5.7 21l2.3-7.2-6-4.4h7.6z" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title">節日背景特效</span>
+              <span class="settings-desc" id="settingsHolidayAmbientDesc">依節日在背景顯示緩慢光暈與飄落粒子</span>
+            </div>
+            <label class="ios-switch" for="toggleHolidayAmbient" aria-label="節日背景特效開關">
+              <input type="checkbox" id="toggleHolidayAmbient" checked>
+              <span class="ios-switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
         <div class="settings-group" id="groupBotanicalDev" hidden>
           <div class="settings-row" id="rowUnlimitedWatering">
             <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
@@ -2157,6 +2169,56 @@
               <span class="settings-desc">隨機輪替一位訪客停駐在主頁植物上</span>
             </div>
             <button type="button" id="btnDevSpawnVisitor" class="btn-test-notification">召喚訪客</button>
+          </div>
+          <div class="settings-row" id="rowDevUnlockAllFlowers">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2a3 3 0 0 1 0 6 3 3 0 0 1 0-6zM12 16a3 3 0 0 1 0 6 3 3 0 0 1 0-6zM2 12a3 3 0 0 1 6 0 3 3 0 0 1-6 0zM16 12a3 3 0 0 1 6 0 3 3 0 0 1-6 0z" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title">不受節日限制開花</span>
+              <span class="settings-desc">立即解鎖並收錄全部常駐與節日限定花朵</span>
+            </div>
+            <button type="button" id="btnDevUnlockAllFlowers" class="btn-test-notification">解鎖開花</button>
+          </div>
+          <div class="settings-row" id="rowDevResetFlowers">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M12 8v4l2.5 2.5" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title text-danger">重置花朵為未解鎖</span>
+              <span class="settings-desc">清除已解鎖圖鑑並重置植物成長進度</span>
+            </div>
+            <button type="button" id="btnDevResetFlowers" class="btn-test-notification">重置花朵</button>
+          </div>
+          <div class="settings-row" id="rowDevHolidayPreview">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2l2.4 7.4H22l-6 4.4 2.3 7.2L12 16.6 5.7 21l2.3-7.2-6-4.4h7.6z" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title">預覽節日背景</span>
+              <span class="settings-desc">手動切換節日氛圍特效層</span>
+            </div>
+            <select id="selectDevHoliday" class="settings-select" aria-label="預覽節日背景">
+              <option value="">自動（依今日）</option>
+              <option value="christmas">聖誕節</option>
+              <option value="new_year">元旦 / 跨年</option>
+              <option value="spring_festival">春節</option>
+              <option value="lantern_festival">元宵節</option>
+              <option value="valentine">情人節</option>
+              <option value="qingming">清明</option>
+              <option value="mothers_day">母親節</option>
+              <option value="dragon_boat">端午</option>
+              <option value="fathers_day">父親節</option>
+              <option value="qixi">七夕</option>
+              <option value="mid_autumn">中秋</option>
+              <option value="halloween">萬聖節</option>
+            </select>
           </div>
         </div>
 
@@ -8860,7 +8922,7 @@
         }
         settingsModal.style.display = 'flex';
         lockBodyScroll();
-        requestAnimationFrame(() => {
+        const refreshSettingsUI = () => {
           updateTrashBadge();
           updateSmartLensQuotaDisplays();
           if (typeof window !== 'undefined' && typeof window.updateAiModelSettingsUI === 'function') {
@@ -8884,7 +8946,17 @@
               }
             });
           }
-        });
+        };
+        const settingsCard = settingsModal.querySelector('.ios-modal-card');
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !settingsCard) {
+          refreshSettingsUI();
+        } else {
+          // Defer non-essential DOM updates until the entry animation finishes so 120Hz frames stay clear.
+          let refreshed = false;
+          const runOnce = () => { if (!refreshed) { refreshed = true; refreshSettingsUI(); } };
+          settingsCard.addEventListener('animationend', runOnce, { once: true });
+          setTimeout(runOnce, 260);
+        }
       }
 
       function closeSettingsModal() {
@@ -8918,7 +8990,7 @@
 
       document.addEventListener('click', function (e) {
         const target = e.target && e.target.closest
-          ? e.target.closest('.card-usage-plus-btn, #btnWaterPlant, #homeBotanicalBg, #btnDailySlip, #sharedBotanicalBg')
+          ? e.target.closest('.card-usage-plus-btn, #btnWaterPlant, #homeBotanicalBg, #btnDailySlip, #sharedBotanicalBg, #btnConfirmCropSwitch, #btnSharedConfirmCropSwitch')
           : null;
         if (target) window.appHaptic('light');
       }, { passive: true });
@@ -9527,11 +9599,6 @@
         document.body.classList.toggle('trips-page-active', tab === 'trips');
         const entry = document.getElementById('smartQuickAddInput');
         if (entry) entry.placeholder = tab === 'trips' ? '搜尋地點或貼 Google 地圖連結…' : tab === 'shared' ? '新增共享物品：鮮奶 5 天' : '新增物品：鮮奶 5 天';
-        const fab = document.getElementById('fabAddBtn');
-        if (fab) {
-          fab.title = tab === 'trips' ? '搜尋並新增景點' : '手動新增物品';
-          fab.setAttribute('aria-label', tab === 'trips' ? '新增景點' : '新增物品');
-        }
         document.querySelector('.floating-island-dock')?.classList.remove('dock-hidden');
         window.dispatchEvent(new Event('app:navigation-reveal'));
         window.dispatchEvent(new CustomEvent('app:tab-changed', { detail: { tab } }));
@@ -11118,8 +11185,6 @@
 
       const btnOpenAdd = document.getElementById('btnOpenAddModal');
       if (btnOpenAdd) btnOpenAdd.addEventListener('click', openAddModal);
-      const fabAddBtn = document.getElementById('fabAddBtn');
-      if (fabAddBtn) fabAddBtn.addEventListener('click', openAddModal);
 
       const toastContainer = document.getElementById('toastContainer');
       let toastTimer;

@@ -148,7 +148,7 @@
    主頁背景融合植物、澆水入口與圖鑑彈窗（低干擾手帳風格）
    ========================================================================== */
 #homeJournalHeading.has-botanical-bg,#sharedJournalHeading.has-botanical-bg{position:relative;overflow:visible;min-height:108px;padding:10px 8px 12px;margin-bottom:8px;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;transition:background .65s ease}
-#homeJournalHeading.has-botanical-bg::before,#sharedJournalHeading.has-botanical-bg::before{content:"";position:absolute;inset:-8px 0 -10px 0;pointer-events:none;z-index:0;opacity:0;transition:opacity .75s ease;background:radial-gradient(ellipse 46% 74% at 72% 54%,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 26%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 10%,transparent) 52%,transparent 96%),radial-gradient(ellipse 48% 68% at 32% 58%,color-mix(in srgb,var(--botanical-accent,#52796f) 9%,transparent) 0%,transparent 92%)}
+#homeJournalHeading.has-botanical-bg::before,#sharedJournalHeading.has-botanical-bg::before{content:"";position:absolute;inset:-14px -20px -16px -20px;pointer-events:none;z-index:0;opacity:0;transition:opacity .75s ease;background:radial-gradient(ellipse 44% 70% at 70% 54%,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 24%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 9%,transparent) 52%,transparent 94%),radial-gradient(ellipse 46% 66% at 34% 56%,color-mix(in srgb,var(--botanical-accent,#52796f) 8%,transparent) 0%,transparent 90%);-webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 45%,transparent 98%);mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 45%,transparent 98%)}
 #homeJournalHeading.is-unwatered::before,#sharedJournalHeading.is-unwatered::before{opacity:.28;filter:saturate(.45)}
 #homeJournalHeading.is-watered::before,#sharedJournalHeading.is-watered::before{opacity:1;filter:saturate(1.08)}
 #sharedJournalHeading.is-double-sunlight::before{opacity:1;background:radial-gradient(ellipse 52% 82% at 74% 48%,rgba(245,196,74,.34) 0%,color-mix(in srgb,var(--botanical-bloom,#5a8fd4) 22%,transparent) 48%,transparent 95%),radial-gradient(ellipse 50% 72% at 30% 56%,rgba(245,196,74,.14) 0%,transparent 90%)}
@@ -203,11 +203,12 @@
 @keyframes botanicalDewShimmer{0%,100%{opacity:.58}50%{opacity:.95}}
 
 .botanical-drop-hint{position:absolute;right:18px;top:14px;width:21px;height:21px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--ios-surface);border:1px solid var(--ios-border-strong);color:var(--ink-green,var(--ios-green));opacity:.88;pointer-events:none;animation:botanicalDropBreath 2.4s ease-in-out infinite}
-.botanical-drop-hint.is-first-guide{right:14px;top:12px;width:auto;height:22px;padding:0 7px 0 5px;gap:3px;border-radius:999px;background:var(--ios-surface);border-color:rgba(59,130,246,.42);color:#2b6cb0;box-shadow:0 2px 8px rgba(59,130,246,.16);opacity:1}
+.botanical-drop-hint.is-first-guide{right:14px;top:12px;width:auto;height:22px;padding:0 7px 0 5px;gap:3px;border-radius:999px;background:var(--ios-surface);border-color:rgba(59,130,246,.42);color:#2b6cb0;box-shadow:0 2px 8px rgba(59,130,246,.16);opacity:1;animation:botanicalGuideFade 5.6s ease-in-out infinite}
 [data-theme="dark"] .botanical-drop-hint.is-first-guide,[data-theme="amoled"] .botanical-drop-hint.is-first-guide{color:#8ec5ff;border-color:rgba(142,197,255,.38);box-shadow:0 2px 10px rgba(10,132,255,.22)}
 .botanical-drop-hint.is-first-guide::after{content:"";position:absolute;inset:-3px;border-radius:999px;border:1.5px solid currentColor;opacity:0;pointer-events:none;animation:botanicalGuideRipple 2s cubic-bezier(.22,1,.36,1) infinite}
 .botanical-drop-label{font-size:11.6px;font-weight:700;letter-spacing:.01em;white-space:nowrap;line-height:1}
 @keyframes botanicalDropBreath{0%,100%{transform:translateY(0);opacity:.72}50%{transform:translateY(-2.5px);opacity:1}}
+@keyframes botanicalGuideFade{0%,30%{opacity:1;transform:translateY(0)}48%,68%{opacity:0;transform:translateY(-2px)}86%,100%{opacity:1;transform:translateY(0)}}
 @keyframes botanicalGuideRipple{0%{transform:scale(.94);opacity:.55}70%,100%{transform:scale(1.22,1.38);opacity:0}}
 [data-theme="dark"] :root body #homeBotanicalBg.journal-botanical-bg.needs-water,[data-theme="amoled"] :root body #homeBotanicalBg.journal-botanical-bg.needs-water{opacity:.62}
 .journal-botanical-bg.watering-pulse{animation:botanicalSway 2.8s cubic-bezier(.25,.7,.35,1)}
@@ -322,6 +323,23 @@
 #homeJournalHeading.is-watered .botanical-water-dot,#sharedJournalHeading.is-watered .botanical-water-dot{background:var(--botanical-bloom,var(--botanical-accent,#52796f));opacity:.92}
 #homeJournalHeading.is-unwatered .botanical-water-dot,#sharedJournalHeading.is-unwatered .botanical-water-dot{opacity:.58}
 .botanical-water-pill:focus-visible{outline:2px solid var(--ios-blue);outline-offset:2px}
+/* 更換確認按鈕（圓形兩行「確認 / 更換」，與「今日大吉」平行、靠在花卉左側空白處、不增加欄框高度） */
+:root body #btnConfirmCropSwitch.botanical-crop-confirm,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm{position:absolute;right:124px;bottom:8px;z-index:4;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;min-width:38px;min-height:38px;margin:0!important;padding:0!important;border-radius:50%!important;border:1px solid rgba(217,48,37,.46)!important;background:rgba(255,255,255,.94)!important;box-shadow:0 2px 10px -2px rgba(217,48,37,.22)!important;color:#d93025!important;-webkit-text-fill-color:#d93025!important;font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.02em;line-height:1.15;white-space:nowrap;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:auto;transform-origin:center center}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm[hidden],:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm[hidden]{display:none!important}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm:active,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm:active{transform:scale(.93)}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm:focus-visible,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm:focus-visible{outline:2px solid #d93025;outline-offset:2px}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm.is-entering,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm.is-entering{animation:cropConfirmIn .2s cubic-bezier(.22,1.35,.36,1) both}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm.is-leaving,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm.is-leaving{animation:cropConfirmOut .65s cubic-bezier(.4,0,.2,1) forwards;pointer-events:none}
+:root:is([data-theme="dark"],[data-theme="amoled"]) body :is(#btnConfirmCropSwitch,#btnSharedConfirmCropSwitch).botanical-crop-confirm{border-color:rgba(255,107,107,.68)!important;background:rgba(36,24,24,.94)!important;color:#ff6b6b!important;-webkit-text-fill-color:#ff6b6b!important;box-shadow:0 3px 14px -2px rgba(0,0,0,.6)!important}
+.crop-confirm-label{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;color:inherit;-webkit-text-fill-color:inherit;text-align:center}
+.crop-confirm-label>span{display:block;color:inherit;-webkit-text-fill-color:inherit}
+.crop-confirm-timer{position:absolute;left:0;right:0;bottom:0;height:2px;background:#d93025;opacity:.62;transform-origin:left center;transform:scaleX(1);pointer-events:none}
+[data-theme="dark"] .crop-confirm-timer,[data-theme="amoled"] .crop-confirm-timer{background:#ff6b6b}
+.botanical-crop-confirm.is-entering .crop-confirm-timer{animation:cropConfirmTimer 4.5s linear forwards}
+.botanical-crop-confirm.is-leaving .crop-confirm-timer{opacity:0;transition:opacity .25s ease}
+@keyframes cropConfirmIn{0%{opacity:0;transform:translateX(-10px) scale(.84)}68%{opacity:1;transform:translateX(1px) scale(1.03)}100%{opacity:1;transform:translateX(0) scale(1)}}
+@keyframes cropConfirmOut{0%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(3px) scale(.94)}}
+@keyframes cropConfirmTimer{0%{transform:scaleX(1)}100%{transform:scaleX(0)}}
 /* 特殊八角矩形御守／籤牌造型抽籤按鈕（八邊完整閉合、自然融入水彩植物背景） */
 :root body #btnDailySlip.fortune-draw-trigger{position:relative;display:inline-flex!important;align-items:center!important;gap:5px;min-height:27px;padding:2px 12px 2px 9px!important;margin:0!important;border:0!important;border-radius:0!important;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 15%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 10%,transparent) 100%)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:12.7px;font-weight:600;letter-spacing:.04em;white-space:nowrap;flex-shrink:0;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:background .55s ease,transform .18s ease,opacity .35s ease}
 .fortune-octagon-frame{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:color-mix(in srgb,var(--botanical-accent,#52796f) 38%,transparent);transition:color .45s ease}
@@ -439,7 +457,7 @@
 .shared-claim-avatar{width:16px;height:16px;font-size:9.9px}
 
 @media(prefers-reduced-motion:reduce){
-  .journal-botanical-bg,.journal-botanical-bg.watering-pulse,.botanical-drop-hint,.botanical-drop-hint.is-first-guide::after,.botanical-splash-fx i,.journal-botanical-svg .botanical-vitality-motes circle,.journal-botanical-svg .botanical-dewdrops,#homeJournalHeading.watering-burst::after,#sharedJournalHeading.watering-burst::after,.journal-botanical-svg .sway-branch,.journal-botanical-svg .sway-leaf,.journal-botanical-svg .sway-bloom,.journal-botanical-svg .grow-emerge,.journal-botanical-svg .fullbloom-ring,.journal-botanical-svg .fb-spark,.journal-botanical-svg .fb-petal,.botanical-visitor-btn .botanical-visitor-svg,.visitor-fx-burst *,#btnDailySlip .fortune-trigger-icon *,.fortune-draw-stage *,.paper-slip-card.is-just-drawn{animation:none!important;transition:none!important}
+  .journal-botanical-bg,.journal-botanical-bg.watering-pulse,.botanical-drop-hint,.botanical-drop-hint.is-first-guide::after,.botanical-splash-fx i,.journal-botanical-svg .botanical-vitality-motes circle,.journal-botanical-svg .botanical-dewdrops,#homeJournalHeading.watering-burst::after,#sharedJournalHeading.watering-burst::after,.journal-botanical-svg .sway-branch,.journal-botanical-svg .sway-leaf,.journal-botanical-svg .sway-bloom,.journal-botanical-svg .grow-emerge,.journal-botanical-svg .fullbloom-ring,.journal-botanical-svg .fb-spark,.journal-botanical-svg .fb-petal,.botanical-visitor-btn .botanical-visitor-svg,.visitor-fx-burst *,#btnDailySlip .fortune-trigger-icon *,.fortune-draw-stage *,.paper-slip-card.is-just-drawn,.botanical-crop-confirm,.botanical-crop-confirm.is-entering,.botanical-crop-confirm.is-leaving,.botanical-crop-confirm .crop-confirm-timer{animation:none!important;transition:none!important}
 }
 
 /* ==========================================================================
@@ -1038,4 +1056,204 @@ html.is-android #globalImageViewer.image-viewer-dialog::backdrop {
   .upload-status-text {
     animation: none !important;
   }
+  .holiday-ambient-layer .ha-p {
+    animation: none !important;
+    display: none;
+  }
+}
+
+/* ==========================================
+ * 節日背景緩慢氛圍特效層（疊加在原背景上・低 GPU 版）
+ * ========================================== */
+body.has-holiday-ambient {
+  isolation: isolate;
+}
+.holiday-ambient-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 480px;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.holiday-ambient-layer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 100%);
+}
+.holiday-ambient-layer[data-holiday]:not([data-holiday=""])::before {
+  opacity: 1;
+}
+.holiday-ambient-canvas {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 340px;
+  pointer-events: none;
+}
+.ha-decor-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 340px;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+}
+[data-theme="dark"] .ha-decor-wrap,
+[data-theme="amoled"] .ha-decor-wrap {
+  opacity: 0.36;
+}
+.ha-decor {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+}
+/* 節日特效僅覆蓋頂部 280px：關閉頂部重疊元件的 backdrop-filter，大幅降溫 */
+body.has-holiday-ambient .smart-input-bar,
+body.has-holiday-ambient .header-glass {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.holiday-ambient-layer .ha-p {
+  display: none;
+}
+
+/* 聖誕節：冰藍極光、暖紅金與松針綠層次聖誕背景 */
+.holiday-ambient-layer[data-holiday="christmas"]::before {
+  background: radial-gradient(ellipse 68% 60% at 50% 0%, rgba(165, 218, 255, 0.44), transparent 70%),
+              radial-gradient(ellipse 52% 62% at 86% 24%, rgba(235, 92, 108, 0.30), transparent 70%),
+              radial-gradient(ellipse 50% 58% at 14% 26%, rgba(82, 178, 128, 0.28), transparent 70%),
+              radial-gradient(circle 18vw at 68% 12%, rgba(255, 232, 165, 0.28), transparent 68%),
+              linear-gradient(180deg, rgba(196, 224, 248, 0.26) 0%, transparent 100%);
+}
+[data-theme="dark"] .holiday-ambient-layer[data-holiday="christmas"]::before,
+[data-theme="amoled"] .holiday-ambient-layer[data-holiday="christmas"]::before {
+  background: radial-gradient(ellipse 72% 60% at 50% 0%, rgba(125, 190, 250, 0.32), transparent 70%),
+              radial-gradient(ellipse 54% 62% at 86% 24%, rgba(220, 82, 96, 0.24), transparent 70%),
+              radial-gradient(ellipse 50% 58% at 14% 26%, rgba(72, 165, 118, 0.20), transparent 70%),
+              radial-gradient(circle 18vw at 68% 12%, rgba(255, 220, 130, 0.22), transparent 68%);
+}
+
+/* 跨年 / 元旦：華麗香檳金與流光煙火暈染 */
+.holiday-ambient-layer[data-holiday="new_year"]::before {
+  background: radial-gradient(circle 28vw at 78% 16%, rgba(255, 215, 95, 0.44), transparent 68%),
+              radial-gradient(circle 24vw at 22% 22%, rgba(255, 185, 95, 0.34), transparent 68%),
+              radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255, 235, 165, 0.38), transparent 70%),
+              linear-gradient(180deg, rgba(245, 200, 100, 0.22) 0%, transparent 100%);
+}
+
+/* 春節：喜氣朱紅金箔與宮燈暖光 */
+.holiday-ambient-layer[data-holiday="spring_festival"]::before {
+  background: radial-gradient(ellipse 68% 58% at 50% 0%, rgba(238, 86, 66, 0.38), transparent 68%),
+              radial-gradient(circle 26vw at 84% 18%, rgba(252, 198, 72, 0.38), transparent 68%),
+              radial-gradient(circle 24vw at 16% 22%, rgba(235, 102, 72, 0.30), transparent 68%),
+              linear-gradient(180deg, rgba(238, 120, 80, 0.22) 0%, transparent 100%);
+}
+
+/* 元宵節：滿城暖橘天燈霞光 */
+.holiday-ambient-layer[data-holiday="lantern_festival"]::before {
+  background: radial-gradient(ellipse 72% 62% at 50% 10%, rgba(255, 178, 72, 0.42), transparent 70%),
+              radial-gradient(circle 22vw at 24% 24%, rgba(255, 224, 130, 0.34), transparent 68%),
+              radial-gradient(circle 24vw at 80% 22%, rgba(246, 132, 58, 0.32), transparent 68%),
+              linear-gradient(180deg, rgba(250, 175, 95, 0.22) 0%, transparent 100%);
+}
+
+/* 情人節 / 母親節：浪漫玫瑰粉霞與珠光 */
+.holiday-ambient-layer[data-holiday="valentine"]::before,
+.holiday-ambient-layer[data-holiday="mothers_day"]::before {
+  background: radial-gradient(ellipse 72% 58% at 50% 0%, rgba(248, 138, 178, 0.40), transparent 68%),
+              radial-gradient(circle 28vw at 80% 22%, rgba(255, 192, 212, 0.36), transparent 68%),
+              radial-gradient(circle 22vw at 20% 26%, rgba(238, 118, 158, 0.28), transparent 68%),
+              linear-gradient(180deg, rgba(248, 170, 198, 0.22) 0%, transparent 100%);
+}
+
+/* 清明：青嵐煙雨與嫩柳水墨暈染 */
+.holiday-ambient-layer[data-holiday="qingming"]::before {
+  background: radial-gradient(ellipse 78% 60% at 50% 0%, rgba(112, 188, 162, 0.38), transparent 70%),
+              radial-gradient(circle 26vw at 18% 20%, rgba(162, 218, 196, 0.30), transparent 68%),
+              radial-gradient(circle 24vw at 84% 24%, rgba(102, 172, 148, 0.24), transparent 68%),
+              linear-gradient(180deg, rgba(132, 196, 174, 0.20) 0%, transparent 100%);
+}
+
+/* 端午：翠竹晨曦與青碧波光 */
+.holiday-ambient-layer[data-holiday="dragon_boat"]::before {
+  background: radial-gradient(ellipse 76% 58% at 50% 0%, rgba(92, 186, 128, 0.36), transparent 70%),
+              radial-gradient(circle 26vw at 82% 20%, rgba(185, 226, 148, 0.32), transparent 68%),
+              radial-gradient(circle 22vw at 18% 24%, rgba(72, 158, 118, 0.26), transparent 68%),
+              linear-gradient(180deg, rgba(112, 192, 142, 0.20) 0%, transparent 100%);
+}
+
+/* 父親節：沉穩蔚藍晨光與鉑金微暉 */
+.holiday-ambient-layer[data-holiday="fathers_day"]::before {
+  background: radial-gradient(ellipse 78% 58% at 50% 0%, rgba(92, 156, 230, 0.38), transparent 70%),
+              radial-gradient(circle 24vw at 82% 18%, rgba(182, 216, 255, 0.32), transparent 68%),
+              radial-gradient(circle 22vw at 20% 22%, rgba(235, 210, 158, 0.22), transparent 68%),
+              linear-gradient(180deg, rgba(112, 168, 232, 0.20) 0%, transparent 100%);
+}
+
+/* 七夕：銀河靛紫與星雲彩帶 */
+.holiday-ambient-layer[data-holiday="qixi"]::before {
+  background: linear-gradient(125deg, transparent 10%, rgba(168, 138, 246, 0.32) 38%, rgba(115, 178, 252, 0.28) 62%, transparent 88%),
+              radial-gradient(circle 28vw at 78% 18%, rgba(218, 196, 255, 0.38), transparent 68%),
+              radial-gradient(circle 24vw at 22% 20%, rgba(245, 168, 218, 0.28), transparent 68%),
+              radial-gradient(ellipse 80% 56% at 50% 0%, rgba(145, 128, 232, 0.32), transparent 70%);
+}
+
+/* 中秋：金桂流華與圓滿明月光暈 */
+.holiday-ambient-layer[data-holiday="mid_autumn"]::before {
+  background: radial-gradient(circle 16vw at 82% 18%, rgba(255, 248, 205, 0.62) 0%, rgba(255, 224, 122, 0.42) 48%, transparent 74%),
+              radial-gradient(circle 34vw at 82% 18%, rgba(248, 204, 88, 0.30), transparent 72%),
+              radial-gradient(ellipse 68% 54% at 22% 8%, rgba(245, 196, 92, 0.26), transparent 70%),
+              linear-gradient(180deg, rgba(248, 216, 132, 0.20) 0%, transparent 100%);
+}
+
+/* 萬聖節：魅影紫霞與琥珀南瓜光輝 */
+.holiday-ambient-layer[data-holiday="halloween"]::before {
+  background: radial-gradient(ellipse 72% 58% at 50% 0%, rgba(168, 92, 225, 0.38), transparent 68%),
+              radial-gradient(circle 26vw at 82% 20%, rgba(252, 138, 48, 0.38), transparent 68%),
+              radial-gradient(circle 24vw at 18% 22%, rgba(132, 76, 196, 0.30), transparent 68%),
+              linear-gradient(180deg, rgba(196, 122, 185, 0.20) 0%, transparent 100%);
+}
+
+@keyframes haFall {
+  0% { transform: translate3d(0, -10px, 0); opacity: 0; }
+  10% { opacity: 0.92; }
+  86% { opacity: 0.78; }
+  100% { transform: translate3d(var(--drift, 18px), 105vh, 0); opacity: 0; }
+}
+@keyframes haFallRotate {
+  0% { transform: translate3d(0, -10px, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.9; }
+  86% { opacity: 0.75; }
+  100% { transform: translate3d(var(--drift, 20px), 105vh, 0) rotate(240deg); opacity: 0; }
+}
+@keyframes haRise {
+  0% { transform: translate3d(0, 10px, 0); opacity: 0; }
+  12% { opacity: 0.88; }
+  82% { opacity: 0.72; }
+  100% { transform: translate3d(var(--drift, 16px), -105vh, 0); opacity: 0; }
+}
+@keyframes haRain {
+  0% { transform: translate3d(0, -24px, 0); opacity: 0; }
+  12% { opacity: 0.8; }
+  86% { opacity: 0.62; }
+  100% { transform: translate3d(-16px, 105vh, 0); opacity: 0; }
+}
+@keyframes haDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.85); opacity: 0.2; }
+  50% { transform: translate3d(var(--drift, 16px), 40vh, 0) scale(1.25); opacity: 0.92; }
 }
