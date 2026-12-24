@@ -2888,6 +2888,19 @@ window.installExpiry110 = function (app) {
     app.toast(on?'已開啟互動音效':'已靜音互動音效');
   };
   renderSoundSettings();
+  let holidayReverbNode=null, holidayReverbGain=null, holidayReverbCtx=null;
+  let holidayAudioBus=null;
+  function clearAudioRefs(targetCtx=null) {
+    if(targetCtx&&audioCtx&&audioCtx!==targetCtx)return;
+    audioCtx=null;
+    soundMasterNode=null;
+    soundMasterGain=null;
+    fortuneAudioBus=null;
+    holidayAudioBus=null;
+    holidayReverbNode=null;
+    holidayReverbGain=null;
+    holidayReverbCtx=null;
+  }
   function getAudioCtx() {
     if(!isSoundEnabled()||document.hidden)return null;
     try {
@@ -2899,6 +2912,9 @@ window.installExpiry110 = function (app) {
         soundMasterGain=null;
         fortuneAudioBus=null;
         holidayAudioBus=null;
+        holidayReverbNode=null;
+        holidayReverbGain=null;
+        holidayReverbCtx=null;
       }
       if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
         audioCtx.resume().catch(()=>{});
@@ -2906,41 +2922,43 @@ window.installExpiry110 = function (app) {
       return audioCtx;
     } catch { return null; }
   }
+  function holdGainParam(param, now) {
+    const current=Math.max(0,Number.isFinite(param.value)?param.value:0);
+    if(typeof param.cancelAndHoldAtTime==='function'){
+      try{param.cancelAndHoldAtTime(now);}catch{param.cancelScheduledValues(now);param.setValueAtTime(current,now);}
+    } else {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(current,now);
+    }
+    return Math.max(0,Number.isFinite(param.value)?param.value:current);
+  }
   function resumeAudioIfNeeded() {
     if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
     if(!isSoundEnabled()||document.hidden||!audioCtx)return;
     try {
       if(audioCtx.state==='closed'){
-        audioCtx=null;
-        soundMasterNode=null;
-        soundMasterGain=null;
-        fortuneAudioBus=null;
-        holidayAudioBus=null;
+        clearAudioRefs(audioCtx);
       } else {
         if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
           audioCtx.resume().catch(()=>{});
         }
         if(soundMasterGain&&soundMasterGain.context===audioCtx){
           const now=audioCtx.currentTime;
-          soundMasterGain.gain.cancelScheduledValues(now);
-          soundMasterGain.gain.setValueAtTime(Math.max(0.0001,soundMasterGain.gain.value),now);
-          soundMasterGain.gain.linearRampToValueAtTime(1,now+0.015);
+          const cur=holdGainParam(soundMasterGain.gain,now);
+          if(cur<0.999){
+            soundMasterGain.gain.setValueAtTime(cur,now);
+            soundMasterGain.gain.linearRampToValueAtTime(1,now+0.06);
+          }
         }
       }
     } catch {}
   }
-  function pauseAudioForBackground() {
-    if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
-    stopFortuneDrawAudio(true);
-    if(typeof stopHolidayAudio==='function')stopHolidayAudio(true);
-    const ctx=audioCtx;
-    const node=soundMasterNode;
-    const gain=soundMasterGain;
-    audioCtx=null;
-    soundMasterNode=null;
-    soundMasterGain=null;
-    fortuneAudioBus=null;
-    holidayAudioBus=null;
+  function finalizeAudioShutdown(ctx, node, gain) {
+    if(audioCtx===ctx){
+      stopFortuneDrawAudio(true);
+      if(typeof stopHolidayAudio==='function')stopHolidayAudio(true);
+      clearAudioRefs(ctx);
+    }
     if(!ctx)return;
     try {
       if(gain&&gain.context===ctx){
@@ -2957,8 +2975,54 @@ window.installExpiry110 = function (app) {
       }
     } catch {}
   }
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseAudioForBackground();});
+  function pauseAudioForBackground() {
+    const ctx=audioCtx;
+    if(!ctx){
+      if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
+      return;
+    }
+    if(audioSuspendTimer)return;
+    const node=soundMasterNode;
+    const gain=soundMasterGain;
+    let fadeMs=0;
+    try {
+      if(ctx.state==='closed'){
+        finalizeAudioShutdown(ctx,node,gain);
+        return;
+      }
+      if(gain&&gain.context===ctx){
+        const now=ctx.currentTime;
+        const cur=holdGainParam(gain.gain,now);
+        if(cur<=0.0001){
+          gain.gain.setValueAtTime(0,now);
+          fadeMs=40;
+        } else {
+          gain.gain.setValueAtTime(cur,now);
+          gain.gain.exponentialRampToValueAtTime(0.0001,now+0.28);
+          gain.gain.linearRampToValueAtTime(0,now+0.32);
+          fadeMs=380;
+        }
+      } else {
+        fadeMs=40;
+      }
+    } catch {
+      fadeMs=40;
+    }
+    audioSuspendTimer=setTimeout(()=>{
+      audioSuspendTimer=null;
+      if(audioCtx===ctx&&!document.hidden&&isSoundEnabled()){
+        resumeAudioIfNeeded();
+        return;
+      }
+      finalizeAudioShutdown(ctx,node,gain);
+    },fadeMs);
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)pauseAudioForBackground();
+    else resumeAudioIfNeeded();
+  });
   window.addEventListener('pagehide',pauseAudioForBackground);
+  window.addEventListener('pageshow',resumeAudioIfNeeded);
   document.addEventListener('pointerdown',resumeAudioIfNeeded,{passive:true,capture:true});
   function stopFortuneDrawAudio(immediate = false) {
     if(!fortuneAudioBus)return;
@@ -2974,10 +3038,16 @@ window.installExpiry110 = function (app) {
         bus.disconnect();
       } else {
         const now=audioCtx.currentTime;
-        bus.gain.cancelScheduledValues(now);
-        bus.gain.setValueAtTime(Math.max(0.0001,bus.gain.value),now);
-        bus.gain.exponentialRampToValueAtTime(0.0001,now+0.03);
-        setTimeout(()=>{try{bus.disconnect();}catch{}},60);
+        const cur=holdGainParam(bus.gain,now);
+        if(cur<=0.0001){
+          bus.gain.setValueAtTime(0,now);
+          setTimeout(()=>{try{bus.disconnect();}catch{}},20);
+        } else {
+          bus.gain.setValueAtTime(cur,now);
+          bus.gain.exponentialRampToValueAtTime(0.0001,now+0.10);
+          bus.gain.linearRampToValueAtTime(0,now+0.12);
+          setTimeout(()=>{try{bus.disconnect();}catch{}},160);
+        }
       }
     } catch {}
   }
@@ -3110,7 +3180,6 @@ window.installExpiry110 = function (app) {
       }
     } catch {}
   }
-  let holidayAudioBus=null;
   const holidayLastTrackMap=new Map();
   function stopHolidayAudio(immediate = false) {
     if(!holidayAudioBus)return;
@@ -3126,10 +3195,16 @@ window.installExpiry110 = function (app) {
         bus.disconnect();
       } else {
         const now=audioCtx.currentTime;
-        bus.gain.cancelScheduledValues(now);
-        bus.gain.setValueAtTime(Math.max(0.0001,bus.gain.value),now);
-        bus.gain.exponentialRampToValueAtTime(0.0001,now+0.04);
-        setTimeout(()=>{try{bus.disconnect();}catch{}},80);
+        const cur=holdGainParam(bus.gain,now);
+        if(cur<=0.0001){
+          bus.gain.setValueAtTime(0,now);
+          setTimeout(()=>{try{bus.disconnect();}catch{}},20);
+        } else {
+          bus.gain.setValueAtTime(cur,now);
+          bus.gain.exponentialRampToValueAtTime(0.0001,now+0.18);
+          bus.gain.linearRampToValueAtTime(0,now+0.21);
+          setTimeout(()=>{try{bus.disconnect();}catch{}},250);
+        }
       }
     } catch {}
   }
@@ -3157,9 +3232,6 @@ window.installExpiry110 = function (app) {
       o.start(startTime);o.stop(startTime+dur*1.2+0.02);
     });
   }
-  let holidayReverbNode=null;
-  let holidayReverbGain=null;
-  let holidayReverbCtx=null;
   let holidayActivePadMode='warm';
   function getHolidayReverb(ctx, master) {
     if(!ctx)return null;
@@ -6217,332 +6289,6 @@ window.installExpiry110 = function (app) {
     };
     window.addEventListener('pointerdown', warmAudioOnce, { once: true, passive: true });
   }
-  function openImageViewer(src, title = '') {
-    const cleanSrc = typeof src === 'string' ? src.trim() : '';
-    if (!cleanSrc || /^javascript:/i.test(cleanSrc)) return;
-    let dialog = document.getElementById('globalImageViewer');
-    if (!dialog) {
-      dialog = document.createElement('dialog');
-      dialog.id = 'globalImageViewer';
-      dialog.className = 'image-viewer-dialog';
-      dialog.setAttribute('aria-label', '檢視圖片');
-      const shell = document.createElement('div');
-      shell.className = 'image-viewer-shell';
-      const bar = document.createElement('div');
-      bar.className = 'image-viewer-bar';
-      const caption = document.createElement('p');
-      caption.className = 'image-viewer-caption';
-      const closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'image-viewer-close';
-      closeBtn.setAttribute('aria-label', '關閉圖片檢視');
-      closeBtn.textContent = '✕';
-      bar.append(caption, closeBtn);
-      const stage = document.createElement('div');
-      stage.className = 'image-viewer-stage';
-      const img = document.createElement('img');
-      img.className = 'image-viewer-img';
-      img.draggable = false;
-      stage.append(img);
-      const hint = document.createElement('p');
-      hint.className = 'image-viewer-hint';
-      hint.textContent = '兩指縮放可放大／還原，點擊空白處關閉';
-      shell.append(bar, stage, hint);
-      dialog.append(shell);
-      document.body.append(dialog);
-
-      const MIN_SCALE = 1;
-      const MAX_SCALE = 4;
-      let scale = 1;
-      let tx = 0;
-      let ty = 0;
-      let gestureMode = 'none'; // 'none' | 'pinch' | 'pan' | 'mouse-pan'
-      let startDist = 0;
-      let startMidX = 0;
-      let startMidY = 0;
-      let startScale = 1;
-      let startTx = 0;
-      let startTy = 0;
-      let panStartX = 0;
-      let panStartY = 0;
-      let panMoved = false;
-      let suppressCloseClickUntil = 0;
-
-      const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
-      const getStageCenter = () => {
-        const rect = stage.getBoundingClientRect();
-        return { cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2 };
-      };
-      const clampTranslation = (nextTx, nextTy, nextScale) => {
-        if (nextScale <= 1.001) return { x: 0, y: 0 };
-        const baseW = img.offsetWidth || 0;
-        const baseH = img.offsetHeight || 0;
-        const stageW = stage.clientWidth || 0;
-        const stageH = stage.clientHeight || 0;
-        const maxX = Math.max(0, (baseW * nextScale - stageW) / 2);
-        const maxY = Math.max(0, (baseH * nextScale - stageH) / 2);
-        return { x: clamp(nextTx, -maxX, maxX), y: clamp(nextTy, -maxY, maxY) };
-      };
-      const applyTransform = (animate = false) => {
-        img.classList.toggle('is-gesturing', !animate);
-        img.classList.toggle('is-zoomed', scale > 1.02);
-        img.dataset.zoomScale = scale.toFixed(2);
-        if (scale === 1 && tx === 0 && ty === 0) {
-          img.style.transform = '';
-        } else {
-          img.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-        }
-      };
-      const resetZoom = (animate = false) => {
-        gestureMode = 'none';
-        scale = 1;
-        tx = 0;
-        ty = 0;
-        applyTransform(animate);
-      };
-      const settleZoom = () => {
-        gestureMode = 'none';
-        if (scale <= 1.02) {
-          scale = 1;
-          tx = 0;
-          ty = 0;
-        } else {
-          scale = clamp(scale, MIN_SCALE, MAX_SCALE);
-          const clamped = clampTranslation(tx, ty, scale);
-          tx = clamped.x;
-          ty = clamped.y;
-        }
-        applyTransform(true);
-      };
-      const touchDistance = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-      const touchMidpoint = (t1, t2) => ({ x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 });
-
-      stage.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 2) {
-          e.preventDefault();
-          const [t1, t2] = [e.touches[0], e.touches[1]];
-          const mid = touchMidpoint(t1, t2);
-          const { cx, cy } = getStageCenter();
-          gestureMode = 'pinch';
-          startDist = Math.max(10, touchDistance(t1, t2));
-          startMidX = mid.x - cx;
-          startMidY = mid.y - cy;
-          startScale = scale;
-          startTx = tx;
-          startTy = ty;
-          suppressCloseClickUntil = Date.now() + 400;
-          img.classList.add('is-gesturing');
-        } else if (e.touches.length === 1 && scale > 1.02) {
-          e.preventDefault();
-          gestureMode = 'pan';
-          panStartX = e.touches[0].clientX;
-          panStartY = e.touches[0].clientY;
-          startTx = tx;
-          startTy = ty;
-          panMoved = false;
-          img.classList.add('is-gesturing');
-        }
-      }, { passive: false });
-
-      stage.addEventListener('touchmove', (e) => {
-        if (gestureMode === 'pinch' && e.touches.length === 2) {
-          e.preventDefault();
-          const [t1, t2] = [e.touches[0], e.touches[1]];
-          const dist = Math.max(10, touchDistance(t1, t2));
-          const mid = touchMidpoint(t1, t2);
-          const { cx, cy } = getStageCenter();
-          const curMidX = mid.x - cx;
-          const curMidY = mid.y - cy;
-          const nextScale = clamp(startScale * (dist / startDist), 0.85, MAX_SCALE + 0.5);
-          const ratio = nextScale / startScale;
-          scale = nextScale;
-          tx = curMidX - (startMidX - startTx) * ratio;
-          ty = curMidY - (startMidY - startTy) * ratio;
-          if (scale > 1.001) {
-            const clamped = clampTranslation(tx, ty, Math.min(scale, MAX_SCALE));
-            tx = clamped.x;
-            ty = clamped.y;
-          }
-          suppressCloseClickUntil = Date.now() + 400;
-          applyTransform(false);
-        } else if (gestureMode === 'pan' && e.touches.length === 1 && scale > 1.02) {
-          e.preventDefault();
-          const dx = e.touches[0].clientX - panStartX;
-          const dy = e.touches[0].clientY - panStartY;
-          if (Math.hypot(dx, dy) > 6) {
-            panMoved = true;
-            suppressCloseClickUntil = Date.now() + 400;
-          }
-          const clamped = clampTranslation(startTx + dx, startTy + dy, scale);
-          tx = clamped.x;
-          ty = clamped.y;
-          applyTransform(false);
-        }
-      }, { passive: false });
-
-      const onTouchEnd = (e) => {
-        if (gestureMode === 'pinch') {
-          suppressCloseClickUntil = Date.now() + 400;
-          if (e.touches.length === 1 && scale > 1.02) {
-            scale = clamp(scale, MIN_SCALE, MAX_SCALE);
-            const clamped = clampTranslation(tx, ty, scale);
-            tx = clamped.x;
-            ty = clamped.y;
-            gestureMode = 'pan';
-            panStartX = e.touches[0].clientX;
-            panStartY = e.touches[0].clientY;
-            startTx = tx;
-            startTy = ty;
-            panMoved = true;
-            applyTransform(false);
-          } else if (e.touches.length === 0) {
-            settleZoom();
-          }
-        } else if (gestureMode === 'pan' && e.touches.length === 0) {
-          if (panMoved) suppressCloseClickUntil = Date.now() + 400;
-          settleZoom();
-        }
-      };
-      stage.addEventListener('touchend', onTouchEnd, { passive: true });
-      stage.addEventListener('touchcancel', onTouchEnd, { passive: true });
-
-      stage.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const factor = Math.exp(-e.deltaY * 0.0025);
-        const nextScale = clamp(scale * factor, MIN_SCALE, MAX_SCALE);
-        if (nextScale <= 1.02) {
-          resetZoom(true);
-          return;
-        }
-        const { cx, cy } = getStageCenter();
-        const cursorX = e.clientX - cx;
-        const cursorY = e.clientY - cy;
-        const ratio = nextScale / scale;
-        const nextTx = cursorX - (cursorX - tx) * ratio;
-        const nextTy = cursorY - (cursorY - ty) * ratio;
-        scale = nextScale;
-        const clamped = clampTranslation(nextTx, nextTy, scale);
-        tx = clamped.x;
-        ty = clamped.y;
-        applyTransform(false);
-      }, { passive: false });
-
-      stage.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || scale <= 1.02) return;
-        e.preventDefault();
-        gestureMode = 'mouse-pan';
-        panStartX = e.clientX;
-        panStartY = e.clientY;
-        startTx = tx;
-        startTy = ty;
-        panMoved = false;
-        img.classList.add('is-gesturing');
-      });
-      window.addEventListener('mousemove', (e) => {
-        if (gestureMode !== 'mouse-pan') return;
-        const dx = e.clientX - panStartX;
-        const dy = e.clientY - panStartY;
-        if (Math.hypot(dx, dy) > 6) {
-          panMoved = true;
-          suppressCloseClickUntil = Date.now() + 300;
-        }
-        const clamped = clampTranslation(startTx + dx, startTy + dy, scale);
-        tx = clamped.x;
-        ty = clamped.y;
-        applyTransform(false);
-      });
-      window.addEventListener('mouseup', () => {
-        if (gestureMode !== 'mouse-pan') return;
-        if (panMoved) suppressCloseClickUntil = Date.now() + 300;
-        settleZoom();
-      });
-
-      dialog._resetViewerZoom = resetZoom;
-      closeBtn.addEventListener('click', () => dialog.close());
-      img.addEventListener('click', (e) => {
-        e.stopPropagation();
-      });
-      dialog.addEventListener('click', (e) => {
-        if (Date.now() < suppressCloseClickUntil) return;
-        if (e.target === dialog || e.target === shell || e.target === stage || e.target === bar || e.target === hint) {
-          dialog.close();
-        }
-      });
-      dialog.addEventListener('close', () => {
-        resetZoom(false);
-      });
-    }
-    const img = dialog.querySelector('.image-viewer-img');
-    const caption = dialog.querySelector('.image-viewer-caption');
-    if (typeof dialog._resetViewerZoom === 'function') dialog._resetViewerZoom(false);
-    img.src = cleanSrc;
-    img.alt = title || '圖片檢視';
-    caption.textContent = title || '';
-    if (!dialog.open) {
-      if (typeof dialog.showModal === 'function') dialog.showModal();
-      else dialog.setAttribute('open', '');
-    }
-  }
-  window.openImageViewer = openImageViewer;
-  function resolveViewableImageTarget(target) {
-    if (!(target instanceof Element)) return null;
-    if (target.closest('#globalImageViewer, #posterImagePreviewOverlay, #sharedEditorProfileSettings, .shared-member-avatar')) return null;
-    const avatarBox = target.closest('#avatarPreviewBox');
-    if (avatarBox) {
-      const previewImg = avatarBox.querySelector('#previewImageEl');
-      const previewSrc = previewImg ? (previewImg.currentSrc || previewImg.getAttribute('src') || '') : '';
-      if (previewImg && previewSrc && previewImg.style.display !== 'none' && getComputedStyle(previewImg).display !== 'none') {
-        const itemTitle = $('itemNameInput')?.value?.trim() || '物品相片';
-        return { src: previewSrc, title: itemTitle };
-      }
-      return null;
-    }
-    let img = target.tagName === 'IMG' ? target : null;
-    let container = null;
-    if (img) {
-      if (img.matches('#nlpConfirmImagePreview, #aiScanPreviewImg')) {
-        container = img;
-      } else {
-        container = img.closest('.card-icon-box, #sheetEmoji, .shared-photo-preview, .shared-editor-avatar, .trips-avatar-circle, .trips-cover-circle, .trips-cover-swatch[data-cover-val="custom"]');
-        if (!container) return null;
-      }
-    } else {
-      container = target.closest('.card-icon-box, #sheetEmoji, .shared-photo-preview, .shared-editor-avatar, .trips-avatar-circle, .trips-cover-circle, .trips-cover-swatch[data-cover-val="custom"]');
-      if (!container) return null;
-      img = container.querySelector(':scope > img');
-    }
-    if (!img) return null;
-    const src = img.currentSrc || img.getAttribute('src') || '';
-    if (!src || img.style.display === 'none' || getComputedStyle(img).display === 'none') return null;
-    let title = (img.getAttribute('alt') || '').trim();
-    if (!title || title === '縮圖預覽' || title === '物品相片縮圖' || title === '拍攝影像預覽') {
-      const containerTitle = (container.getAttribute('title') || container.getAttribute('aria-label') || '').replace(/^編輯人：/, '').trim();
-      title = containerTitle
-        || container.closest('.ios-item-card')?.querySelector('.card-item-title')?.textContent?.trim()
-        || (container.closest('#actionSheet') ? $('sheetTitle')?.textContent?.trim() : '')
-        || container.closest('.trips-list-card')?.querySelector('.trips-list-card-title')?.textContent?.trim()
-        || (container.closest('#tripsDetailView') ? $('tripsActiveTitle')?.textContent?.trim() : '')
-        || '';
-    }
-    return { src, title };
-  }
-  document.addEventListener('pointerdown', (event) => {
-    if ($('globalImageViewer')?.open) return;
-    if (event.target instanceof Element && event.target.closest('#avatarPreviewBox') && resolveViewableImageTarget(event.target)) {
-      event.preventDefault();
-    }
-  }, true);
-  document.addEventListener('click', (event) => {
-    if ($('viewsSliderViewport')?.classList.contains('is-swiping')) return;
-    if ($('globalImageViewer')?.open) return;
-    const found = resolveViewableImageTarget(event.target);
-    if (!found) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (document.activeElement?.id === 'itemIconText') document.activeElement.blur();
-    openImageViewer(found.src, found.title);
-  }, true);
-
   async function batchAddLocalToShared(sourceItems) {
     if (!connection) throw new Error('請先建立或加入共享空間');
     if (!Array.isArray(sourceItems) || !sourceItems.length) return [];
@@ -6733,5 +6479,5 @@ window.installExpiry110 = function (app) {
     if(settingsRow){settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(profile));const desc=settingsRow.querySelector('.settings-desc');if(desc)desc.textContent=profile.name;}
     return true;
   }
-  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,restoreSharedFromAccount,ensureDefaultEditorFromGoogle,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
+  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer:(...args)=>window.openImageViewer?.(...args),refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,restoreSharedFromAccount,ensureDefaultEditorFromGoogle,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
 };

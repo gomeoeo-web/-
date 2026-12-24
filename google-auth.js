@@ -213,11 +213,6 @@ window.installExpiryGoogleAuth = function (app) {
     const sharedList = Array.isArray(res.data?.shared) ? res.data.shared : [];
     if (!features?.sharedConnected?.() && sharedList.length > 0) {
       sharedRestored = Boolean(await features?.restoreSharedFromAccount?.(sharedList[0]));
-    } else if (features?.sharedConnected?.() && sharedList.length > 1 && currentShared?.id) {
-      const hasOther = sharedList.some((s) => s?.id && s.id !== currentShared.id);
-      if (hasOther) {
-        app.toast?.('此帳號綁定了多個共享空間，可在「共享同步空間設定」一鍵切換');
-      }
     }
     const tripList = Array.isArray(res.data?.trips) ? res.data.trips : [];
     const tripsRestored = (await tripsApi?.restoreTripSpacesFromAccount?.(tripList)) || 0;
