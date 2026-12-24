@@ -4,7 +4,8 @@
   const SETTINGS = ['lifespan_tracker_custom_categories_v1','lifespan_preset_category_overrides',
     'lifespan_deleted_preset_categories','lifespan_tracker_category_order_v1','lifespan_tracker_custom_order_v1',
     'lifespan_tracker_first_page_cat','lifespan_tracker_home_sort','lifespan_tracker_theme','lifespan_screen_fit',
-    'lifespan_view_mode_v110','lifespan_botanical_state_v1','lifespan_first_flower_gift_claimed_v1','lifespan_watering_reminder_v1','lifespan_daily_slips_v1','lifespan_sound_effects_v110','lifespan_widget_config_v2'];
+    'lifespan_view_mode_v110','lifespan_botanical_state_v1','lifespan_first_flower_gift_claimed_v1','lifespan_watering_reminder_v1','lifespan_daily_slips_v1','lifespan_sound_effects_v110','lifespan_widget_config_v2',
+    'lifespan_push_notification_enabled','lifespan_holiday_ambient_enabled_v1','lifespan_trips_nav_app_v1','lifespan_shared_ui_v1','lifespan_shared_editor_profile_v1','lifespan_trips_v1'];
   const COLLECTIONS = ['items','archivedItems','recentlyDeletedItems','shoppingList'];
   const SOURCES = {manual:'手動設定',package:'包裝辨識',estimated:'依品類／資料推算',legacy:'既有資料（來源未記錄）'};
   const BOARD_SETTING_KEY = 'lifespan_view_mode_v110';

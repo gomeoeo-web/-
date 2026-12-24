@@ -444,6 +444,7 @@ window.installExpiryTrips = function (app) {
 
   function persistStore() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+    window.ExpiryGoogleAuth?.schedulePersonalSync?.();
   }
 
   function getTripById(localId) {
@@ -695,10 +696,12 @@ window.installExpiryTrips = function (app) {
   }
 
   async function tripFetch(cloud, method, body, extraHeaders = {}) {
+    const userSession = window.ExpiryGoogleAuth?.getSessionToken?.();
     const headers = {
       Authorization: 'Bearer ' + cloud.token,
       'X-Editor-Token': cloud.editorToken,
       ...(cloud.ownerToken ? { 'X-Space-Owner': cloud.ownerToken } : {}),
+      ...(userSession ? { 'X-User-Session': userSession } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...extraHeaders
     };
@@ -5729,6 +5732,56 @@ window.installExpiryTrips = function (app) {
   // 初始顯示 Level 1：我的旅程總覽列表
   renderListView();
 
+  async function restoreTripSpacesFromAccount(entries = []) {
+    if (!Array.isArray(entries) || !entries.length) return 0;
+    let restored = 0;
+    for (const entry of entries) {
+      if (!entry?.id || !entry?.token) continue;
+      if (store.trips.some((t) => t.cloud?.id === entry.id)) continue;
+      const cloud = {
+        id: entry.id,
+        token: entry.token,
+        ownerToken: entry.ownerToken || '',
+        editorToken: entry.editorToken || Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
+        revision: 0,
+        members: []
+      };
+      try {
+        const res = await tripFetch(cloud, 'GET');
+        if (!res.ok || !res.data?.snapshot) continue;
+        cloud.revision = res.data.revision || 1;
+        cloud.members = Array.isArray(res.data.members) ? res.data.members : [];
+        const localId = 'trip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+        store.trips.unshift({
+          localId,
+          cloud,
+          data: res.data.snapshot,
+          deletedStopIds: [],
+          deletedChecklistIds: [],
+          deletedBookingIds: []
+        });
+        restored++;
+      } catch {}
+    }
+    if (restored > 0) {
+      persistStore();
+      renderCurrentView(false);
+    }
+    return restored;
+  }
+
+  function reloadFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.trips)) {
+        store = parsed;
+        renderCurrentView(false);
+      }
+    } catch {}
+  }
+
   return {
     openAddStop: () => {
       if (viewMode === 'list') { openTripFormSheet(''); return; }
@@ -5743,6 +5796,8 @@ window.installExpiryTrips = function (app) {
     backToTripsList,
     buildExportTextItinerary,
     localizeTransitLineName,
-    decodePolyline
+    decodePolyline,
+    restoreTripSpacesFromAccount,
+    reloadFromStorage
   };
 };

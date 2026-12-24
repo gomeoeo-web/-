@@ -60,7 +60,12 @@ window.installExpiry110 = function (app) {
       if(loading)return;const name=$('sharedProfileName').value.trim();if(!name)throw new Error('請填寫編輯人名稱');
       const profile={id:editorProfile?.id||crypto.randomUUID(),name,avatar};localStorage.setItem(EDITOR_PROFILE,JSON.stringify(profile));editorProfile=profile;
       backfillCachedEditors();
-      $('sharedEditorProfileSettings').querySelector('.settings-icon').replaceChildren(editorAvatar(profile));$('sharedEditorProfileSettings').querySelector('.settings-desc').textContent=profile.name;
+      const profileChanged=propagateEditorProfile(profile);
+      const settingsRow=$('sharedEditorProfileSettings');
+      if(settingsRow){settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(profile));const desc=settingsRow.querySelector('.settings-desc');if(desc)desc.textContent=profile.name;}
+      if(app.sheetScope()==='shared'){const activeItem=sharedData.items.find(x=>x.id===app.activeId());if(activeItem)sheet(activeItem);}
+      refresh();
+      if(connection&&!profileChanged)sync(false);
       app.toast('編輯人設定已儲存');if(backToShared)openSharedSettings();else dialog.close();
     });
     $('sharedProfileCancel').onclick=()=>backToShared?openSharedSettings():dialog.close();
@@ -444,12 +449,12 @@ window.installExpiry110 = function (app) {
   dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close();});
   window.SheetGestures.bindSheetDrag(dialog,()=>{if(dialogPurpose!=='shared')dialog.close();},dialog.querySelector('.ios-modal-scroll'));
   window.SheetGestures.containModalScroll(dialog);
-  dialog.addEventListener('close',()=>{cleanupFeature();app.unlockOverlay();});
+  dialog.addEventListener('close',()=>{cleanupFeature();dialog.querySelector('.ios-modal-card')?.classList.remove('is-opening-pop');app.unlockOverlay();});
   dialog.addEventListener('click',e=>{if(e.target===dialog&&dialogPurpose!=='shared')dialog.close();});
   let botanicalGalleryScrollTop=0, sharedGardenScrollTop=0;
   function open(title,html,purpose='') {
     const wasOpen=dialog.open, prevPurpose=dialogPurpose;
-    const titleEl=$('featureDialogTitle'), bodyEl=$('featureDialogBody');
+    const titleEl=$('featureDialogTitle'), bodyEl=$('featureDialogBody'), cardEl=dialog.querySelector('.ios-modal-card');
     if(wasOpen&&prevPurpose==='botanicalDetail'&&purpose!=='botanicalDetail'&&bodyEl){
       botanicalGalleryScrollTop=bodyEl.scrollTop||0;
     }
@@ -480,7 +485,18 @@ window.installExpiry110 = function (app) {
       titleEl.classList.remove('is-title-swap');
       bodyEl.scrollTop=0;
     }
-    if(!dialog.open){app.lockOverlay();dialog.style.display='flex';dialog.showModal();}
+    const popPurposes=purpose==='botanicalDetail'||purpose==='dailySlipDraw'||purpose==='dailySlip'||purpose==='dailySlipWall'||purpose==='sharedGarden';
+    if(!dialog.open){
+      dialog.classList.remove('modal-closing');
+      cardEl?.classList.remove('sheet-gesture-controlled','is-opening-pop');
+      if(cardEl){cardEl.style.transform='';cardEl.style.transition='';}
+      if(popPurposes&&cardEl){
+        cardEl.classList.add('is-opening-pop');
+      }
+      app.lockOverlay();
+      dialog.style.display='flex';
+      dialog.showModal();
+    }
   }
   function button(id,text) {return `<button type="button" class="feature-button" id="${id}">${text}</button>`;}
   function caught(action) {return async()=>{try{await action();}catch(e){$('featureDialogError').textContent=e.message;app.toast(e.message);}};}
@@ -576,6 +592,7 @@ window.installExpiry110 = function (app) {
   function changed() {
     if(applying)return;
     refresh();
+    window.ExpiryGoogleAuth?.schedulePersonalSync?.();
   }
   function applySharedSnapshot(data,{dirty=false,fromRemote=false}={}) {
     if(!connection)throw new Error('請先建立或加入共享空間');
@@ -651,6 +668,38 @@ window.installExpiry110 = function (app) {
     if(!connection||connection.needsRead)return;
     const data=structuredClone(sharedData);
     if(backfillSharedEditors(data))applySharedSnapshot(data,{dirty:true});
+  }
+  function propagateEditorProfile(profile) {
+    if(!connection||connection.needsRead||!profile?.id)return false;
+    const nextName=String(profile.name||'未命名編輯人').slice(0,30);
+    const nextAvatar=validAvatar(profile.avatar)?profile.avatar:'';
+    const data=structuredClone(sharedData);
+    let updated=false;
+    for(const key of ['items','archivedItems','recentlyDeletedItems']){
+      if(!Array.isArray(data[key]))continue;
+      for(const item of data[key]){
+        for(const field of ['createdBy','lastEditedBy','claimedBy','lastOperationBy']){
+          const ref=item?.[field];
+          if(ref&&ref.id===profile.id&&(ref.name!==nextName||(ref.avatar||'')!==nextAvatar)){
+            ref.name=nextName;
+            ref.avatar=nextAvatar;
+            updated=true;
+          }
+        }
+      }
+    }
+    if(Array.isArray(data.boardMessages)){
+      for(const msg of data.boardMessages){
+        const ref=msg?.author;
+        if(ref&&ref.id===profile.id&&(ref.name!==nextName||(ref.avatar||'')!==nextAvatar)){
+          ref.name=nextName;
+          ref.avatar=nextAvatar;
+          updated=true;
+        }
+      }
+    }
+    if(updated)applySharedSnapshot(data,{dirty:true});
+    return updated;
   }
   function cleanupSharedDeleted() {
     if(!connection)return;
@@ -768,7 +817,9 @@ window.installExpiry110 = function (app) {
           try {const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nextToken));
             const result=await request(current,'POST',{revision:current.revision,nextTokenHash:[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('')});
             if(result.conflict)throw new Error('雲端已有新資料，請立即同步後再更新邀請碼');
-            current.token=nextToken;current.revision=result.revision;persistConnection();openShared();app.toast('邀請碼已更新，舊碼已失效');
+            current.token=nextToken;current.revision=result.revision;persistConnection();
+            window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',current);
+            openShared();app.toast('邀請碼已更新，舊碼已失效');
           } finally {busy=false;}
         });
         $('deleteSpace').onclick=caught(async()=>{if(busy)throw new Error('請等待同步完成');if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;await request(connection,'DELETE');connection=null;sharedData=emptyShared();conflict=null;generation++;persistConnection();dialog.close();refresh();app.toast('共享空間已刪除');});
@@ -778,7 +829,8 @@ window.installExpiry110 = function (app) {
   async function request(c,method,data) {
     if(!c.editorToken){c.editorToken=randomHex(32);if(c===connection)persistConnection();}
     if(method==='PUT'||data?.action==='registerMember')data={...data,editorProfile:editorIdentity()};
-    const response=await fetch(`${safeEndpoint(c.endpoint)}/api/spaces/${c.id}`,{method,headers:{Authorization:'Bearer '+c.token,...(c.ownerToken?{'X-Space-Owner':c.ownerToken}:{}),'X-Editor-Token':c.editorToken,...(method==='PUT'&&c.revision===0&&creationChallenge?{'X-Turnstile-Token':creationChallenge}:{}),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+    const userSession=window.ExpiryGoogleAuth?.getSessionToken?.();
+    const response=await fetch(`${safeEndpoint(c.endpoint)}/api/spaces/${c.id}`,{method,headers:{Authorization:'Bearer '+c.token,...(c.ownerToken?{'X-Space-Owner':c.ownerToken}:{}),'X-Editor-Token':c.editorToken,...(userSession?{'X-User-Session':userSession}:{}),...(method==='PUT'&&c.revision===0&&creationChallenge?{'X-Turnstile-Token':creationChallenge}:{}),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
     const body=await response.json().catch(()=>({message:'同步服務回應格式不正確'}));
     if(response.ok&&Array.isArray(body.members)){c.members=body.members;if(c===connection)persistConnection();}
     if(response.status===409)return {...body,conflict:true};
@@ -1714,6 +1766,7 @@ window.installExpiry110 = function (app) {
       isPreview:true
     };
   }
+  let homeCropConfirm=null;
   function renderBotanical(growFromStep = null) {
     if(!B)return;
     const state=loadBotanicalState();
@@ -1735,6 +1788,7 @@ window.installExpiry110 = function (app) {
     const canWaterNow=view.canWaterNow!==undefined?!!view.canWaterNow:!view.wateredToday;
     const bonusLeft=view.bonusWaterCharges||0;
     const isHolidaySwitch=!!view.pendingHolidaySwitch;
+    if(homeCropConfirm&&!(isHolidaySwitch||(!view.isHoliday&&state.days>=14&&(canWaterNow||(devState.unlocked&&devState.unlimited)))))homeCropConfirm.hide(true);
     const isFirstGuide=canWaterNow&&(isHolidaySwitch||(!view.isHoliday&&!(state.collection&&state.collection.length)&&view.days<14));
     const bg=$('homeBotanicalBg');
     if(bg){
@@ -1747,7 +1801,11 @@ window.installExpiry110 = function (app) {
         bg.innerHTML='<span class="botanical-svg-wrap"></span>';
         svgWrap=bg.querySelector('.botanical-svg-wrap');
       }
-      svgWrap.innerHTML=B.renderBotanicalSvg(view)+dropHint;
+      const svgKey=[view.speciesId||view.holidayId||view.plantName||'',view.stage||'',view.days??'',view.effect||'',view.wateredToday?1:0,view.isHoliday?1:0,canWaterNow?1:0,isFirstGuide?1:0,guideText,Number.isInteger(view.growFromStep)?view.growFromStep:''].join('|');
+      if(Number.isInteger(view.growFromStep)||svgWrap.dataset.svgKey!==svgKey){
+        svgWrap.innerHTML=B.renderBotanicalSvg(view)+dropHint;
+        svgWrap.dataset.svgKey=svgKey;
+      }
       bg.style.color=view.accent||'var(--ink-green)';
       bg.classList.toggle('needs-water',canWaterNow);
       bg.classList.toggle('is-watered',!canWaterNow);
@@ -1775,8 +1833,12 @@ window.installExpiry110 = function (app) {
       if(vInfo&&vInfo.visitor){
         visitorBtn.hidden=false;
         visitorBtn.dataset.visitorId=vInfo.visitor.id;
-        visitorBtn.style.left=vInfo.perch.x+'%';
-        visitorBtn.style.top=vInfo.perch.y+'%';
+        const perchRightPx=Math.round(((100-vInfo.perch.x)/100)*362);
+        const perchBottomPx=Math.round(((100-vInfo.perch.y)/100)*118)-2;
+        visitorBtn.style.left='auto';
+        visitorBtn.style.top='auto';
+        visitorBtn.style.right=perchRightPx+'px';
+        visitorBtn.style.bottom=perchBottomPx+'px';
         visitorBtn.classList.toggle('is-greeted',!!vInfo.greeted);
         visitorBtn.classList.toggle('is-rare',vInfo.visitor.rarity==='rare');
         visitorBtn.innerHTML=B.renderVisitorSvg(vInfo.visitor.id);
@@ -4106,9 +4168,16 @@ window.installExpiry110 = function (app) {
     const fx=document.createElement('span');
     fx.className=`visitor-fx-burst is-${vid}`;
     fx.setAttribute('aria-hidden','true');
-    if(anchorEl&&host===$('homeJournalHeading')){
-      fx.style.left=anchorEl.style.left||'72%';
-      fx.style.top=anchorEl.style.top||'28%';
+    if(anchorEl){
+      const aRect=anchorEl.getBoundingClientRect();
+      const hRect=host.getBoundingClientRect();
+      if(aRect.width>0&&hRect.width>0){
+        fx.style.left=`${(aRect.left-hRect.left)+aRect.width/2}px`;
+        fx.style.top=`${(aRect.top-hRect.top)+aRect.height/2}px`;
+      } else {
+        fx.style.left='50%';
+        fx.style.top='50%';
+      }
     } else {
       fx.style.left='50%';
       fx.style.top='50%';
@@ -4354,7 +4423,7 @@ window.installExpiry110 = function (app) {
     triggerWaterSplashEffect(res.watered);
     if(res.message)app.toast(res.message);
   }
-  const homeCropConfirm=createCropConfirmController('btnConfirmCropSwitch','cropConfirmLabel',executePlantWater);
+  homeCropConfirm=createCropConfirmController('btnConfirmCropSwitch','cropConfirmLabel',executePlantWater);
   function handlePlantWaterTap() {
     if(!B)return;
     const state=loadBotanicalState(), today=app.today(), dev=loadBotanicalDev();
@@ -6330,6 +6399,174 @@ window.installExpiry110 = function (app) {
     openImageViewer(found.src, found.title);
   }, true);
 
+  async function batchAddLocalToShared(sourceItems) {
+    if (!connection) throw new Error('請先建立或加入共享空間');
+    if (!Array.isArray(sourceItems) || !sourceItems.length) return [];
+    const room = connection;
+    const copies = [];
+    const catMap = new Map();
+    const localCats = app.categories();
+    for (const source of sourceItems) {
+      if (!source || typeof source !== 'object') continue;
+      const copy = structuredClone(source);
+      if (copy.usageState === 'pending') {
+        copy.usageState = 'active';
+        copy.startDate = app.today();
+        copy.plannedStartDate = null;
+      }
+      copy.id = crypto.randomUUID();
+      copy.createdAt = copy.updatedAt = Date.now();
+      copy.history = [];
+      catMap.set(copy.id, structuredClone(localCats[source.category] || { label: '其他', emoji: '📦', items: [] }));
+      copies.push(copy);
+    }
+    const prepared = await sharedSnapshot({ items: copies, settings: {} });
+    if (connection !== room) throw new Error('共享空間已變更，請重新操作');
+    const createdIds = [];
+    mutateShared(data => {
+      const key = 'lifespan_tracker_custom_categories_v1';
+      let cats = {};
+      try { cats = JSON.parse(data.settings[key] || '{}'); } catch { cats = {}; }
+      const existingCats = sharedCategories();
+      const bySig = new Map();
+      for (const [id, val] of Object.entries(existingCats)) bySig.set(JSON.stringify(val), id);
+      for (let i = prepared.items.length - 1; i >= 0; i--) {
+        const record = prepared.items[i];
+        const category = catMap.get(record.id) || { label: '其他', emoji: '📦', items: [] };
+        const existing = existingCats[record.category];
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(category)) {
+          const sig = JSON.stringify(category);
+          if (bySig.has(sig)) {
+            record.category = bySig.get(sig);
+          } else {
+            const newCatId = 'shared_' + crypto.randomUUID();
+            cats[newCatId] = category;
+            existingCats[newCatId] = category;
+            bySig.set(sig, newCatId);
+            record.category = newCatId;
+          }
+        }
+        data.items.unshift(record);
+        createdIds.push(record.id);
+      }
+      data.settings[key] = JSON.stringify(cats);
+    });
+    return createdIds;
+  }
+
+  async function batchRemoveSharedByIds(ids) {
+    if (!connection || !Array.isArray(ids) || !ids.length) return;
+    const idSet = new Set(ids);
+    mutateShared(data => {
+      data.items = data.items.filter(x => !idSet.has(x.id));
+    });
+  }
+
+  async function batchDeleteSharedItems(ids) {
+    if (!connection || !Array.isArray(ids) || !ids.length) return;
+    const idSet = new Set(ids);
+    const now = Date.now();
+    mutateShared(data => {
+      const keep = [];
+      for (const item of data.items) {
+        if (idSet.has(item.id)) {
+          data.recentlyDeletedItems.unshift({ ...item, deletedAt: now });
+        } else {
+          keep.push(item);
+        }
+      }
+      data.items = keep;
+    });
+  }
+
+  async function batchRestoreSharedItems(ids) {
+    if (!connection || !Array.isArray(ids) || !ids.length) return;
+    const idSet = new Set(ids);
+    mutateShared(data => {
+      const keepTrash = [];
+      const toRestore = [];
+      for (const item of data.recentlyDeletedItems) {
+        if (idSet.has(item.id)) {
+          const clean = { ...item };
+          delete clean.deletedAt;
+          toRestore.push(clean);
+        } else {
+          keepTrash.push(item);
+        }
+      }
+      data.recentlyDeletedItems = keepTrash;
+      for (let i = toRestore.length - 1; i >= 0; i--) {
+        data.items.unshift(toRestore[i]);
+      }
+    });
+  }
+
+  async function batchCopySharedToLocal(sourceItems, targetState = 'active') {
+    if (!Array.isArray(sourceItems) || !sourceItems.length) return [];
+    const localSnap = snapshot();
+    const localCats = structuredClone(app.categories());
+    const sharedCats = sharedCategories();
+    const customKey = 'lifespan_tracker_custom_categories_v1';
+    let customCats = {};
+    try { customCats = JSON.parse(localSnap.settings[customKey] || '{}'); } catch { customCats = {}; }
+    let customChanged = false;
+    const matchedCatBySignature = new Map();
+    for (const [id, val] of Object.entries(localCats)) matchedCatBySignature.set(JSON.stringify(val), id);
+    const now = Date.now();
+    const createdIds = [];
+    for (let i = sourceItems.length - 1; i >= 0; i--) {
+      const source = sourceItems[i];
+      if (!source || typeof source !== 'object') continue;
+      const copy = structuredClone(source);
+      for (const k of SHARED_ONLY_FIELDS) delete copy[k];
+      copy.id = crypto.randomUUID();
+      copy.createdAt = copy.updatedAt = now;
+      if (targetState === 'pending') {
+        copy.usageState = 'pending';
+        copy.startDate = null;
+        copy.durationDays = null;
+        copy.hasEndDate = !!copy.endDate;
+      } else {
+        copy.usageState = 'active';
+        copy.startDate = app.today();
+        copy.plannedStartDate = null;
+      }
+      const cat = structuredClone(sharedCats[source.category] || { label: '其他', emoji: '📦', items: [] });
+      const existing = localCats[copy.category];
+      if (!existing || JSON.stringify(existing) !== JSON.stringify(cat)) {
+        const sig = JSON.stringify(cat);
+        if (matchedCatBySignature.has(sig)) {
+          copy.category = matchedCatBySignature.get(sig);
+        } else {
+          const id = 'local_' + crypto.randomUUID();
+          customCats[id] = cat;
+          localCats[id] = cat;
+          matchedCatBySignature.set(sig, id);
+          copy.category = id;
+          customChanged = true;
+        }
+      }
+      localSnap.items.unshift(copy);
+      createdIds.push(copy.id);
+    }
+    if (customChanged) localSnap.settings[customKey] = JSON.stringify(customCats);
+    await applySnapshot(localSnap, { recovery: false });
+    changed();
+    return createdIds;
+  }
+
   cleanupSharedDeleted();backfillCachedEditors();refresh();if(connection)setTimeout(()=>sync(false),500);setTimeout(checkWidgetLaunchAction,350);scheduleStartupPreload();
-  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker};
+  async function restoreSharedFromAccount(entry) {
+    if(!entry||!entry.id||!entry.token)return false;
+    if(connection&&connection.id===entry.id)return true;
+    if(connection)return false;
+    const next={endpoint:OFFICIAL_ENDPOINT,id:entry.id,token:entry.token,ownerToken:entry.ownerToken||'',editorToken:entry.editorToken||randomHex(32),revision:0,dirty:false,lastSyncAt:null};
+    connection=next;
+    sharedData=emptyShared();
+    sharedBase=null;
+    conflict=null;
+    persistConnection();
+    try { await sync(true); return true; } catch { return false; }
+  }
+  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,restoreSharedFromAccount,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
 };

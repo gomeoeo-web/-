@@ -1690,6 +1690,28 @@ html {
   stroke: var(--header-muted) !important;
   stroke-width: 1.7;
 }
+:root body .ios-header #btnOpenSettings .header-settings-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .08);
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body .ios-header #btnOpenSettings .header-settings-avatar {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .2);
+}
+:root body .ios-header #btnOpenSettings .header-settings-avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a84ff;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1;
+}
 /* Move only compositor transforms; no fading, continuous JS writes or broad will-change. */
 :root body .floating-island-dock.scroll-linked-navigation {
   transform: translate3d(-50%, var(--nav-offset, 0px), 0);
@@ -2422,7 +2444,7 @@ body::-webkit-scrollbar,
 :root body #featuresDialog[open]:not(.modal-closing) {
   animation: premiumScrimIn var(--motion-exit) var(--motion-ease) both;
 }
-:root body #featuresDialog[open]:not(.modal-closing) > .ios-modal-card {
+:root body #featuresDialog[open]:not(.modal-closing) > .ios-modal-card:not(.is-opening-pop):not(.sheet-gesture-controlled) {
   animation: premiumDialogIn var(--motion-duration) var(--motion-ease) both;
 }
 @keyframes featureViewForwardIn {
