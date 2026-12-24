@@ -11,10 +11,43 @@ window.installExpiry110 = function (app) {
     if(!editorProfile?.id){editorProfile={id:crypto.randomUUID(),name:'未命名編輯人',avatar:''};localStorage.setItem(EDITOR_PROFILE,JSON.stringify(editorProfile));}
     return {id:editorProfile.id,name:String(editorProfile.name||'未命名編輯人').slice(0,30),avatar:validAvatar(editorProfile.avatar)?editorProfile.avatar:''};
   }
+  function resolveLatestEditor(editor) {
+    if(!editor||typeof editor!=='object')return editor;
+    const id=typeof editor.id==='string'?editor.id:'';
+    const name=String(editor.name||'').trim();
+    if(id&&editorProfile?.id&&id===editorProfile.id){
+      return {id,name:String(editorProfile.name||name||'未命名編輯人').slice(0,30),avatar:validAvatar(editorProfile.avatar)?editorProfile.avatar:''};
+    }
+    const members=Array.isArray(connection?.members)?connection.members:[];
+    const byId=id?members.find(m=>m&&m.id===id):null;
+    const resolvedName=byId?String(byId.name||name||'未命名編輯人').trim().slice(0,30):name;
+    let resolvedAvatar=byId&&validAvatar(byId.avatar)?byId.avatar:(validAvatar(editor.avatar)?editor.avatar:'');
+    if(!resolvedAvatar&&resolvedName){
+      if(editorProfile?.name&&String(editorProfile.name).trim()===resolvedName&&validAvatar(editorProfile.avatar)){
+        resolvedAvatar=editorProfile.avatar;
+      } else {
+        const byName=members.filter(m=>m&&String(m.name||'').trim()===resolvedName&&validAvatar(m.avatar));
+        if(byName.length===1){
+          resolvedAvatar=byName[0].avatar;
+        } else if(Array.isArray(sharedData?.boardMessages)){
+          let newest=null;
+          for(const msg of sharedData.boardMessages){
+            const a=msg?.author;
+            if(a&&String(a.name||'').trim()===resolvedName&&validAvatar(a.avatar)){
+              if(!newest||(Number(msg.createdAt)||0)>(Number(newest.createdAt)||0))newest=msg;
+            }
+          }
+          if(newest)resolvedAvatar=newest.author.avatar;
+        }
+      }
+    }
+    return {id,name:resolvedName||'未命名編輯人',avatar:resolvedAvatar};
+  }
   function editorAvatar(editor,className='shared-editor-avatar') {
+    const resolved=resolveLatestEditor(editor);
     const badge=document.createElement('span');badge.className=className;
-    const name=String(editor?.name||'未命名編輯人');badge.title=name;badge.setAttribute('aria-label','編輯人：'+name);
-    if(validAvatar(editor?.avatar)){const image=document.createElement('img');image.src=editor.avatar;image.alt='';badge.append(image);}
+    const name=String(resolved?.name||'未命名編輯人');badge.title=name;badge.setAttribute('aria-label','編輯人：'+name);
+    if(validAvatar(resolved?.avatar)){const image=document.createElement('img');image.src=resolved.avatar;image.alt='';badge.append(image);}
     else badge.textContent=Array.from(name.trim())[0]||'人';
     return badge;
   }
@@ -65,6 +98,7 @@ window.installExpiry110 = function (app) {
       if(settingsRow){settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(profile));const desc=settingsRow.querySelector('.settings-desc');if(desc)desc.textContent=profile.name;}
       if(app.sheetScope()==='shared'){const activeItem=sharedData.items.find(x=>x.id===app.activeId());if(activeItem)sheet(activeItem);}
       refresh();
+      window.ExpiryGoogleAuth?.schedulePersonalSync?.();
       if(connection&&!profileChanged)sync(false);
       app.toast('編輯人設定已儲存');if(backToShared)openSharedSettings();else dialog.close();
     });
@@ -814,7 +848,22 @@ window.installExpiry110 = function (app) {
         } finally {resetActions();}
       });
     } else {
-      $('sharedDetail').textContent=`空間 ${connection.id.slice(0,8)} · ${connection.status||'待同步'}${connection.ownerToken?' · 您是建立者':' · 成員'}`;
+      const roleText=connection.ownerToken?'您是建立者':'成員';
+      $('sharedDetail').textContent=`${connection.name?`${connection.name} · ${connection.id.slice(0,8)}`:`空間 ${connection.id.slice(0,8)}`} · ${connection.status||'待同步'} · ${roleText}`;
+      const namePanel=document.createElement('section');namePanel.className='shared-invite-panel';
+      namePanel.innerHTML=`<h3>共享空間名稱</h3><p>自訂此共享空間的顯示名稱（會同步到你的 Google 帳號，方便跨裝置辨識與切換）。</p><input id="sharedSpaceNameInput" maxlength="30" autocomplete="off" placeholder="例如：家裡、和另一半的家" value="${esc(connection.name||'')}"><div class="feature-actions">${button('saveSharedSpaceName','儲存空間名稱')}</div>`;
+      $('sharedDetail').before(namePanel);
+      $('saveSharedSpaceName').onclick=caught(async()=>{
+        if(!connection)return;
+        const nextName=($('sharedSpaceNameInput')?.value||'').trim().slice(0,30);
+        connection.name=nextName;
+        persistConnection();
+        $('sharedDetail').textContent=`${connection.name?`${connection.name} · ${connection.id.slice(0,8)}`:`空間 ${connection.id.slice(0,8)}`} · ${connection.status||'待同步'} · ${roleText}`;
+        if(window.ExpiryGoogleAuth?.isSignedIn?.()){
+          await window.ExpiryGoogleAuth.syncSpaceBinding('shared',connection);
+        }
+        app.toast(nextName?`空間名稱已更新為「${nextName}」`:'已清除自訂空間名稱');
+      });
       $('copyInvite').onclick=caught(async()=>{try{await navigator.clipboard.writeText(invite);app.toast('完整邀請碼已複製');}catch{$('sharedInviteCode').focus();$('sharedInviteCode').select();app.toast('請複製已選取的完整邀請碼');}});
       $('sharedInviteCode').onclick=()=> $('sharedInviteCode').select();
       $('disconnectSpace').onclick=()=>{if(busy){app.toast('請等待同步完成');return;}if(!confirm('中斷此裝置同步？此裝置的共享物品與快取將清空，本機物品與設定不受影響。'))return;resetSharedSpace();};
@@ -831,7 +880,33 @@ window.installExpiry110 = function (app) {
             openShared();app.toast('邀請碼已更新，舊碼已失效');
           } finally {busy=false;}
         });
-        $('deleteSpace').onclick=caught(async()=>{if(busy)throw new Error('請等待同步完成');if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;await request(connection,'DELETE');connection=null;sharedData=emptyShared();conflict=null;generation++;persistConnection();dialog.close();refresh();app.toast('共享空間已刪除');});
+        $('deleteSpace').onclick=caught(async()=>{if(busy)throw new Error('請等待同步完成');if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;const deletedId=connection.id;await request(connection,'DELETE');window.ExpiryGoogleAuth?.removeSpaceBinding?.('shared',deletedId);connection=null;sharedData=emptyShared();conflict=null;generation++;persistConnection();dialog.close();refresh();app.toast('共享空間已刪除');});
+      }
+      if(window.ExpiryGoogleAuth?.isSignedIn?.()&&typeof window.ExpiryGoogleAuth?.getBoundSharedSpaces==='function'){
+        const currentId=connection.id;
+        window.ExpiryGoogleAuth.getBoundSharedSpaces().then(list=>{
+          if(!active||!connection||connection.id!==currentId)return;
+          const others=list.filter(s=>s&&s.id&&s.id!==currentId&&s.token);
+          if(!others.length)return;
+          const panel=document.createElement('section');panel.className='shared-invite-panel';
+          panel.innerHTML='<h3>帳號下的其他共享空間</h3><p>若此裝置連線的空間與手機不同，可一鍵切換為同一共享空間。</p><div class="feature-actions" id="boundSharedSwitchList"></div>';
+          $('sharedDetail').after(panel);
+          const wrap=$('boundSharedSwitchList');
+          others.forEach(entry=>{
+            const label=entry.name?`${entry.name} (${entry.id.slice(0,8)})`:entry.id.slice(0,8);
+            const btn=document.createElement('button');btn.type='button';btn.className='feature-button';
+            btn.style.gridColumn='1 / -1';
+            btn.textContent=`切換至「${label}」${entry.role==='owner'?'・建立者':'・成員'}`;
+            btn.onclick=caught(async()=>{
+              if(busy){app.toast('請等待同步完成');return;}
+              if(!confirm(`要切換至此共享空間「${label}」嗎？此裝置的舊共享快取將清空，本機物品不受影響。`))return;
+              const ok=await restoreSharedFromAccount(entry,{force:true});
+              if(ok){app.toast('已切換共享空間並開始同步');if(active)openShared();}
+              else app.toast('切換失敗，請稍後再試');
+            });
+            wrap.append(btn);
+          });
+        }).catch(()=>{});
       }
     }
   }
@@ -1527,7 +1602,7 @@ window.installExpiry110 = function (app) {
       const confirmBar=confirming
         ? `<div class="board-delete-confirm"><span>確定刪除此則留言？</span><div class="board-delete-confirm-actions"><button type="button" class="board-confirm-cancel" data-del-cancel="${esc(msg.id)}">取消</button><button type="button" class="board-confirm-apply" data-del-confirm="${esc(msg.id)}">確認刪除</button></div></div>`
         : '';
-      return `<div class="board-msg-row ${msg.type==='activity'?'is-activity':''} ${confirming?'is-confirming-delete':''}" data-msg-id="${esc(msg.id)}"><div class="board-msg-main"><div class="board-msg-avatar"></div><div class="board-msg-body"><div class="board-msg-meta"><span class="board-msg-author">${esc(msg.author?.name||'成員')}</span><span class="board-msg-time">${esc(formatBoardTime(msg.createdAt))}</span></div><div class="board-msg-text">${esc(msg.text)}</div></div><div class="board-msg-actions"><button type="button" class="board-msg-like ${liked?'liked':''}" data-like-msg="${esc(msg.id)}" aria-pressed="${liked}" aria-label="${liked?'取消致意':'致意'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${liked?'currentColor':'none'}" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>${count?`<span>${count}</span>`:''}</button><button type="button" class="board-msg-del ${confirming?'active':''}" data-del-msg="${esc(msg.id)}" aria-label="刪除此則留言" title="刪除此則留言"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></div></div>${confirmBar}</div>`;
+      return `<div class="board-msg-row ${msg.type==='activity'?'is-activity':''} ${confirming?'is-confirming-delete':''}" data-msg-id="${esc(msg.id)}"><div class="board-msg-main"><div class="board-msg-avatar"></div><div class="board-msg-body"><div class="board-msg-meta"><span class="board-msg-author">${esc(resolveLatestEditor(msg.author)?.name||'成員')}</span><span class="board-msg-time">${esc(formatBoardTime(msg.createdAt))}</span></div><div class="board-msg-text">${esc(msg.text)}</div></div><div class="board-msg-actions"><button type="button" class="board-msg-like ${liked?'liked':''}" data-like-msg="${esc(msg.id)}" aria-pressed="${liked}" aria-label="${liked?'取消致意':'致意'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${liked?'currentColor':'none'}" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>${count?`<span>${count}</span>`:''}</button><button type="button" class="board-msg-del ${confirming?'active':''}" data-del-msg="${esc(msg.id)}" aria-label="刪除此則留言" title="刪除此則留言"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></div></div>${confirmBar}</div>`;
     }).join(''):`<p class="board-empty-hint">${emptyText}</p>`;
     list.forEach(msg=>{
       const slot=container.querySelector(`[data-msg-id="${CSS.escape(msg.id)}"] .board-msg-avatar`);
@@ -2814,7 +2889,7 @@ window.installExpiry110 = function (app) {
   };
   renderSoundSettings();
   function getAudioCtx() {
-    if(!isSoundEnabled())return null;
+    if(!isSoundEnabled()||document.hidden)return null;
     try {
       const Ctx=window.AudioContext||window.webkitAudioContext;
       if(!Ctx)return null;
@@ -2823,6 +2898,7 @@ window.installExpiry110 = function (app) {
         soundMasterNode=null;
         soundMasterGain=null;
         fortuneAudioBus=null;
+        holidayAudioBus=null;
       }
       if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
         audioCtx.resume().catch(()=>{});
@@ -2832,13 +2908,14 @@ window.installExpiry110 = function (app) {
   }
   function resumeAudioIfNeeded() {
     if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
-    if(!isSoundEnabled()||!audioCtx)return;
+    if(!isSoundEnabled()||document.hidden||!audioCtx)return;
     try {
       if(audioCtx.state==='closed'){
         audioCtx=null;
         soundMasterNode=null;
         soundMasterGain=null;
         fortuneAudioBus=null;
+        holidayAudioBus=null;
       } else {
         if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
           audioCtx.resume().catch(()=>{});
@@ -2854,60 +2931,53 @@ window.installExpiry110 = function (app) {
   }
   function pauseAudioForBackground() {
     if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
-    stopFortuneDrawAudio();
-    if(typeof stopHolidayAudio==='function')stopHolidayAudio();
-    if(!audioCtx)return;
-    if(audioCtx.state==='closed'){
-      audioCtx=null;
-      soundMasterNode=null;
-      soundMasterGain=null;
-      fortuneAudioBus=null;
-      return;
-    }
+    stopFortuneDrawAudio(true);
+    if(typeof stopHolidayAudio==='function')stopHolidayAudio(true);
     const ctx=audioCtx;
-    const gain=soundMasterGain&&soundMasterGain.context===ctx?soundMasterGain:null;
-    const fadeMs=25;
+    const node=soundMasterNode;
+    const gain=soundMasterGain;
+    audioCtx=null;
+    soundMasterNode=null;
+    soundMasterGain=null;
+    fortuneAudioBus=null;
+    holidayAudioBus=null;
+    if(!ctx)return;
     try {
-      if(gain&&ctx.state==='running'){
+      if(gain&&gain.context===ctx){
         const now=ctx.currentTime;
         gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(0.0001,gain.gain.value),now);
-        gain.gain.exponentialRampToValueAtTime(0.0001,now+fadeMs/1000);
+        gain.gain.setValueAtTime(0,now);
+        try{gain.disconnect();}catch{}
+      }
+      if(node&&node.context===ctx){
+        try{node.disconnect();}catch{}
+      }
+      if(ctx.state!=='closed'){
+        ctx.close().catch(()=>{});
       }
     } catch {}
-    audioSuspendTimer=setTimeout(()=>{
-      audioSuspendTimer=null;
-      if(!document.hidden)return;
-      try {
-        if(soundMasterGain&&soundMasterGain.context===ctx){
-          try{soundMasterGain.disconnect();}catch{}
-          soundMasterNode=null;
-          soundMasterGain=null;
-        }
-        if(audioCtx===ctx&&ctx.state==='running'){
-          ctx.suspend().catch(()=>{});
-        }
-      } catch {}
-    },fadeMs+10);
   }
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseAudioForBackground();else resumeAudioIfNeeded();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseAudioForBackground();});
   window.addEventListener('pagehide',pauseAudioForBackground);
-  window.addEventListener('pageshow',resumeAudioIfNeeded);
-  window.addEventListener('focus',resumeAudioIfNeeded);
   document.addEventListener('pointerdown',resumeAudioIfNeeded,{passive:true,capture:true});
-  function stopFortuneDrawAudio() {
+  function stopFortuneDrawAudio(immediate = false) {
     if(!fortuneAudioBus)return;
     const bus=fortuneAudioBus;
     fortuneAudioBus=null;
     try {
-      if(audioCtx){
+      if(immediate||!audioCtx){
+        if(audioCtx){
+          const now=audioCtx.currentTime;
+          bus.gain.cancelScheduledValues(now);
+          bus.gain.setValueAtTime(0,now);
+        }
+        bus.disconnect();
+      } else {
         const now=audioCtx.currentTime;
         bus.gain.cancelScheduledValues(now);
         bus.gain.setValueAtTime(Math.max(0.0001,bus.gain.value),now);
         bus.gain.exponentialRampToValueAtTime(0.0001,now+0.03);
         setTimeout(()=>{try{bus.disconnect();}catch{}},60);
-      } else {
-        bus.disconnect();
       }
     } catch {}
   }
@@ -3042,19 +3112,24 @@ window.installExpiry110 = function (app) {
   }
   let holidayAudioBus=null;
   const holidayLastTrackMap=new Map();
-  function stopHolidayAudio() {
+  function stopHolidayAudio(immediate = false) {
     if(!holidayAudioBus)return;
     const bus=holidayAudioBus;
     holidayAudioBus=null;
     try {
-      if(audioCtx){
+      if(immediate||!audioCtx){
+        if(audioCtx){
+          const now=audioCtx.currentTime;
+          bus.gain.cancelScheduledValues(now);
+          bus.gain.setValueAtTime(0,now);
+        }
+        bus.disconnect();
+      } else {
         const now=audioCtx.currentTime;
         bus.gain.cancelScheduledValues(now);
         bus.gain.setValueAtTime(Math.max(0.0001,bus.gain.value),now);
         bus.gain.exponentialRampToValueAtTime(0.0001,now+0.04);
         setTimeout(()=>{try{bus.disconnect();}catch{}},80);
-      } else {
-        bus.disconnect();
       }
     } catch {}
   }
@@ -6625,11 +6700,18 @@ window.installExpiry110 = function (app) {
   }
 
   cleanupSharedDeleted();backfillCachedEditors();refresh();if(connection)setTimeout(()=>sync(false),500);setTimeout(checkWidgetLaunchAction,350);scheduleStartupPreload();
-  async function restoreSharedFromAccount(entry) {
+  async function restoreSharedFromAccount(entry, { force = false } = {}) {
     if(!entry||!entry.id||!entry.token)return false;
     if(connection&&connection.id===entry.id)return true;
-    if(connection)return false;
-    const next={endpoint:SYNC_ENDPOINT,id:entry.id,token:entry.token,ownerToken:entry.ownerToken||'',editorToken:entry.editorToken||randomHex(32),revision:0,dirty:false,isolated:true,needsRead:true,connectedAt:Date.now(),status:'同步中',lastSyncedAt:null};
+    if(connection&&!force)return false;
+    if(force&&connection){
+      stopLiveUpdates();clearTimeout(syncTimer);
+      const keys=Object.keys(localStorage).filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI);
+      keys.forEach(key=>localStorage.removeItem(key));
+      largeStore.delPrefixes([SHARED_DATA,SHARED_BASE]);
+      liveBlockedKey='';syncRetryCount=0;editorRoom=null;editorRecord=null;
+    }
+    const next={endpoint:SYNC_ENDPOINT,id:entry.id,token:entry.token,ownerToken:entry.ownerToken||'',editorToken:entry.editorToken||randomHex(32),name:typeof entry.name==='string'?entry.name.trim().slice(0,30):'',revision:0,dirty:false,isolated:true,needsRead:true,connectedAt:Date.now(),status:'同步中',lastSyncedAt:null};
     connection=next;
     sharedData=emptyShared();
     sharedBase=null;
@@ -6637,7 +6719,7 @@ window.installExpiry110 = function (app) {
     generation++;
     persistConnection();
     refresh();
-    try { await sync(false); return true; } catch { return false; }
+    try { await sync(force); return true; } catch { return false; }
   }
   function ensureDefaultEditorFromGoogle(googleUser) {
     const gName=typeof googleUser?.name==='string'?googleUser.name.trim().slice(0,30):'';

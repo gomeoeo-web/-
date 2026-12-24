@@ -159,6 +159,30 @@ window.installExpiryGoogleAuth = function (app) {
     } catch {}
   }
 
+  async function removeSpaceBinding(kind, id) {
+    if (!isSignedIn() || !id) return false;
+    try {
+      const res = await apiFetch('/api/account/spaces', {
+        method: 'POST',
+        body: { kind, action: 'remove', id }
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function getBoundSharedSpaces() {
+    if (!isSignedIn()) return [];
+    try {
+      const res = await apiFetch('/api/account/spaces');
+      if (!res.ok || !Array.isArray(res.data?.shared)) return [];
+      return res.data.shared;
+    } catch {
+      return [];
+    }
+  }
+
   async function syncBoundSpacesBidirectional() {
     if (!isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
     const features = app.features110?.();
@@ -189,6 +213,11 @@ window.installExpiryGoogleAuth = function (app) {
     const sharedList = Array.isArray(res.data?.shared) ? res.data.shared : [];
     if (!features?.sharedConnected?.() && sharedList.length > 0) {
       sharedRestored = Boolean(await features?.restoreSharedFromAccount?.(sharedList[0]));
+    } else if (features?.sharedConnected?.() && sharedList.length > 1 && currentShared?.id) {
+      const hasOther = sharedList.some((s) => s?.id && s.id !== currentShared.id);
+      if (hasOther) {
+        app.toast?.('此帳號綁定了多個共享空間，可在「共享同步空間設定」一鍵切換');
+      }
     }
     const tripList = Array.isArray(res.data?.trips) ? res.data.trips : [];
     const tripsRestored = (await tripsApi?.restoreTripSpacesFromAccount?.(tripList)) || 0;
@@ -663,6 +692,8 @@ window.installExpiryGoogleAuth = function (app) {
     syncPersonalNow,
     schedulePersonalSync,
     syncSpaceBinding,
+    removeSpaceBinding,
+    getBoundSharedSpaces,
     logout
   };
 };
