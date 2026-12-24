@@ -88,6 +88,10 @@
   --app-max-width: 440px;
 }
 
+[data-screen-fit="sony"] {
+  --app-max-width: 412px;
+}
+
 [data-screen-fit="tablet"] {
   --app-max-width: 680px;
 }
@@ -7679,4 +7683,47 @@ body.is-scrolling #btnDailySlip .fortune-trigger-icon *,
   width: 42px; height: 42px; color: var(--ios-text-primary);
   background: var(--ios-surface-secondary); border: 1px solid var(--ios-border-strong);
   font-size: 1.35rem; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+/* Sony Xperia (21:9 / 19.5:9 狹長比例、無瀏海對稱邊框與系統導覽列) 專屬適配 */
+:root[data-screen-fit="sony"] .ios-app-container,
+:root[data-android-vendor="sony"] .ios-app-container {
+  padding-top: max(1rem, var(--safe-top));
+  padding-left: max(0.45rem, calc(var(--safe-left) + 0.45rem));
+  padding-right: max(0.45rem, calc(var(--safe-right) + 0.45rem));
+  padding-bottom: max(8.2rem, calc(7.4rem + var(--safe-bottom)));
+}
+:root[data-android-vendor="sony"] .ios-modal-backdrop {
+  padding-bottom: max(12px, calc(var(--safe-bottom) + var(--android-ime-bottom, 0px) + 6px)) !important;
+}
+:root[data-android-vendor="sony"] .ios-modal-card {
+  max-height: calc(var(--android-viewport-height, 100dvh) - var(--safe-top) - var(--safe-bottom) - var(--android-ime-bottom, 0px) - 22px);
+}
+@media (max-width: 390px) and (min-aspect-ratio: 19/9), (max-width: 375px) {
+  :root[data-platform="android"] .ios-app-container,
+  :root[data-screen-fit="sony"] .ios-app-container {
+    max-width: 100vw;
+    padding-left: max(0.4rem, calc(var(--safe-left) + 0.4rem));
+    padding-right: max(0.4rem, calc(var(--safe-right) + 0.4rem));
+  }
+  .floating-island-dock {
+    width: calc(100vw - 1.1rem);
+    max-width: calc(100vw - 1.1rem);
+    padding-inline: 0.35rem;
+  }
+  .floating-island-dock .dock-tab {
+    padding-inline: 0.35rem;
+    font-size: 0.7rem;
+  }
+  .category-chip {
+    padding-inline: 0.72rem;
+    font-size: 0.84rem;
+  }
+  .ios-item-card .card-item-title {
+    font-size: 0.92rem;
+  }
+}
+:root[data-screen-fit="sony"] .ios-modal-card,
+:root[data-android-vendor="sony"] .ios-modal-card {
+  width: min(var(--app-max-width, 412px), calc(100vw - 1rem));
 }

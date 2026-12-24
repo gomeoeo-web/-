@@ -2206,6 +2206,173 @@
   }
 
   // 主頁背景整合寫實植物 SVG（所有枝條、葉片、花苞與花朵皆實體連接並隨父枝條自然連帶搖動）
+  // 所有節日限定花朵的靜態華麗裝飾（暖金花環、迷你串燈弧、角飾、底座金邊緞帶蝴蝶結；不新增動態特效）
+  function buildHolidayFestiveLayers(meta, uid, stage) {
+    const id = meta.id;
+    const isAfterglow = stage === 'afterglow';
+    const op = isAfterglow ? '0.82' : '1';
+    const bloom = meta.bloomColor || '#cf2932';
+    const deep = meta.petalDeep || '#7d1118';
+    const inner = meta.petalInner || '#f5a6b0';
+
+    const themes = {
+      christmas:        { ribA: '#e84359', ribB: '#b5162e', ribC: '#700b1b', berry: '#d1213a', berryStroke: '#6e0e1d', glow: '#ffe9a8', bulbA: '#ffd96e', bulbB: '#ff7d8e', accentRing: '#d9a841', charm: 'bauble' },
+      new_year:         { ribA: '#f7cf59', ribB: '#d99614', ribC: '#945f08', berry: '#f5b82e', berryStroke: '#8f5b08', glow: '#fff0ad', bulbA: '#ffe073', bulbB: '#fff6c4', accentRing: '#e5b340', charm: 'star' },
+      spring_festival:  { ribA: '#e63946', ribB: '#b3121f', ribC: '#6e0911', berry: '#d92634', berryStroke: '#730c14', glow: '#ffe49e', bulbA: '#ffca52', bulbB: '#ff6969', accentRing: '#e3b03d', charm: 'lantern' },
+      lantern_festival: { ribA: '#eb5c3e', ribB: '#b8321b', ribC: '#731a0c', berry: '#de4d2f', berryStroke: '#7a200e', glow: '#ffe6a3', bulbA: '#ffd15c', bulbB: '#ff8a6b', accentRing: '#e6ad3a', charm: 'lantern' },
+      valentine:        { ribA: '#de4762', ribB: '#a61c36', ribC: '#630c1d', berry: '#c92a46', berryStroke: '#690f1f', glow: '#ffd6de', bulbA: '#ff9eb0', bulbB: '#ffe082', accentRing: '#dba65c', charm: 'heart' },
+      qingming:         { ribA: '#f29eb3', ribB: '#cf6b84', ribC: '#943c53', berry: '#eb88a0', berryStroke: '#9c455b', glow: '#fff0f4', bulbA: '#ffc7d6', bulbB: '#fff3c4', accentRing: '#e0b37e', charm: 'blossom' },
+      mothers_day:      { ribA: '#e8687d', ribB: '#b8394f', ribC: '#781d2d', berry: '#db5368', berryStroke: '#822232', glow: '#ffe3e8', bulbA: '#ffb0bd', bulbB: '#ffe8a8', accentRing: '#deb164', charm: 'pearl' },
+      dragon_boat:      { ribA: '#5c8ce0', ribB: '#3658a6', ribC: '#1f3366', berry: '#4c9c78', berryStroke: '#1e523a', glow: '#dff5e8', bulbA: '#ffe082', bulbB: '#95d9b8', accentRing: '#c9a64c', charm: 'sachet' },
+      fathers_day:      { ribA: '#f2b12e', ribB: '#c77c0c', ribC: '#7d4a05', berry: '#ed9e18', berryStroke: '#825008', glow: '#fff0b3', bulbA: '#ffdb61', bulbB: '#ffa640', accentRing: '#d99e26', charm: 'sun' },
+      qixi:             { ribA: '#7c84e0', ribB: '#464ca8', ribC: '#262966', berry: '#828cf0', berryStroke: '#32377d', glow: '#e0e3ff', bulbA: '#ffe88a', bulbB: '#b8beff', accentRing: '#cfb467', charm: 'star' },
+      mid_autumn:       { ribA: '#f0b12b', ribB: '#c47c10', ribC: '#7a4805', berry: '#eb9e1c', berryStroke: '#874f08', glow: '#fff2bf', bulbA: '#ffe68c', bulbB: '#ffc752', accentRing: '#e0ae36', charm: 'moon' },
+      halloween:        { ribA: '#f2822e', ribB: '#b8490f', ribC: '#6e2706', berry: '#e66f1e', berryStroke: '#732e07', glow: '#ffe2ad', bulbA: '#ffba42', bulbB: '#b37ce6', accentRing: '#d98e2b', charm: 'pumpkin' }
+    };
+    const t = themes[id] || {
+      ribA: bloom, ribB: deep, ribC: deep, berry: bloom, berryStroke: deep,
+      glow: '#ffebb3', bulbA: '#ffd96e', bulbB: inner, accentRing: '#d9a841', charm: 'star'
+    };
+
+    const defs = `
+      <radialGradient id="${uid}_hf_halo" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${t.glow}" stop-opacity=".72"/>
+        <stop offset="46%" stop-color="${t.bulbA}" stop-opacity=".28"/>
+        <stop offset="78%" stop-color="${bloom}" stop-opacity=".10"/>
+        <stop offset="100%" stop-color="${bloom}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="${uid}_hf_ba" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#fffdf2" stop-opacity=".95"/>
+        <stop offset="38%" stop-color="${t.bulbA}" stop-opacity=".68"/>
+        <stop offset="100%" stop-color="${t.bulbA}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="${uid}_hf_bb" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#fff8fa" stop-opacity=".92"/>
+        <stop offset="40%" stop-color="${t.bulbB}" stop-opacity=".55"/>
+        <stop offset="100%" stop-color="${t.bulbB}" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="${uid}_hf_rib" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${t.ribA}"/>
+        <stop offset="56%" stop-color="${t.ribB}"/>
+        <stop offset="100%" stop-color="${t.ribC}"/>
+      </linearGradient>
+      <linearGradient id="${uid}_hf_gold" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#fff2b5"/>
+        <stop offset="100%" stop-color="#c99324"/>
+      </linearGradient>
+    `;
+
+    // 右上角主題吊飾（避開左側文字區域，純靜態）
+    let cornerCharm = '';
+    if (t.charm === 'bauble') {
+      cornerCharm = `
+        <line x1="206" y1="7" x2="206" y2="22" stroke="#c99b3d" stroke-width=".75"/>
+        <rect x="203.8" y="21" width="4.4" height="2.4" rx=".5" fill="url(#${uid}_hf_gold)"/>
+        <circle cx="206" cy="29.5" r="6.4" fill="url(#${uid}_hf_rib)" stroke="${t.ribC}" stroke-width=".45"/>
+        <ellipse cx="203.8" cy="27" rx="2" ry="1.2" transform="rotate(-28 203.8 27)" fill="#fff" opacity=".6"/>
+        <line x1="193" y1="3" x2="193" y2="13" stroke="#c99b3d" stroke-width=".65"/>
+        <circle cx="193" cy="17.5" r="4.2" fill="url(#${uid}_hf_gold)" stroke="#9e6d16" stroke-width=".4"/>
+        <ellipse cx="191.6" cy="15.8" rx="1.2" ry=".75" transform="rotate(-28 191.6 15.8)" fill="#fff" opacity=".65"/>`;
+    } else if (t.charm === 'lantern') {
+      cornerCharm = `
+        <line x1="205" y1="6" x2="205" y2="16" stroke="#c99b3d" stroke-width=".75"/>
+        <ellipse cx="205" cy="23.5" rx="5.5" ry="6.8" fill="url(#${uid}_hf_rib)" stroke="#f5cb5c" stroke-width=".7"/>
+        <path d="M202.8 17.5 C204.2 23.5 204.2 23.5 202.8 29.5 M207.2 17.5 C205.8 23.5 205.8 23.5 207.2 29.5" stroke="#ffd875" stroke-width=".55" fill="none" opacity=".75"/>
+        <rect x="202.5" y="15.8" width="5" height="1.8" rx=".5" fill="url(#${uid}_hf_gold)"/>
+        <rect x="202.8" y="29.8" width="4.4" height="1.6" rx=".5" fill="url(#${uid}_hf_gold)"/>
+        <line x1="205" y1="31.4" x2="205" y2="36.5" stroke="#e0ad38" stroke-width=".9"/>`;
+    } else if (t.charm === 'heart') {
+      cornerCharm = `
+        <line x1="205" y1="6" x2="205" y2="18" stroke="#d4a450" stroke-width=".75"/>
+        <path d="M205 29 C200.5 25.5 198 22.8 198 20.4 C198 18.2 199.7 16.8 201.6 16.8 C203.1 16.8 204.3 17.7 205 18.9 C205.7 17.7 206.9 16.8 208.4 16.8 C210.3 16.8 212 18.2 212 20.4 C212 22.8 209.5 25.5 205 29 Z" fill="url(#${uid}_hf_rib)" stroke="url(#${uid}_hf_gold)" stroke-width=".75"/>
+        <circle cx="201.5" cy="20" r="1.1" fill="#fff" opacity=".6"/>`;
+    } else if (t.charm === 'moon') {
+      cornerCharm = `
+        <line x1="204" y1="5" x2="204" y2="15" stroke="#d4a448" stroke-width=".7"/>
+        <path d="M206.5 15.5 A7.5 7.5 0 1 0 211 27.5 A6 6 0 1 1 206.5 15.5 Z" fill="url(#${uid}_hf_gold)" stroke="#b07c18" stroke-width=".55"/>
+        <path d="M196 14 L196.9 16.3 L199.2 17.2 L196.9 18.1 L196 20.4 L195.1 18.1 L192.8 17.2 L195.1 16.3 Z" fill="#ffe68c"/>`;
+    } else if (t.charm === 'pumpkin') {
+      cornerCharm = `
+        <line x1="205" y1="6" x2="205" y2="17" stroke="#c99324" stroke-width=".7"/>
+        <ellipse cx="205" cy="23.5" rx="6.5" ry="4.8" fill="url(#${uid}_hf_rib)" stroke="#702b06" stroke-width=".5"/>
+        <ellipse cx="205" cy="23.5" rx="3.4" ry="4.8" fill="#fa983a" fill-opacity=".6" stroke="#702b06" stroke-width=".4"/>
+        <path d="M205 18.6 C205.5 16.2 207.4 15.8 208 16.8" stroke="#3c6e3a" stroke-width="1.2" stroke-linecap="round" fill="none"/>`;
+    } else if (t.charm === 'sachet') {
+      cornerCharm = `
+        <line x1="205" y1="6" x2="205" y2="16" stroke="#c9a64c" stroke-width=".75"/>
+        <path d="M205 15 L211 23 L205 31 L199 23 Z" fill="url(#${uid}_hf_rib)" stroke="url(#${uid}_hf_gold)" stroke-width=".75"/>
+        <circle cx="205" cy="23" r="1.8" fill="url(#${uid}_hf_gold)"/>
+        <line x1="205" y1="31" x2="205" y2="36.5" stroke="#d4a848" stroke-width=".9"/>`;
+    } else if (t.charm === 'sun') {
+      cornerCharm = `
+        <line x1="204" y1="5" x2="204" y2="15" stroke="#c99324" stroke-width=".7"/>
+        <circle cx="204" cy="22.5" r="5" fill="url(#${uid}_hf_gold)" stroke="#9e670b" stroke-width=".5"/>
+        <g stroke="#f5b82e" stroke-width="1" stroke-linecap="round">
+          <path d="M204 14.5v2M204 28.5v2M196 22.5h2M210 22.5h2M198.4 16.9l1.4 1.4M208.2 26.7l1.4 1.4M209.6 16.9l-1.4 1.4M199.8 26.7l-1.4 1.4"/>
+        </g>`;
+    } else if (t.charm === 'blossom' || t.charm === 'pearl') {
+      cornerCharm = `
+        <line x1="205" y1="6" x2="205" y2="17" stroke="#d9ae72" stroke-width=".7"/>
+        <g transform="translate(205 23.5)">
+          <circle cx="0" cy="-3.6" r="2.8" fill="${inner}" stroke="${t.ribB}" stroke-width=".4"/>
+          <circle cx="3.4" cy="-1.1" r="2.8" fill="${inner}" stroke="${t.ribB}" stroke-width=".4"/>
+          <circle cx="2.1" cy="2.9" r="2.8" fill="${inner}" stroke="${t.ribB}" stroke-width=".4"/>
+          <circle cx="-2.1" cy="2.9" r="2.8" fill="${inner}" stroke="${t.ribB}" stroke-width=".4"/>
+          <circle cx="-3.4" cy="-1.1" r="2.8" fill="${inner}" stroke="${t.ribB}" stroke-width=".4"/>
+          <circle cx="0" cy="0" r="2" fill="#f7d060"/>
+        </g>`;
+    } else {
+      cornerCharm = `
+        <line x1="205" y1="6" x2="205" y2="16" stroke="#c99b3d" stroke-width=".7"/>
+        <path d="M205 15 L206.9 20.6 L212.5 22.5 L206.9 24.4 L205 30 L203.1 24.4 L197.5 22.5 L203.1 20.6 Z" fill="url(#${uid}_hf_gold)" stroke="#a37014" stroke-width=".5"/>
+        <circle cx="205" cy="22.5" r="1.4" fill="#fffdf2"/>`;
+    }
+
+    const back = `
+      <g class="holiday-festive-back" pointer-events="none" opacity="${op}">
+        <circle cx="158" cy="58" r="66" fill="url(#${uid}_hf_halo)"/>
+        <circle cx="158" cy="58" r="56.5" fill="none" stroke="${t.accentRing}" stroke-width="1" stroke-dasharray="5.5 4" opacity=".62"/>
+        <path d="M98 -1 Q132 19 166 9 Q193 1 218 14" stroke="#856230" stroke-width=".75" fill="none" opacity=".52"/>
+        <circle cx="114" cy="9" r="5.5" fill="url(#${uid}_hf_ba)"/><circle cx="114" cy="9" r="1.5" fill="#fffdf2"/>
+        <circle cx="142" cy="14" r="5" fill="url(#${uid}_hf_bb)"/><circle cx="142" cy="14" r="1.4" fill="#fff8fa"/>
+        <circle cx="170" cy="8.5" r="5.8" fill="url(#${uid}_hf_ba)"/><circle cx="170" cy="8.5" r="1.6" fill="#fffdf2"/>
+        <circle cx="195" cy="6" r="5" fill="url(#${uid}_hf_ba)"/><circle cx="195" cy="6" r="1.4" fill="#fffdf2"/>
+        <circle cx="212" cy="11" r="5.2" fill="url(#${uid}_hf_bb)"/><circle cx="212" cy="11" r="1.4" fill="#fff8fa"/>
+        ${cornerCharm}
+        <circle cx="94" cy="36" r="8" fill="url(#${uid}_hf_ba)" opacity=".36"/>
+        <circle cx="104" cy="78" r="7" fill="url(#${uid}_hf_bb)" opacity=".30"/>
+        <circle cx="212" cy="84" r="9" fill="url(#${uid}_hf_ba)" opacity=".32"/>
+        <g stroke="#fff" stroke-width=".85" stroke-linecap="round" opacity=".78">
+          <g transform="translate(96 48) scale(.75)"><path d="M0-5V5M-4.3-2.5L4.3 2.5M-4.3 2.5L4.3-2.5"/></g>
+          <g transform="translate(209 64) scale(.68)"><path d="M0-5V5M-4.3-2.5L4.3 2.5M-4.3 2.5L4.3-2.5"/></g>
+        </g>
+      </g>
+    `;
+
+    // 底座：金邊緞帶蝴蝶結與對稱果實／花蕾（完全靜態）
+    const front = `
+      <g class="holiday-festive-front" pointer-events="none" opacity="${op}">
+        <g fill="${t.berry}" stroke="${t.berryStroke}" stroke-width=".42">
+          <circle cx="122" cy="114.5" r="2.1"/>
+          <circle cx="126" cy="112.5" r="1.7"/>
+          <circle cx="119" cy="112" r="1.5"/>
+          <circle cx="194" cy="114.5" r="2.1"/>
+          <circle cx="190" cy="112.5" r="1.7"/>
+          <circle cx="197" cy="112" r="1.5"/>
+        </g>
+        <g transform="translate(158 113) scale(.86)">
+          <path d="M-1.8 1 C-6.5 6.2 -11.5 9.8 -15.2 11.8 L-10.2 13 L-8 9 C-4.5 5.8 -1.8 3.2 0 1.8 Z" fill="url(#${uid}_hf_rib)" stroke="${t.ribC}" stroke-width=".55"/>
+          <path d="M1.8 1 C6.5 6.2 11.5 9.8 15.2 11.8 L10.2 13 L8 9 C4.5 5.8 1.8 3.2 0 1.8 Z" fill="url(#${uid}_hf_rib)" stroke="${t.ribC}" stroke-width=".55"/>
+          <path d="M-1 0 C-8.2 -7.2 -16.5 -4.6 -14.8 1.8 C-13.8 5.4 -6.4 4.6 -1 1 Z" fill="url(#${uid}_hf_rib)" stroke="url(#${uid}_hf_gold)" stroke-width=".9"/>
+          <path d="M1 0 C8.2 -7.2 16.5 -4.6 14.8 1.8 C13.8 5.4 6.4 4.6 1 1 Z" fill="url(#${uid}_hf_rib)" stroke="url(#${uid}_hf_gold)" stroke-width=".9"/>
+          <rect x="-3.1" y="-2.9" width="6.2" height="5.6" rx="1.8" fill="url(#${uid}_hf_rib)" stroke="url(#${uid}_hf_gold)" stroke-width=".9"/>
+          <circle cx="0" cy="-.1" r="1.25" fill="url(#${uid}_hf_gold)"/>
+        </g>
+      </g>
+    `;
+    return { defs, back, front };
+  }
+
   function renderBotanicalSvg(view) {
     const stage = view?.stage || 'seed';
     const effect = view?.effect || 'none';
@@ -2393,6 +2560,9 @@
 
     // 第 14 天完整盛開專屬華麗布置：放射暖金光芒、雙層金葉花環、華麗花瓣苔蘚底座、大幅飄落花瓣與閃耀星芒
     const isFullBloomDeco = stage === 'full_bloom' || step >= 14;
+    const holidayFestive = (isHoliday && (stage === 'full_bloom' || stage === 'afterglow'))
+      ? buildHolidayFestiveLayers(meta, uid, stage)
+      : null;
     const fullBloomBack = isFullBloomDeco
       ? `<g class="botanical-fullbloom-back" pointer-events="none">
           <g class="fullbloom-rays" style="transform-origin:158px 58px" opacity=".42">
@@ -2459,7 +2629,7 @@
 
     const posture = watered ? '' : ' transform="translate(0 1.8) rotate(1.4 160 114)"';
 
-    return `<svg class="journal-botanical-svg species-${meta.id} stage-${stage} day-${step} fx-${effect} ${watered ? 'state-watered' : 'state-unwatered'}${isFullBloomDeco ? ' state-fullbloom' : ''}" viewBox="0 0 220 120" fill="none" aria-hidden="true">${defs}${halo}${fullBloomBack}<ellipse cx="158" cy="114.5" rx="${step === 0 ? 18 : 34}" ry="3.2" fill="${meta.stemDark}" opacity="${watered ? '.16' : '.10'}"/><g class="botanical-plant-body"${posture}>${plantTreeHtml}</g>${accents}${fullBloomFront}${wateredOverlay}</svg>`;
+    return `<svg class="journal-botanical-svg species-${meta.id} stage-${stage} day-${step} fx-${effect} ${watered ? 'state-watered' : 'state-unwatered'}${isFullBloomDeco ? ' state-fullbloom' : ''}" viewBox="0 0 220 120" fill="none" aria-hidden="true">${defs}${holidayFestive ? holidayFestive.defs : ''}${halo}${holidayFestive ? holidayFestive.back : ''}${fullBloomBack}<ellipse cx="158" cy="114.5" rx="${step === 0 ? 18 : 34}" ry="3.2" fill="${meta.stemDark}" opacity="${watered ? '.16' : '.10'}"/><g class="botanical-plant-body"${posture}>${plantTreeHtml}</g>${accents}${fullBloomFront}${holidayFestive ? holidayFestive.front : ''}${wateredOverlay}</svg>`;
   }
 
   // 圖鑑專用寫實花朵標本特寫 SVG（快取避免重複組裝）
@@ -3044,6 +3214,9 @@
   ];
 
   const DAILY_DRAW_SEED_KEY = 'lifespan_daily_draw_seed_v1';
+  function validUint32(v) {
+    return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffffff;
+  }
   function getRandomUint32() {
     if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
       const buf = new Uint32Array(1);
@@ -3052,16 +3225,30 @@
     }
     return Math.floor(Math.random() * 0x100000000) >>> 0;
   }
-  function getOrCreateDailyDrawSeeds(dateStr) {
+  function findExistingSlipForDate(dateStr) {
+    try {
+      const list = JSON.parse(localStorage.getItem(DAILY_SLIPS_KEY) || '[]');
+      if (!Array.isArray(list)) return null;
+      return list.find(s => s && typeof s === 'object' && s.date === dateStr) || null;
+    } catch {
+      return null;
+    }
+  }
+  function getOrCreateDailyDrawSeeds(dateStr, existingSlip = null) {
+    if (existingSlip && validUint32(existingSlip.drawR1) && validUint32(existingSlip.drawR2)) {
+      const synced = { date: dateStr, r1: existingSlip.drawR1 >>> 0, r2: existingSlip.drawR2 >>> 0 };
+      try { localStorage.setItem(DAILY_DRAW_SEED_KEY, JSON.stringify(synced)); } catch {}
+      return { r1: synced.r1, r2: synced.r2 };
+    }
     try {
       const raw = JSON.parse(localStorage.getItem(DAILY_DRAW_SEED_KEY) || 'null');
-      if (raw && raw.date === dateStr && Number.isInteger(raw.r1) && Number.isInteger(raw.r2)) {
+      if (raw && raw.date === dateStr && validUint32(raw.r1) && validUint32(raw.r2)) {
         return { r1: raw.r1 >>> 0, r2: raw.r2 >>> 0 };
       }
     } catch {}
     const next = { date: dateStr, r1: getRandomUint32(), r2: getRandomUint32() };
     try { localStorage.setItem(DAILY_DRAW_SEED_KEY, JSON.stringify(next)); } catch {}
-    return next;
+    return { r1: next.r1, r2: next.r2 };
   }
 
   function generateDailySlip(inputState, items, todayStr, nowDate) {
@@ -3088,11 +3275,16 @@
       .sort((a, b) => a.left - b.left);
     const pending = active.filter(it => it.usageState === 'pending');
 
-    const drawSeeds = getOrCreateDailyDrawSeeds(dateStr);
+    const existingSlip = findExistingSlipForDate(dateStr);
+    const existingHasSeeds = !!(existingSlip && validUint32(existingSlip.drawR1) && validUint32(existingSlip.drawR2));
+    const drawSeeds = getOrCreateDailyDrawSeeds(dateStr, existingSlip);
     const seed = (hashSeed(`slip_${dateStr}`) ^ drawSeeds.r1) >>> 0;
     const seed2 = (hashSeed(`fortune_${dateStr}_${meta.id}`) ^ drawSeeds.r2) >>> 0;
-    // 對應真實公廟六十甲子籤（每位使用者每日獨立隨機抽取，當日重複開啟維持一致）
-    const fortuneRaw = TEMPLE_FORTUNES[seed2 % TEMPLE_FORTUNES.length];
+    // 對應真實公廟六十甲子籤（已同步之當日籤優先採用同一組亂數種子或籤號，跨裝置保持一致）
+    const legacyMatchedFortune = (!existingHasSeeds && existingSlip && Number.isInteger(existingSlip.stickNumber) && existingSlip.stickNumber >= 1 && existingSlip.stickNumber <= 60)
+      ? TEMPLE_FORTUNES.find(f => f.stickNumber === existingSlip.stickNumber)
+      : null;
+    const fortuneRaw = legacyMatchedFortune || TEMPLE_FORTUNES[seed2 % TEMPLE_FORTUNES.length];
     const stickNumber = fortuneRaw.stickNumber;
     const pro = FORTUNE_PRO_DETAILS[stickNumber] || null;
     const aspectLabels = ['凡事', '求財', '功名', '婚姻', '家運', '出外'];
@@ -3227,7 +3419,9 @@
       avoidList,
       luckyItem,
       quote,
-      usageSummary: { totalUses, trackedItems, bestValueItem }
+      usageSummary: { totalUses, trackedItems, bestValueItem },
+      drawR1: drawSeeds.r1,
+      drawR2: drawSeeds.r2
     };
   }
 
@@ -3237,20 +3431,27 @@
     return raw
       .filter(s => s && typeof s === 'object' && validDate(s.date) && !seen.has(s.date) && seen.add(s.date))
       .slice(0, 36)
-      .map(s => ({
-        date: s.date,
-        weekday: String(s.weekday || '').slice(0, 8),
-        stickNumber: Number.isInteger(s.stickNumber) && s.stickNumber >= 1 && s.stickNumber <= 60 ? s.stickNumber : null,
-        ganzhi: String(s.ganzhi || '').slice(0, 8),
-        fortuneLevel: String(s.fortuneLevel || '吉').slice(0, 8),
-        fortuneColor: String(s.fortuneColor || '#4e7c64').slice(0, 20),
-        luckyNumbers: Array.isArray(s.luckyNumbers) ? s.luckyNumbers.slice(0, 3).map(n => String(n).slice(0, 4)) : [],
-        plantId: String(s.plantId || 'eucalyptus').slice(0, 40),
-        plantName: String(s.plantName || '').slice(0, 40),
-        flowerLanguage: String(s.flowerLanguage || '').slice(0, 80),
-        luckyName: String(s.luckyName || '').slice(0, 60),
-        quote: String(s.quote || '').slice(0, 120)
-      }))
+      .map(s => {
+        const entry = {
+          date: s.date,
+          weekday: String(s.weekday || '').slice(0, 8),
+          stickNumber: Number.isInteger(s.stickNumber) && s.stickNumber >= 1 && s.stickNumber <= 60 ? s.stickNumber : null,
+          ganzhi: String(s.ganzhi || '').slice(0, 8),
+          fortuneLevel: String(s.fortuneLevel || '吉').slice(0, 8),
+          fortuneColor: String(s.fortuneColor || '#4e7c64').slice(0, 20),
+          luckyNumbers: Array.isArray(s.luckyNumbers) ? s.luckyNumbers.slice(0, 3).map(n => String(n).slice(0, 4)) : [],
+          plantId: String(s.plantId || 'eucalyptus').slice(0, 40),
+          plantName: String(s.plantName || '').slice(0, 40),
+          flowerLanguage: String(s.flowerLanguage || '').slice(0, 80),
+          luckyName: String(s.luckyName || '').slice(0, 60),
+          quote: String(s.quote || '').slice(0, 120)
+        };
+        if (validUint32(s.drawR1) && validUint32(s.drawR2)) {
+          entry.drawR1 = s.drawR1 >>> 0;
+          entry.drawR2 = s.drawR2 >>> 0;
+        }
+        return entry;
+      })
       .sort((a, b) => b.date.localeCompare(a.date));
   }
 
@@ -3271,6 +3472,10 @@
       luckyName: slip.luckyItem?.name || '',
       quote: slip.quote || ''
     };
+    if (validUint32(slip.drawR1) && validUint32(slip.drawR2)) {
+      compact.drawR1 = slip.drawR1 >>> 0;
+      compact.drawR2 = slip.drawR2 >>> 0;
+    }
     const next = [compact, ...clean.filter(s => s.date !== compact.date)];
     return next.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
   }
@@ -3705,6 +3910,7 @@
     STORAGE_KEY,
     WATER_REMINDER_KEY,
     DAILY_SLIPS_KEY,
+    DAILY_DRAW_SEED_KEY,
     WATER_NOTIFICATION_ID,
     SHARED_BLOOM_TARGET,
     REGULAR_SPECIES,

@@ -1738,6 +1738,7 @@ window.installExpiry110 = function (app) {
   function saveBotanicalState(next) {
     if(!B)return;
     try{localStorage.setItem(B.STORAGE_KEY,JSON.stringify(B.validateState(next)));}catch{}
+    if(!applying)window.ExpiryGoogleAuth?.schedulePersonalSync?.();
   }
   function loadWaterReminder() {
     if(!B)return {enabled:false,time:'09:00'};
@@ -2820,6 +2821,7 @@ window.installExpiry110 = function (app) {
       if(!audioCtx||audioCtx.state==='closed'){
         audioCtx=new Ctx();
         soundMasterNode=null;
+        soundMasterGain=null;
         fortuneAudioBus=null;
       }
       if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
@@ -2829,18 +2831,67 @@ window.installExpiry110 = function (app) {
     } catch { return null; }
   }
   function resumeAudioIfNeeded() {
+    if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
     if(!isSoundEnabled()||!audioCtx)return;
     try {
       if(audioCtx.state==='closed'){
         audioCtx=null;
         soundMasterNode=null;
+        soundMasterGain=null;
         fortuneAudioBus=null;
-      } else if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
-        audioCtx.resume().catch(()=>{});
+      } else {
+        if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
+          audioCtx.resume().catch(()=>{});
+        }
+        if(soundMasterGain&&soundMasterGain.context===audioCtx){
+          const now=audioCtx.currentTime;
+          soundMasterGain.gain.cancelScheduledValues(now);
+          soundMasterGain.gain.setValueAtTime(Math.max(0.0001,soundMasterGain.gain.value),now);
+          soundMasterGain.gain.linearRampToValueAtTime(1,now+0.015);
+        }
       }
     } catch {}
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeAudioIfNeeded();});
+  function pauseAudioForBackground() {
+    if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
+    stopFortuneDrawAudio();
+    if(typeof stopHolidayAudio==='function')stopHolidayAudio();
+    if(!audioCtx)return;
+    if(audioCtx.state==='closed'){
+      audioCtx=null;
+      soundMasterNode=null;
+      soundMasterGain=null;
+      fortuneAudioBus=null;
+      return;
+    }
+    const ctx=audioCtx;
+    const gain=soundMasterGain&&soundMasterGain.context===ctx?soundMasterGain:null;
+    const fadeMs=25;
+    try {
+      if(gain&&ctx.state==='running'){
+        const now=ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(0.0001,gain.gain.value),now);
+        gain.gain.exponentialRampToValueAtTime(0.0001,now+fadeMs/1000);
+      }
+    } catch {}
+    audioSuspendTimer=setTimeout(()=>{
+      audioSuspendTimer=null;
+      if(!document.hidden)return;
+      try {
+        if(soundMasterGain&&soundMasterGain.context===ctx){
+          try{soundMasterGain.disconnect();}catch{}
+          soundMasterNode=null;
+          soundMasterGain=null;
+        }
+        if(audioCtx===ctx&&ctx.state==='running'){
+          ctx.suspend().catch(()=>{});
+        }
+      } catch {}
+    },fadeMs+10);
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseAudioForBackground();else resumeAudioIfNeeded();});
+  window.addEventListener('pagehide',pauseAudioForBackground);
   window.addEventListener('pageshow',resumeAudioIfNeeded);
   window.addEventListener('focus',resumeAudioIfNeeded);
   document.addEventListener('pointerdown',resumeAudioIfNeeded,{passive:true,capture:true});
@@ -2860,7 +2911,7 @@ window.installExpiry110 = function (app) {
       }
     } catch {}
   }
-  let soundMasterNode=null;
+  let soundMasterNode=null, soundMasterGain=null, audioSuspendTimer=null;
   function getSoundMaster(ctx) {
     if(!ctx)return null;
     if(soundMasterNode&&soundMasterNode.context===ctx)return soundMasterNode;
@@ -2874,9 +2925,13 @@ window.installExpiry110 = function (app) {
       const lp=ctx.createBiquadFilter();
       lp.type='lowpass';
       lp.frequency.value=10500;
+      const masterGain=ctx.createGain();
+      masterGain.gain.value=1;
       comp.connect(lp);
-      lp.connect(ctx.destination);
+      lp.connect(masterGain);
+      masterGain.connect(ctx.destination);
       soundMasterNode=comp;
+      soundMasterGain=masterGain;
       return comp;
     } catch { return ctx.destination; }
   }
@@ -4496,8 +4551,12 @@ window.installExpiry110 = function (app) {
     let list=B.validateDailySlips(read(B.DAILY_SLIPS_KEY,[]));
     if(localStorage.getItem(FORTUNE_DRAW_RESET_KEY)!=='1'){
       const today=app.today();
-      list=list.filter(s=>s.date!==today);
-      localStorage.setItem(B.DAILY_SLIPS_KEY,JSON.stringify(list));
+      const todaySlip=list.find(s=>s.date===today);
+      const hasSyncedSeed=!!(todaySlip&&Number.isInteger(todaySlip.drawR1)&&Number.isInteger(todaySlip.drawR2));
+      if(!hasSyncedSeed){
+        list=list.filter(s=>s.date!==today);
+        localStorage.setItem(B.DAILY_SLIPS_KEY,JSON.stringify(list));
+      }
       localStorage.setItem(FORTUNE_DRAW_RESET_KEY,'1');
     }
     return list;
@@ -4505,6 +4564,7 @@ window.installExpiry110 = function (app) {
   function saveDailySlips(list) {
     if(!B||!B.DAILY_SLIPS_KEY)return;
     try{localStorage.setItem(B.DAILY_SLIPS_KEY,JSON.stringify(B.validateDailySlips(list)));}catch{}
+    if(!applying)window.ExpiryGoogleAuth?.schedulePersonalSync?.();
   }
   function renderFortuneTubeSvg(meta) {
     const accent=meta?.accent||'#496b62';

@@ -4,7 +4,7 @@
   const SETTINGS = ['lifespan_tracker_custom_categories_v1','lifespan_preset_category_overrides',
     'lifespan_deleted_preset_categories','lifespan_tracker_category_order_v1','lifespan_tracker_custom_order_v1',
     'lifespan_tracker_first_page_cat','lifespan_tracker_home_sort','lifespan_tracker_theme','lifespan_screen_fit',
-    'lifespan_view_mode_v110','lifespan_botanical_state_v1','lifespan_first_flower_gift_claimed_v1','lifespan_watering_reminder_v1','lifespan_daily_slips_v1','lifespan_sound_effects_v110','lifespan_widget_config_v2',
+    'lifespan_view_mode_v110','lifespan_botanical_state_v1','lifespan_first_flower_gift_claimed_v1','lifespan_watering_reminder_v1','lifespan_daily_slips_v1','lifespan_daily_draw_seed_v1','lifespan_sound_effects_v110','lifespan_widget_config_v2',
     'lifespan_push_notification_enabled','lifespan_holiday_ambient_enabled_v1','lifespan_trips_nav_app_v1','lifespan_shared_ui_v1','lifespan_shared_editor_profile_v1','lifespan_trips_v1'];
   const COLLECTIONS = ['items','archivedItems','recentlyDeletedItems','shoppingList'];
   const SOURCES = {manual:'手動設定',package:'包裝辨識',estimated:'依品類／資料推算',legacy:'既有資料（來源未記錄）'};
@@ -176,6 +176,30 @@
     }
     for (const key of ['lifespan_tracker_custom_categories_v1','lifespan_preset_category_overrides']) {
       if (a.settings[key] && b.settings[key]) out.settings[key]=JSON.stringify({...JSON.parse(a.settings[key]),...JSON.parse(b.settings[key])});
+    }
+    let seedSetFromSlip = false;
+    if (a.settings.lifespan_daily_slips_v1 || b.settings.lifespan_daily_slips_v1) {
+      const parseSlips = v => { try { const parsed = JSON.parse(v || '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return []; } };
+      const byDate = new Map();
+      for (const s of [...parseSlips(a.settings.lifespan_daily_slips_v1), ...parseSlips(b.settings.lifespan_daily_slips_v1)]) {
+        if (s && typeof s === 'object' && validDate(s.date)) byDate.set(s.date, s);
+      }
+      const mergedSlips = [...byDate.values()].sort((x, y) => y.date.localeCompare(x.date)).slice(0, 30);
+      out.settings.lifespan_daily_slips_v1 = JSON.stringify(mergedSlips);
+      const latestSlip = mergedSlips[0];
+      if (latestSlip && Number.isInteger(latestSlip.drawR1) && Number.isInteger(latestSlip.drawR2)) {
+        out.settings.lifespan_daily_draw_seed_v1 = JSON.stringify({ date: latestSlip.date, r1: latestSlip.drawR1 >>> 0, r2: latestSlip.drawR2 >>> 0 });
+        seedSetFromSlip = true;
+      }
+    }
+    if (!seedSetFromSlip && a.settings.lifespan_daily_draw_seed_v1 && b.settings.lifespan_daily_draw_seed_v1) {
+      try {
+        const sa = JSON.parse(a.settings.lifespan_daily_draw_seed_v1);
+        const sb = JSON.parse(b.settings.lifespan_daily_draw_seed_v1);
+        if (sa && sb && validDate(sa.date) && validDate(sb.date)) {
+          out.settings.lifespan_daily_draw_seed_v1 = JSON.stringify(sa.date > sb.date ? sa : sb);
+        }
+      } catch {}
     }
     out.boardMessages = mergeBoardMessages(a.boardMessages, b.boardMessages);
     out.sharedGarden = mergeSharedGarden(a.sharedGarden, b.sharedGarden);
