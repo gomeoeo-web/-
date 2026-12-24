@@ -428,7 +428,15 @@ window.installExpiry110 = function (app) {
       }
     }
     applying=true;
-    try { shopping=data.shoppingList;app.replace(data);app.render(); }
+    try {
+      shopping=data.shoppingList;app.replace(data);app.render();
+      const reloadedProfile=read(EDITOR_PROFILE,null);
+      if(reloadedProfile&&typeof reloadedProfile==='object'){
+        editorProfile=reloadedProfile;
+        const settingsRow=$('sharedEditorProfileSettings');
+        if(settingsRow){settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(editorProfile));const desc=settingsRow.querySelector('.settings-desc');if(desc&&editorProfile.name)desc.textContent=editorProfile.name;}
+      }
+    }
     finally { applying=false; }
     try { await app.reschedule(); } catch { app.toast('資料已儲存，但通知排程未確認，請在設定重新檢查'); }
     refresh();
@@ -777,7 +785,7 @@ window.installExpiry110 = function (app) {
           try {applySharedSnapshot(emptyShared());}catch(error){connection=null;throw error;}
           generation++;persistConnection();
           await sync(true);
-          if(connection?.revision>0){if(active)openShared();}
+          if(connection?.revision>0){window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',connection);if(active)openShared();}
           else {const reason=connection?.status||'未收到建立成功的回應';connection=null;creationReady=false;creationChallenge='';persistConnection();refresh();const notice=document.createElement('p');notice.setAttribute('role','alert');notice.textContent='建立未完成：'+reason+'。請關閉後重新驗證再試。';$('sharedCreationChallenge')?.after(notice);app.toast('建立未完成：'+reason);}
         } finally {resetActions();}
       });
@@ -802,6 +810,7 @@ window.installExpiry110 = function (app) {
         const data=L.validateSnapshot(remote.snapshot);connection={...next,revision:remote.revision,dirty:false,isolated:true,status:'已同步',lastSyncedAt:Date.now()};
         try {rememberSharedBase(data);applySharedSnapshot(data);}catch(e){connection=null;throw e;}
         generation++;persistConnection();refresh();if(active)openShared();
+        window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',connection);
         } finally {resetActions();}
       });
     } else {
@@ -6560,13 +6569,27 @@ window.installExpiry110 = function (app) {
     if(!entry||!entry.id||!entry.token)return false;
     if(connection&&connection.id===entry.id)return true;
     if(connection)return false;
-    const next={endpoint:OFFICIAL_ENDPOINT,id:entry.id,token:entry.token,ownerToken:entry.ownerToken||'',editorToken:entry.editorToken||randomHex(32),revision:0,dirty:false,lastSyncAt:null};
+    const next={endpoint:SYNC_ENDPOINT,id:entry.id,token:entry.token,ownerToken:entry.ownerToken||'',editorToken:entry.editorToken||randomHex(32),revision:0,dirty:false,isolated:true,needsRead:true,connectedAt:Date.now(),status:'同步中',lastSyncedAt:null};
     connection=next;
     sharedData=emptyShared();
     sharedBase=null;
     conflict=null;
+    generation++;
     persistConnection();
-    try { await sync(true); return true; } catch { return false; }
+    refresh();
+    try { await sync(false); return true; } catch { return false; }
   }
-  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,restoreSharedFromAccount,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
+  function ensureDefaultEditorFromGoogle(googleUser) {
+    const gName=typeof googleUser?.name==='string'?googleUser.name.trim().slice(0,30):'';
+    if(!gName)return false;
+    const currentName=typeof editorProfile?.name==='string'?editorProfile.name.trim():'';
+    if(currentName&&currentName!=='未命名編輯人')return false;
+    const profile={id:editorProfile?.id||crypto.randomUUID(),name:gName,avatar:validAvatar(editorProfile?.avatar)?editorProfile.avatar:''};
+    localStorage.setItem(EDITOR_PROFILE,JSON.stringify(profile));
+    editorProfile=profile;
+    const settingsRow=$('sharedEditorProfileSettings');
+    if(settingsRow){settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(profile));const desc=settingsRow.querySelector('.settings-desc');if(desc)desc.textContent=profile.name;}
+    return true;
+  }
+  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer,refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,restoreSharedFromAccount,ensureDefaultEditorFromGoogle,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
 };

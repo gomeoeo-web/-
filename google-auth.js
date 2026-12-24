@@ -363,6 +363,7 @@ window.installExpiryGoogleAuth = function (app) {
           saveAuthState();
         }
       }
+      await syncBoundSpacesBidirectional();
     } catch {}
   }
 
@@ -392,6 +393,7 @@ window.installExpiryGoogleAuth = function (app) {
       boundCounts: { shared: 0, trips: 0 }
     };
     saveAuthState();
+    app.features110?.()?.ensureDefaultEditorFromGoogle?.(authState.user);
     await runInitialLoginSync();
   }
 
@@ -646,6 +648,7 @@ window.installExpiryGoogleAuth = function (app) {
           authState.user = res.data.user;
           authState.expiresAt = res.data.expiresAt || authState.expiresAt;
           saveAuthState();
+          app.features110?.()?.ensureDefaultEditorFromGoogle?.(authState.user);
           pullPersonalIfNewer();
         }
       })

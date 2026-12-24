@@ -259,7 +259,7 @@ body.ms-active .floating-island-dock {
 /* Bottom Contextual Action Bar */
 .ms-bottom-bar {
   position: fixed;
-  bottom: max(8px, calc(4px + env(safe-area-inset-bottom, 0px)));
+  bottom: max(4px, env(safe-area-inset-bottom, 0px));
   left: 50%;
   width: min(calc(100% - 24px), 440px);
   transform: translate(-50%, 150%);
