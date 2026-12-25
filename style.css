@@ -7577,9 +7577,31 @@ html.is-android .category-chip,
 html.is-android .toast-notification,
 html.is-android .botanical-name-btn,
 html.is-android #btnDailySlip.fortune-draw-trigger,
-html.is-android .wp-tile-thumb {
+html.is-android .wp-tile-thumb,
+html.is-android .camera-modal-header,
+html.is-android .camera-bottom-controls,
+html.is-android .camera-recognition-overlay,
+html.is-android .ai-scan-loading-card,
+html.is-android .model-loading-overlay {
   backdrop-filter:none!important;
   -webkit-backdrop-filter:none!important;
+}
+html.is-android .camera-recognition-overlay,
+html.is-android .model-loading-overlay {
+  background:rgba(12, 14, 18, 0.90);
+}
+html.is-android .camera-modal-header {
+  background:rgba(14, 16, 20, 0.88);
+}
+html.is-android .camera-bottom-controls {
+  background:rgba(14, 16, 20, 0.94);
+}
+html.is-android .model-icon {
+  animation:androidModelIconPulse 1.8s infinite ease-in-out;
+}
+@keyframes androidModelIconPulse {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.14); opacity: 1; }
 }
 html.is-android .ios-app-container {
   padding-bottom: max(8.4rem, calc(7.6rem + var(--safe-bottom)));
@@ -7685,35 +7707,65 @@ body.is-scrolling #btnDailySlip .fortune-trigger-icon *,
   font-size: 1.35rem; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }
 
-/* Sony Xperia (21:9 / 19.5:9 狹長比例、無瀏海對稱邊框與系統導覽列) 專屬適配 */
+/* Sony Xperia 10 III (21:9 狹長比例 1080x2520 / 360-412dp、無瀏海對稱邊框與鍵盤避讓) 專屬適配 */
 :root[data-screen-fit="sony"] .ios-app-container,
 :root[data-android-vendor="sony"] .ios-app-container {
-  padding-top: max(1rem, var(--safe-top));
-  padding-left: max(0.45rem, calc(var(--safe-left) + 0.45rem));
-  padding-right: max(0.45rem, calc(var(--safe-right) + 0.45rem));
+  max-width: min(var(--app-max-width, 412px), 100vw);
+  padding-top: max(0.85rem, var(--safe-top));
+  padding-left: max(0.5rem, calc(var(--safe-left) + 0.5rem));
+  padding-right: max(0.5rem, calc(var(--safe-right) + 0.5rem));
   padding-bottom: max(8.2rem, calc(7.4rem + var(--safe-bottom)));
 }
-:root[data-android-vendor="sony"] .ios-modal-backdrop {
-  padding-bottom: max(12px, calc(var(--safe-bottom) + var(--android-ime-bottom, 0px) + 6px)) !important;
+:root[data-screen-fit="sony"] .ios-header,
+:root[data-android-vendor="sony"] .ios-header {
+  gap: 0.45rem;
 }
-:root[data-android-vendor="sony"] .ios-modal-card {
-  max-height: calc(var(--android-viewport-height, 100dvh) - var(--safe-top) - var(--safe-bottom) - var(--android-ime-bottom, 0px) - 22px);
+:root[data-screen-fit="sony"] .header-smart-input-form,
+:root[data-android-vendor="sony"] .header-smart-input-form {
+  min-width: 0;
+  padding-inline: 0.45rem;
+}
+:root[data-screen-fit="sony"] #smartQuickAddInput,
+:root[data-android-vendor="sony"] #smartQuickAddInput {
+  min-width: 0;
+  font-size: 0.9rem;
+}
+:root[data-screen-fit="sony"] .floating-island-dock,
+:root[data-android-vendor="sony"] .floating-island-dock {
+  width: min(calc(var(--app-max-width, 412px) - 0.75rem), calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
+  padding-inline: 0.3rem;
+  gap: 0.1rem;
+}
+:root[data-screen-fit="sony"] .floating-island-dock .dock-tab,
+:root[data-android-vendor="sony"] .floating-island-dock .dock-tab {
+  min-height: 44px;
+  padding-inline: 0.28rem;
+  font-size: 0.71rem;
+  letter-spacing: -0.01em;
+}
+:root[data-screen-fit="sony"] .ios-modal-card,
+:root[data-android-vendor="sony"] .ios-modal-card,
+:root[data-screen-fit="sony"] .ios-action-sheet,
+:root[data-android-vendor="sony"] .ios-action-sheet {
+  width: min(var(--app-max-width, 412px), calc(100vw - 1rem));
+  max-width: min(var(--app-max-width, 412px), calc(100vw - 1rem));
 }
 @media (max-width: 390px) and (min-aspect-ratio: 19/9), (max-width: 375px) {
   :root[data-platform="android"] .ios-app-container,
   :root[data-screen-fit="sony"] .ios-app-container {
     max-width: 100vw;
-    padding-left: max(0.4rem, calc(var(--safe-left) + 0.4rem));
-    padding-right: max(0.4rem, calc(var(--safe-right) + 0.4rem));
+    padding-left: max(0.45rem, calc(var(--safe-left) + 0.45rem));
+    padding-right: max(0.45rem, calc(var(--safe-right) + 0.45rem));
   }
   .floating-island-dock {
-    width: calc(100vw - 1.1rem);
-    max-width: calc(100vw - 1.1rem);
-    padding-inline: 0.35rem;
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
+    padding-inline: 0.25rem;
   }
   .floating-island-dock .dock-tab {
-    padding-inline: 0.35rem;
-    font-size: 0.7rem;
+    padding-inline: 0.24rem;
+    font-size: 0.69rem;
   }
   .category-chip {
     padding-inline: 0.72rem;
@@ -7723,7 +7775,14 @@ body.is-scrolling #btnDailySlip .fortune-trigger-icon *,
     font-size: 0.92rem;
   }
 }
-:root[data-screen-fit="sony"] .ios-modal-card,
-:root[data-android-vendor="sony"] .ios-modal-card {
-  width: min(var(--app-max-width, 412px), calc(100vw - 1rem));
+
+/* Android 虛擬鍵盤彈出時：隱藏底部導覽與懸浮按鈕、補齊頁面可捲動高度，避免擋住輸入框 */
+:root[data-ime-open="true"] .floating-island-dock,
+:root[data-ime-open="true"] .fab-add-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate3d(0, 120%, 0) !important;
+}
+:root[data-ime-open="true"] .ios-app-container {
+  padding-bottom: calc(var(--android-ime-total-bottom, 280px) + 32px) !important;
 }

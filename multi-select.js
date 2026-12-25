@@ -530,7 +530,7 @@
       options.push({
         icon: ICONS.pending,
         label: `${verb}到「待用物品」`,
-        desc: isMove ? '暫停計算使用天數，從目前清單移除' : '保留原物品，另建待用副本',
+        desc: isMove ? '移至待用物品（保留所有數據），從目前清單移除' : '保留原物品，另建待用副本',
         onClick: () => runBatchAction(mode, 'pending')
       });
       if (connected) {
@@ -556,7 +556,7 @@
       options.push({
         icon: ICONS.home,
         label: `${verb}回「使用中」`,
-        desc: isMove ? '轉為使用中（今天起算），移出待用物品' : '保留待用物品，另建一份使用中副本',
+        desc: isMove ? '轉為使用中（保留原有數據），移出待用物品' : '保留待用物品，另建一份使用中副本',
         onClick: () => runBatchAction(mode, 'active')
       });
       if (connected) {
@@ -775,24 +775,18 @@
     copy.id = 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
     copy.createdAt = Date.now();
     copy.updatedAt = Date.now();
-    copy.history = [];
-    copy.openedDate = null;
-    copy.snoozedUntil = null;
     return copy;
   }
 
   function convertToPendingState(item) {
     item.usageState = 'pending';
-    item.startDate = null;
     item.plannedStartDate = item.plannedStartDate || null;
-    item.durationDays = null;
-    item.hasEndDate = !!item.endDate;
   }
 
   function convertToActiveState(item) {
     const today = host.today();
     item.usageState = 'active';
-    item.startDate = today;
+    if (!item.startDate) item.startDate = item.plannedStartDate || today;
     item.plannedStartDate = null;
     if (item.hasEndDate !== false && item.endDate && item.endDate < today) {
       // Keep original endDate or let user adjust if already expired

@@ -3,24 +3,134 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1OuFnZ31Yh5JFiXvMGpMCSKX4wgnMiHOmfJIwxm9dHg=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-LFaCkfyVCE963jtjPk8DLDpLFqGdE2YHRWAoapw6Yp8=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-T7xCq2yeCbsdpEqmaXl/t+5S7ViiuC3PVLo2PxxZXpc=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-z+tDbYG5v01GUGAxMr1CgcGPIsu17qs3ti7QcnZUY1M=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
     if (/Android/i.test(navigator.userAgent)) {
-      document.documentElement.dataset.platform = 'android';
-      document.documentElement.classList.add('is-android');
+      const rootEl = document.documentElement;
+      rootEl.dataset.platform = 'android';
+      rootEl.classList.add('is-android');
+      if (/Sony|Xperia|XQ-|SO-\d|SOG\d/i.test(navigator.userAgent)) {
+        rootEl.dataset.androidVendor = 'sony';
+      }
       let viewportFrame = 0;
+      let nativeInsetState = null;
+      let maxKnownViewportHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0);
+      let scrollRevealTimer = 0;
+
+      const isTextInputEl = (el) => {
+        if (!el || el.disabled || el.readOnly) return false;
+        const tag = (el.tagName || '').toUpperCase();
+        if (tag === 'TEXTAREA') return true;
+        if (tag === 'INPUT') {
+          const type = (el.type || 'text').toLowerCase();
+          return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].includes(type);
+        }
+        return !!el.isContentEditable;
+      };
+
+      const revealFocusedInput = () => {
+        const active = document.activeElement;
+        if (!isTextInputEl(active)) return;
+        const visibleHeight = parseFloat(rootEl.style.getPropertyValue('--android-viewport-height'))
+          || window.visualViewport?.height || window.innerHeight || 0;
+        const safeTop = parseFloat(getComputedStyle(rootEl).getPropertyValue('--safe-top')) || 0;
+        const rect = active.getBoundingClientRect();
+        if (!rect || (rect.width === 0 && rect.height === 0)) return;
+        const scroller = active.closest('.ios-modal-scroll, .ios-settings-list, .trips-sheet, .ios-action-sheet');
+        if (scroller) {
+          const sRect = scroller.getBoundingClientRect();
+          const topBound = Math.max(sRect.top + 14, safeTop + 14);
+          const bottomBound = Math.min(sRect.bottom, visibleHeight) - 22;
+          if (bottomBound > topBound && (rect.bottom > bottomBound || rect.top < topBound)) {
+            const delta = (rect.top + rect.height / 2) - ((topBound + bottomBound) / 2);
+            scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+          }
+          return;
+        }
+        const topBound = safeTop + 72;
+        const bottomBound = visibleHeight - 24;
+        if (bottomBound > topBound && (rect.bottom > bottomBound || rect.top < topBound)) {
+          try {
+            active.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+          } catch {
+            active.scrollIntoView(false);
+          }
+        }
+      };
+
+      const scheduleRevealFocusedInput = () => {
+        clearTimeout(scrollRevealTimer);
+        requestAnimationFrame(() => revealFocusedInput());
+        scrollRevealTimer = setTimeout(revealFocusedInput, 240);
+      };
+
       const updateAndroidViewport = () => {
         if (viewportFrame) return;
         viewportFrame = requestAnimationFrame(() => {
           viewportFrame = 0;
-          const height = window.visualViewport?.height || window.innerHeight;
-          document.documentElement.style.setProperty('--android-viewport-height', height + 'px');
+          const vvHeight = window.visualViewport?.height || window.innerHeight || 0;
+          const innerH = window.innerHeight || vvHeight;
+          const webHeight = Math.round(vvHeight);
+          const nativeVisible = nativeInsetState && nativeInsetState.visibleHeight > 0
+            ? Math.round(nativeInsetState.visibleHeight) : 0;
+          const nativeImeOpen = !!(nativeInsetState && nativeInsetState.imeOpen);
+          const nativeImeTotal = nativeInsetState ? Math.max(0, Math.round(nativeInsetState.imeTotalBottom || 0)) : 0;
+
+          if (!nativeImeOpen && innerH >= maxKnownViewportHeight) {
+            maxKnownViewportHeight = innerH;
+          }
+          const webImeGap = Math.max(0, Math.round(Math.max(innerH, maxKnownViewportHeight) - vvHeight));
+          const webImeOpen = webImeGap > 110 && isTextInputEl(document.activeElement);
+          const imeOpen = nativeImeOpen || webImeOpen;
+          const imeTotal = Math.max(nativeImeTotal, webImeOpen ? webImeGap : 0);
+
+          let effectiveHeight = webHeight;
+          if (imeOpen && nativeVisible > 0) {
+            effectiveHeight = Math.min(webHeight, nativeVisible);
+          } else if (imeOpen && nativeImeTotal > 0 && webHeight > innerH - 40) {
+            effectiveHeight = Math.max(240, webHeight - nativeImeTotal);
+          }
+          effectiveHeight = Math.max(240, effectiveHeight);
+
+          rootEl.dataset.imeOpen = imeOpen ? 'true' : 'false';
+          rootEl.style.setProperty('--android-viewport-height', effectiveHeight + 'px');
+          if (!nativeInsetState || imeTotal > nativeImeTotal) {
+            rootEl.style.setProperty('--android-ime-total-bottom', imeTotal + 'px');
+          }
+          if (imeOpen) {
+            scheduleRevealFocusedInput();
+          }
         });
       };
+
+      window.__onAndroidInsetsChange = (state) => {
+        nativeInsetState = state || null;
+        if (state && state.vendor === 'sony') {
+          rootEl.dataset.androidVendor = 'sony';
+          try {
+            if (!localStorage.getItem('lifespan_screen_fit') && typeof window.__applyDefaultScreenFit === 'function') {
+              window.__applyDefaultScreenFit();
+            }
+          } catch {}
+        }
+        updateAndroidViewport();
+      };
+      window.__revealFocusedInput = scheduleRevealFocusedInput;
+
       window.visualViewport?.addEventListener('resize', updateAndroidViewport, { passive: true });
+      window.visualViewport?.addEventListener('scroll', updateAndroidViewport, { passive: true });
       window.addEventListener('resize', updateAndroidViewport, { passive: true });
+      document.addEventListener('focusin', (e) => {
+        if (isTextInputEl(e.target)) {
+          updateAndroidViewport();
+          scheduleRevealFocusedInput();
+        }
+      }, { passive: true });
+      document.addEventListener('focusout', () => {
+        setTimeout(updateAndroidViewport, 120);
+      }, { passive: true });
       updateAndroidViewport();
     }
     if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
@@ -4820,9 +4930,21 @@
         full: '滿版自適應'
       };
 
+      function getDefaultScreenFit() {
+        const d = document.documentElement;
+        const ua = navigator.userAgent || '';
+        const minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
+        const maxSide = Math.max(window.innerWidth || 0, window.innerHeight || 0);
+        const isTall21x9 = minSide > 0 && minSide <= 420 && (maxSide / minSide) >= 2.05;
+        if (d.dataset.androidVendor === 'sony' || /Sony|Xperia|XQ-|SO-\d|SOG\d/i.test(ua) || (d.dataset.platform === 'android' && isTall21x9)) {
+          return 'sony';
+        }
+        return 'plus';
+      }
+
       function setScreenFit(fitMode, save = true) {
         const validModes = ['standard', 'sony', 'plus', 'tablet', 'full'];
-        const mode = validModes.includes(fitMode) ? fitMode : 'plus';
+        const mode = validModes.includes(fitMode) ? fitMode : getDefaultScreenFit();
         document.documentElement.setAttribute('data-screen-fit', mode);
         const compactList = mode === 'tablet';
         document.body.classList.toggle('compact-list-mode', compactList);
@@ -4837,6 +4959,11 @@
         }
         window.expiry110?.refresh?.();
       }
+      window.__applyDefaultScreenFit = () => {
+        if (!localStorage.getItem(SCREEN_FIT_KEY)) {
+          setScreenFit(getDefaultScreenFit(), false);
+        }
+      };
 
       // 新增/編輯 Modal 暫存狀態
       let currentModalMode = 'expiry'; // 'expiry' 或 'elapsed'
@@ -6095,6 +6222,12 @@
         }
         const allCats = (typeof getAllCategories === 'function') ? getAllCategories() : {};
         const catObj = allCats[item.category];
+        if (!DEFAULT_CATEGORIES[item.category] && catObj && typeof item.category === 'string' && (item.category.startsWith('local_') || item.category.startsWith('shared_'))) {
+          const matchedPreset = Object.entries(DEFAULT_CATEGORIES).find(([, p]) => p.label === catObj.label && p.emoji === catObj.emoji);
+          if (matchedPreset && typeof getItemIcon === 'function') {
+            return getItemIcon({ ...item, category: matchedPreset[0] }, null);
+          }
+        }
         const iconHint = catObj?.emoji || item.emoji;
         const svgIcon = (typeof getItemIcon === 'function')
           ? (getItemIcon({ ...item, iconHint }) || (typeof getCategoryIcon === 'function' ? getCategoryIcon(catObj?.isCustom ? catObj.emoji : item.category) : ''))
@@ -7152,31 +7285,15 @@
         const cloned = JSON.parse(JSON.stringify(source));
         cloned.id = 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
         cloned.name = (source.name || '物品') + ' (複製)';
-        cloned.createdAt = Date.now();
-        cloned.history = [];
+        cloned.createdAt = cloned.updatedAt = Date.now();
 
-        // 若複製待用物品，保留其待用狀態與預定日期
+        // 保留所有原有數據（包含使用天數、到期日、開封紀錄、歷史紀錄等）
         if (isPending(source)) {
           cloned.usageState = 'pending';
-          cloned.startDate = null;
           cloned.plannedStartDate = source.plannedStartDate || null;
-          cloned.endDate = source.endDate || null;
-          cloned.hasEndDate = !!source.endDate;
-          cloned.durationDays = null;
-        } else {
-          // 重設開始日期為今天，到期日依週期重新計算
-          const today = getTodayString();
-          cloned.startDate = today;
-          if (cloned.hasEndDate !== false) {
-            const dur = parseInt(cloned.durationDays, 10) || 180;
-            cloned.endDate = getOffsetDateString(today, dur);
-          }
+        } else if (!cloned.startDate) {
+          cloned.startDate = getTodayString();
         }
-
-        cloned.packageEndDate = cloned.endDate;
-        cloned.openedDate = null;
-        cloned.snoozedUntil = null;
-        cloned.dateSource = 'manual';
         items.unshift(cloned);
         lastCreatedItem = cloned;
         if (typeof scheduleItemNotification === 'function') {
@@ -8774,7 +8891,7 @@
         btnSheetStart.onclick = () => {
           const item = items.find(it => it.id === activeSheetItemId);
           if (!item) return;
-          const start = item.plannedStartDate || getTodayString();
+          const start = item.startDate || item.plannedStartDate || getTodayString();
           if (start > getTodayString()) {
             closeActionSheet();
             showToast('開始日期尚未到，可在「設定日期」修改。');
@@ -8789,7 +8906,7 @@
           item.startDate = start;
           if (item.openedShelfDays && !item.openedDate) item.openedDate = getTodayString();
           item.plannedStartDate = null;
-          item.durationDays = item.endDate ? Math.max(1, diffDays(start, item.endDate)) : null;
+          item.durationDays = item.durationDays || (item.endDate ? Math.max(1, diffDays(start, item.endDate)) : null);
           saveItems();
           scheduleItemNotification(item);
           closeActionSheet();
@@ -8802,9 +8919,10 @@
       }
       document.getElementById('btnSheetPending').onclick = () => {
         const item = items.find(it => it.id === activeSheetItemId); if (!item) return;
-        applyPending(item, { enabled: true, start: null, end: item.packageEndDate || item.endDate || item.expiryDate || null });
-        item.openedDate = null;
-        cancelItemNotification(item.id); saveItems(); closeActionSheet(); renderApp(); showToast('已移入待用物品，暫停計算使用天數');
+        item.usageState = 'pending';
+        item.plannedStartDate = item.plannedStartDate || null;
+        item.updatedAt = Date.now();
+        cancelItemNotification(item.id); saveItems(); closeActionSheet(); renderApp(); showToast('已移入待用物品');
       };
       itemForm.addEventListener('input', autoSaveCurrentItem);
       itemForm.addEventListener('change', autoSaveCurrentItem);
@@ -13243,7 +13361,7 @@
           items = data.items; archivedItems = data.archivedItems; recentlyDeletedItems = data.recentlyDeletedItems;
           loadCustomCategories(); currentSortMode = localStorage.getItem(HOME_SORT_KEY) || 'expiry_asc';
           currentCategoryChip = getFirstPageCategory(); setTheme(localStorage.getItem(THEME_KEY) || 'light', false);
-          setScreenFit(localStorage.getItem(SCREEN_FIT_KEY) || 'plus', false);
+          setScreenFit(localStorage.getItem(SCREEN_FIT_KEY) || getDefaultScreenFit(), false);
           updateArchiveBadge(); updateTrashBadge();
         }
       });
@@ -13347,7 +13465,7 @@
           setScreenFit(this.value, true);
         });
       }
-      const savedScreenFit = localStorage.getItem(SCREEN_FIT_KEY) || 'plus';
+      const savedScreenFit = localStorage.getItem(SCREEN_FIT_KEY) || getDefaultScreenFit();
       setScreenFit(savedScreenFit, false);
 
       // Global rendering and display aliases
@@ -13388,7 +13506,7 @@
         try { populateCategorySelect(); } catch (e) { console.error(e); }
         try { populateFirstPageCategorySelect(); } catch (e) { console.error(e); }
         try {
-          const savedScreenFit = localStorage.getItem(SCREEN_FIT_KEY) || 'plus';
+          const savedScreenFit = localStorage.getItem(SCREEN_FIT_KEY) || getDefaultScreenFit();
           setScreenFit(savedScreenFit, false);
         } catch (e) { }
         try { renderApp(); } catch (e) { console.error(e); }

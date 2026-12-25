@@ -565,6 +565,17 @@
   background-repeat: no-repeat;
   background-blend-mode: normal;
 }
+/* Android / Sony Xperia 吸頂地圖捲動減負：停用高耗能 alpha mask 與捲動微縮放重繪 */
+:root[data-platform="android"] .trips-map-sticky-slot > .trips-map-card {
+  transform: none;
+  will-change: auto;
+}
+:root[data-platform="android"] .trips-pinned-map-portal.trips-page-root::before {
+  -webkit-mask-image: none;
+  mask-image: none;
+  border-bottom: 1px solid var(--ios-border);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.08);
+}
 :root[data-theme="amoled"] .trips-pinned-map-portal.trips-page-root::before {
   background-color: #000;
 }
@@ -1289,7 +1300,11 @@ body.trips-map-fullscreen-open {
    ========================================================================= */
 .trips-sheet-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: var(--android-viewport-height, 100dvh);
   background: rgba(0, 0, 0, 0.42);
   z-index: 12000;
   display: none;
@@ -1323,13 +1338,19 @@ body.trips-map-fullscreen-open {
   border: 1px solid var(--ios-border-strong);
   border-bottom: none;
   border-radius: 28px 28px 0 0;
-  padding: 12px 18px 28px;
-  max-height: 84vh;
+  padding: 12px 18px max(24px, calc(var(--safe-bottom, 0px) + 16px));
+  max-height: min(84vh, calc(var(--android-viewport-height, 100dvh) - var(--safe-top, 0px) - 12px));
   overflow-y: auto;
+  scroll-padding-top: 18px;
+  scroll-padding-bottom: 64px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   will-change: transform;
+}
+:root[data-ime-open="true"] .trips-sheet {
+  max-height: calc(var(--android-viewport-height, 100dvh) - var(--safe-top, 0px) - 8px);
+  padding-bottom: 20px;
 }
 
 .trips-sheet-handle {

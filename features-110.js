@@ -1108,22 +1108,59 @@ window.installExpiry110 = function (app) {
       const editor=sharedEditorDetails(item);editor.id='sheetSharedEditor';$('sheetDetailsList').append(editor);
     }
   }
+  function stripCategoryMeta(cat) {
+    if(!cat||typeof cat!=='object')return {label:'其他',emoji:'📦',items:[]};
+    const clean=structuredClone(cat);
+    delete clean.isPreset;
+    delete clean.isCustom;
+    return clean;
+  }
+  function categorySignature(cat) {
+    return JSON.stringify(stripCategoryMeta(cat));
+  }
+  function resolvePresetCategoryId(catId,cat) {
+    const presets=window.DEFAULT_CATEGORIES||{};
+    if(catId&&Object.hasOwn(presets,catId))return catId;
+    if(!cat||typeof cat!=='object')return null;
+    const isSynthetic=typeof catId==='string'&&(catId.startsWith('shared_')||catId.startsWith('local_'));
+    if(!isSynthetic&&!cat.isPreset)return null;
+    const sig=categorySignature(cat);
+    for(const [id,preset] of Object.entries(presets)) {
+      if(categorySignature(preset)===sig)return id;
+    }
+    for(const [id,preset] of Object.entries(presets)) {
+      if(preset.label===cat.label&&(cat.isPreset||preset.emoji===cat.emoji))return id;
+    }
+    return null;
+  }
   let addingToShared=false;
   $('btnSheetAddShared').onclick=async()=>{
     if(addingToShared||app.sheetScope()!=='local')return;
     if(!connection){openShared();app.toast('請先建立或加入共享空間，再點擊「加入共享空間」');return;}
     const source=app.data().items.find(item=>item.id===app.activeId());if(!source)return;
-    const room=connection,category=structuredClone(app.categories()[source.category]||{label:'其他',emoji:'📦',items:[]});
-    const copy=structuredClone(source);if(copy.usageState==='pending'){copy.usageState='active';copy.startDate=app.today();copy.plannedStartDate=null;}copy.id=crypto.randomUUID();copy.createdAt=copy.updatedAt=Date.now();
+    const room=connection,rawCategory=app.categories()[source.category]||{label:'其他',emoji:'📦',items:[]},category=stripCategoryMeta(rawCategory);
+    const copy=structuredClone(source);if(copy.usageState==='pending'){copy.usageState='active';if(!copy.startDate)copy.startDate=app.today();copy.plannedStartDate=null;}copy.id=crypto.randomUUID();copy.createdAt=copy.updatedAt=Date.now();
     addingToShared=true;$('btnSheetAddShared').disabled=true;
     try {
       const prepared=await sharedSnapshot({items:[copy],settings:{}});
       if(connection!==room)throw new Error('共享空間已變更，請重新加入物品');
       mutateShared(data=>{
-        const record=prepared.items[0],existing=sharedCategories()[copy.category];
-        if(!existing||JSON.stringify(existing)!==JSON.stringify(category)) {
-          const id='shared_'+crypto.randomUUID(),key='lifespan_tracker_custom_categories_v1',cats=JSON.parse(data.settings[key]||'{}');
-          cats[id]=category;data.settings[key]=JSON.stringify(cats);record.category=id;
+        const record=prepared.items[0],existingCats=sharedCategories();
+        const presetId=resolvePresetCategoryId(copy.category,rawCategory);
+        if(presetId&&existingCats[presetId]) {
+          record.category=presetId;
+        } else {
+          const sig=categorySignature(category);
+          const existing=existingCats[copy.category];
+          if(!existing||categorySignature(existing)!==sig) {
+            const matched=Object.entries(existingCats).find(([,v])=>categorySignature(v)===sig);
+            if(matched) {
+              record.category=matched[0];
+            } else {
+              const id='shared_'+crypto.randomUUID(),key='lifespan_tracker_custom_categories_v1',cats=JSON.parse(data.settings[key]||'{}');
+              cats[id]=category;data.settings[key]=JSON.stringify(cats);record.category=id;
+            }
+          }
         }
         data.items.unshift(record);
       });
@@ -1143,7 +1180,7 @@ window.installExpiry110 = function (app) {
     try {customCats=JSON.parse(localSnap.settings[customKey]||'{}');}catch {customCats={};}
     let customChanged=false;
     const matchedCatBySignature=new Map();
-    for(const [id,val] of Object.entries(localCats))matchedCatBySignature.set(JSON.stringify(val),id);
+    for(const [id,val] of Object.entries(localCats))matchedCatBySignature.set(categorySignature(val),id);
     const now=Date.now();
     for(let i=sourceItems.length-1;i>=0;i--) {
       const source=sourceItems[i];
@@ -1152,19 +1189,25 @@ window.installExpiry110 = function (app) {
       for(const k of SHARED_ONLY_FIELDS)delete copy[k];
       copy.id=crypto.randomUUID();
       copy.createdAt=copy.updatedAt=now;
-      const cat=structuredClone(sharedCats[source.category]||{label:'其他',emoji:'📦',items:[]});
-      const existing=localCats[copy.category];
-      if(!existing||JSON.stringify(existing)!==JSON.stringify(cat)) {
-        const sig=JSON.stringify(cat);
-        if(matchedCatBySignature.has(sig)) {
-          copy.category=matchedCatBySignature.get(sig);
-        } else {
-          const id='local_'+crypto.randomUUID();
-          customCats[id]=cat;
-          localCats[id]=cat;
-          matchedCatBySignature.set(sig,id);
-          copy.category=id;
-          customChanged=true;
+      const rawCat=sharedCats[source.category]||{label:'其他',emoji:'📦',items:[]};
+      const cat=stripCategoryMeta(rawCat);
+      const presetId=resolvePresetCategoryId(source.category,rawCat);
+      if(presetId&&localCats[presetId]) {
+        copy.category=presetId;
+      } else {
+        const sig=categorySignature(cat);
+        const existing=localCats[copy.category];
+        if(!existing||categorySignature(existing)!==sig) {
+          if(matchedCatBySignature.has(sig)) {
+            copy.category=matchedCatBySignature.get(sig);
+          } else {
+            const id='local_'+crypto.randomUUID();
+            customCats[id]=cat;
+            localCats[id]=cat;
+            matchedCatBySignature.set(sig,id);
+            copy.category=id;
+            customChanged=true;
+          }
         }
       }
       localSnap.items.unshift(copy);
@@ -1372,7 +1415,7 @@ window.installExpiry110 = function (app) {
       }
       const card=document.createElement('article');card.className='ios-item-card shared-item-card';card.dataset.sharedId=item.id;card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label','管理共享物品 '+item.name);
       const status=window.getItemStatusConfig(item,app.today());
-      const icon=item.image?`<img src="${esc(item.image)}" class="card-thumb-img" alt="${esc(item.name)}">`:window.getItemIcon(item,window.DEFAULT_CATEGORIES?.[item.category]?null:cats[item.category]?.emoji||'📦');
+      const icon=sharedIcon(item);
       const metric=filter==='archived'?({used:'已用完',discarded:'已丟棄'}[item.completionStatus]||'已封存'):filter==='deleted'?'已刪除':filter==='pending'?'待用 · '+(item.plannedStartDate||'未設定開始日'):status.text;
       card.innerHTML=`<div class="card-summary"><div class="card-top-row"><div class="card-icon-box">${icon}</div><span class="card-category-tag">${esc(cats[item.category]?.label||item.category||'其他')}</span></div><div class="card-item-title">${esc(item.name)}</div><div class="card-status-progress"><div class="card-metric-sub ${status.subMetricClass}">${esc(metric)}</div>${filter==='active'?`<div class="card-progress-bar progress-bar-container"><div class="card-progress-fill progress-bar-fill ${status.progressClass}" style="width:${status.width};background-color:${status.color}"></div></div>`:''}</div><div class="shared-card-date">${item.endDate?'到期 '+esc(item.endDate):'未設定到期日'}${item.location?' · '+esc(item.location):''}</div>${item.notes?`<div class="card-note-preview">${esc(item.notes)}</div>`:''}</div>`;
       app.bindCard(card,item.id,()=>filter==='archived'||filter==='deleted'?openSharedRecord(item,filter):app.openSharedSheet(item.id));
@@ -1399,7 +1442,10 @@ window.installExpiry110 = function (app) {
   function sharedIcon(item,imageClass='card-thumb-img') {
     if(item.image)return `<img src="${esc(item.image)}" class="${esc(imageClass)}" alt="${esc(item.name||'物品')}">`;
     const cats=sharedCategories();
-    return window.getItemIcon(item,window.DEFAULT_CATEGORIES?.[item.category]?null:cats[item.category]?.emoji||'📦');
+    const catObj=cats[item.category];
+    const presetId=resolvePresetCategoryId(item.category,catObj);
+    if(presetId)return window.getItemIcon({...item,category:presetId},null);
+    return window.getItemIcon(item,catObj?.emoji||'📦');
   }
   function openSharedPicker(entry) {
     open(entry.detail?'選擇細項':'選擇分類','<div class="icon-picker-options" role="listbox" aria-labelledby="featureDialogTitle"></div>','sharedPicker');
@@ -1447,14 +1493,14 @@ window.installExpiry110 = function (app) {
     if(action==='edit'){app.closeSheet();openSharedItem(item);return;}
 
     if(action==='duplicate') {
-      ensure();mutateShared(data=>{const cloned=structuredClone(item);cloned.id=crypto.randomUUID();cloned.name+=' (複製)';cloned.createdAt=cloned.updatedAt=Date.now();cloned.history=[];cloned.openedDate=null;cloned.snoozedUntil=null;cloned.dateSource='manual';if(cloned.usageState!=='pending'){cloned.startDate=app.today();if(cloned.hasEndDate)cloned.endDate=L.offset(app.today(),parseInt(cloned.durationDays,10)||180);}else{cloned.startDate=null;cloned.durationDays=null;}cloned.packageEndDate=cloned.endDate;data.items.unshift(L.normalize(cloned));});finish();app.toast('已複製共享物品');return;
+      ensure();mutateShared(data=>{const cloned=structuredClone(item);cloned.id=crypto.randomUUID();cloned.name+=' (複製)';cloned.createdAt=cloned.updatedAt=Date.now();if(cloned.usageState!=='pending'&&!cloned.startDate){cloned.startDate=app.today();}data.items.unshift(L.normalize(cloned));});finish();app.toast('已複製共享物品');return;
     }
     if(action==='pending')return;
     if(action==='start') {
-      const start=item.plannedStartDate||app.today();
+      const start=item.startDate||item.plannedStartDate||app.today();
       if(start>app.today()){app.toast('開始日期尚未到，可在「編輯物品資訊」修改');return;}
       if(item.endDate&&item.endDate<start){app.toast('到期日期早於開始日期，請先修改');return;}
-      update(record=>{record.usageState='active';record.startDate=start;record.plannedStartDate=null;if(record.openedShelfDays&&!record.openedDate)record.openedDate=app.today();record.durationDays=record.endDate?Math.max(1,Math.round((Date.parse(record.endDate)-Date.parse(start))/86400000)):null;L.normalize(record);});sharedUI.filter='active';saveSharedUI();finish();app.toast('已開始使用');return;
+      update(record=>{record.usageState='active';record.startDate=start;record.plannedStartDate=null;if(record.openedShelfDays&&!record.openedDate)record.openedDate=app.today();record.durationDays=record.durationDays||(record.endDate?Math.max(1,Math.round((Date.parse(record.endDate)-Date.parse(start))/86400000)):null);L.normalize(record);});sharedUI.filter='active';saveSharedUI();finish();app.toast('已開始使用');return;
     }
     if(action==='reset') {
       if(!resetConfirmation||resetConfirmation.id!==id||resetConfirmation.until<Date.now()||!$('btnSheetReset').classList.contains('confirm-active')) {resetConfirmation={id,until:Date.now()+4000};$('btnSheetResetText').textContent='確定重設？再次點擊確認';$('btnSheetReset').classList.add('confirm-active');app.toast('請再次點擊以確認重設週期');setTimeout(()=>{if(resetConfirmation?.id===id&&resetConfirmation.until<=Date.now()){resetConfirmation=null;if(app.sheetScope()==='shared'&&app.activeId()===id){$('btnSheetResetText').textContent='重設週期';$('btnSheetReset').classList.remove('confirm-active');}}},4000);return;}
@@ -2259,7 +2305,9 @@ window.installExpiry110 = function (app) {
     haState.canvas.height=h;
   }
   function seedHolidayParticles(id){
-    const count=HOLIDAY_AMBIENT_COUNTS[id]||12;
+    const rawCount=HOLIDAY_AMBIENT_COUNTS[id]||12;
+    const isAndroid=document.documentElement.classList.contains('is-android')||/Android/i.test(navigator.userAgent||'');
+    const count=isAndroid?Math.max(6,Math.round(rawCount*0.68)):rawCount;
     const rising=id==='new_year'||id==='spring_festival'||id==='lantern_festival'||id==='fathers_day'||id==='halloween';
     const drifting=id==='qixi';
     const w=haState.w||window.innerWidth||390, h=HOLIDAY_AMBIENT_HEIGHT;
@@ -2293,7 +2341,12 @@ window.installExpiry110 = function (app) {
       haState.finished=true;
       return;
     }
-    if(ts-haState.lastTs>=16){
+    const isAndroid=document.documentElement.classList.contains('is-android');
+    const isBusy=document.body.classList.contains('is-scrolling')
+      ||document.documentElement.dataset.imeOpen==='true'
+      ||!!document.getElementById('viewsSliderViewport')?.classList.contains('is-swiping');
+    const frameInterval=isAndroid?33:16;
+    if(!isBusy&&ts-haState.lastTs>=frameInterval){
       const dt=Math.min(0.1,(ts-(haState.lastTs||ts))/1000);
       haState.lastTs=ts;
       const tSec=ts/1000;
@@ -2320,6 +2373,8 @@ window.installExpiry110 = function (app) {
         }
       }
       ctx.globalAlpha=1;
+    } else if(isBusy) {
+      haState.lastTs=ts;
     }
     haState.raf=requestAnimationFrame(tickHolidayAmbient);
   }
@@ -2890,6 +2945,22 @@ window.installExpiry110 = function (app) {
   renderSoundSettings();
   let holidayReverbNode=null, holidayReverbGain=null, holidayReverbCtx=null;
   let holidayAudioBus=null;
+  let cachedNoiseCtx=null, cachedPinkNoise=null, cachedWhiteNoise=null;
+  let audioCtxJustResumedAt=0;
+  function isAndroidAudioMode() {
+    const d=document.documentElement;
+    return d.dataset.platform==='android'||d.dataset.androidVendor==='sony'||/Android/i.test(navigator.userAgent||'');
+  }
+  function getMasterTargetGain() {
+    if(document.documentElement.dataset.androidVendor==='sony')return 0.74;
+    return isAndroidAudioMode()?0.78:0.90;
+  }
+  function getAudioScheduleNow(ctx, extra = 0) {
+    const mobile=isAndroidAudioMode();
+    const recentlyResumed=(performance.now()-audioCtxJustResumedAt)<260;
+    const baseLead=mobile?(recentlyResumed?0.095:0.06):(recentlyResumed?0.045:0.02);
+    return ctx.currentTime+baseLead+extra;
+  }
   function clearAudioRefs(targetCtx=null) {
     if(targetCtx&&audioCtx&&audioCtx!==targetCtx)return;
     audioCtx=null;
@@ -2900,6 +2971,9 @@ window.installExpiry110 = function (app) {
     holidayReverbNode=null;
     holidayReverbGain=null;
     holidayReverbCtx=null;
+    cachedNoiseCtx=null;
+    cachedPinkNoise=null;
+    cachedWhiteNoise=null;
   }
   function getAudioCtx() {
     if(!isSoundEnabled()||document.hidden)return null;
@@ -2907,7 +2981,11 @@ window.installExpiry110 = function (app) {
       const Ctx=window.AudioContext||window.webkitAudioContext;
       if(!Ctx)return null;
       if(!audioCtx||audioCtx.state==='closed'){
-        audioCtx=new Ctx();
+        try {
+          audioCtx=new Ctx({latencyHint:'playback'});
+        } catch {
+          audioCtx=new Ctx();
+        }
         soundMasterNode=null;
         soundMasterGain=null;
         fortuneAudioBus=null;
@@ -2915,8 +2993,12 @@ window.installExpiry110 = function (app) {
         holidayReverbNode=null;
         holidayReverbGain=null;
         holidayReverbCtx=null;
+        cachedNoiseCtx=null;
+        cachedPinkNoise=null;
+        cachedWhiteNoise=null;
       }
       if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
+        audioCtxJustResumedAt=performance.now();
         audioCtx.resume().catch(()=>{});
       }
       return audioCtx;
@@ -2944,10 +3026,11 @@ window.installExpiry110 = function (app) {
         }
         if(soundMasterGain&&soundMasterGain.context===audioCtx){
           const now=audioCtx.currentTime;
+          const target=getMasterTargetGain();
           const cur=holdGainParam(soundMasterGain.gain,now);
-          if(cur<0.999){
+          if(Math.abs(cur-target)>0.01){
             soundMasterGain.gain.setValueAtTime(cur,now);
-            soundMasterGain.gain.linearRampToValueAtTime(1,now+0.06);
+            soundMasterGain.gain.linearRampToValueAtTime(target,now+0.06);
           }
         }
       }
@@ -3056,26 +3139,63 @@ window.installExpiry110 = function (app) {
     if(!ctx)return null;
     if(soundMasterNode&&soundMasterNode.context===ctx)return soundMasterNode;
     try {
-      const comp=ctx.createDynamicsCompressor();
-      comp.threshold.value=-16;
-      comp.knee.value=18;
-      comp.ratio.value=4;
-      comp.attack.value=0.005;
-      comp.release.value=0.16;
+      const mobile=isAndroidAudioMode();
+      const input=ctx.createGain();
+      input.gain.value=1;
+      const hp=ctx.createBiquadFilter();
+      hp.type='highpass';
+      hp.frequency.value=mobile?115:40;
+      hp.Q.value=0.7;
       const lp=ctx.createBiquadFilter();
       lp.type='lowpass';
-      lp.frequency.value=10500;
+      lp.frequency.value=mobile?7600:10500;
+      lp.Q.value=0.65;
+      const comp=ctx.createDynamicsCompressor();
+      comp.threshold.value=mobile?-14:-16;
+      comp.knee.value=12;
+      comp.ratio.value=10;
+      comp.attack.value=0.003;
+      comp.release.value=0.14;
       const masterGain=ctx.createGain();
-      masterGain.gain.value=1;
-      comp.connect(lp);
-      lp.connect(masterGain);
+      masterGain.gain.value=getMasterTargetGain();
+      input.connect(hp);
+      hp.connect(lp);
+      lp.connect(comp);
+      comp.connect(masterGain);
       masterGain.connect(ctx.destination);
-      soundMasterNode=comp;
+      soundMasterNode=input;
       soundMasterGain=masterGain;
-      return comp;
+      return input;
     } catch { return ctx.destination; }
   }
   function createNoiseBuffer(ctx, duration = 0.35, pink = true) {
+    if(duration<=1.4){
+      if(cachedNoiseCtx!==ctx){
+        cachedNoiseCtx=ctx;
+        cachedPinkNoise=null;
+        cachedWhiteNoise=null;
+      }
+      if(pink&&cachedPinkNoise)return cachedPinkNoise;
+      if(!pink&&cachedWhiteNoise)return cachedWhiteNoise;
+      const poolLen=Math.max(1,Math.floor(ctx.sampleRate*1.5));
+      const poolBuf=ctx.createBuffer(1,poolLen,ctx.sampleRate);
+      const poolData=poolBuf.getChannelData(0);
+      let b0=0,b1=0,b2=0;
+      for(let i=0;i<poolLen;i++){
+        const w=Math.random()*2-1;
+        if(pink){
+          b0=0.997*b0+w*0.029;
+          b1=0.985*b1+w*0.032;
+          b2=0.950*b2+w*0.048;
+          poolData[i]=Math.max(-0.9,Math.min(0.9,(b0+b1+b2+w*0.18)*1.4));
+        } else {
+          poolData[i]=w*0.85;
+        }
+      }
+      if(pink)cachedPinkNoise=poolBuf;
+      else cachedWhiteNoise=poolBuf;
+      return poolBuf;
+    }
     const len=Math.max(1,Math.floor(ctx.sampleRate*duration));
     const buf=ctx.createBuffer(1,len,ctx.sampleRate);
     const data=buf.getChannelData(0);
@@ -3086,33 +3206,46 @@ window.installExpiry110 = function (app) {
         b0=0.997*b0+w*0.029;
         b1=0.985*b1+w*0.032;
         b2=0.950*b2+w*0.048;
-        data[i]=Math.max(-1,Math.min(1,(b0+b1+b2+w*0.18)*1.6));
+        data[i]=Math.max(-0.9,Math.min(0.9,(b0+b1+b2+w*0.18)*1.4));
       } else {
-        data[i]=w;
+        data[i]=w*0.85;
       }
     }
     return buf;
   }
   function playBellPartial(ctx, out, freq, startTime, dur = 0.65, vol = 0.055, detuneRatio = 2.0) {
-    const osc=ctx.createOscillator(), sub=ctx.createOscillator(), g=ctx.createGain(), sg=ctx.createGain();
+    const osc=ctx.createOscillator(), g=ctx.createGain();
     osc.type='sine';
-    sub.type='triangle';
     osc.frequency.setValueAtTime(freq,startTime);
-    sub.frequency.setValueAtTime(freq*detuneRatio,startTime);
     g.gain.setValueAtTime(0.0001,startTime);
     g.gain.linearRampToValueAtTime(vol,startTime+0.012);
     g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
-    sg.gain.setValueAtTime(vol*0.22,startTime);
-    sg.gain.exponentialRampToValueAtTime(0.0001,startTime+dur*0.45);
-    osc.connect(g);sub.connect(sg);sg.connect(out);g.connect(out);
-    osc.start(startTime);sub.start(startTime);
-    osc.stop(startTime+dur+0.03);sub.stop(startTime+dur+0.03);
+    g.gain.linearRampToValueAtTime(0,startTime+dur+0.015);
+    osc.connect(g);g.connect(out);
+    osc.start(startTime);
+    osc.stop(startTime+dur+0.025);
+    const overtoneFreq=freq*detuneRatio;
+    const maxOvertone=isAndroidAudioMode()?5600:9000;
+    if(overtoneFreq<=maxOvertone){
+      const sub=ctx.createOscillator(), sg=ctx.createGain();
+      sub.type=overtoneFreq>3200?'sine':'triangle';
+      sub.frequency.setValueAtTime(overtoneFreq,startTime);
+      const subScale=overtoneFreq>3800?0.12:0.22;
+      const subDur=dur*0.45;
+      sg.gain.setValueAtTime(0.0001,startTime);
+      sg.gain.linearRampToValueAtTime(vol*subScale,startTime+0.008);
+      sg.gain.exponentialRampToValueAtTime(0.0001,startTime+subDur);
+      sg.gain.linearRampToValueAtTime(0,startTime+subDur+0.012);
+      sub.connect(sg);sg.connect(out);
+      sub.start(startTime);
+      sub.stop(startTime+subDur+0.022);
+    }
   }
   function playWaterSound(fullWatering = true) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      const now=getAudioScheduleNow(ctx), out=getSoundMaster(ctx);
       // 1. 晨露細霧灑水氣流聲（粉紅噪音溫潤濾波）
       const noiseDur=fullWatering?0.36:0.20;
       const noise=ctx.createBufferSource();
@@ -3126,8 +3259,9 @@ window.installExpiry110 = function (app) {
       nGain.gain.setValueAtTime(0.0001,now);
       nGain.gain.linearRampToValueAtTime(fullWatering?0.095:0.06,now+0.045);
       nGain.gain.exponentialRampToValueAtTime(0.0001,now+noiseDur);
+      nGain.gain.linearRampToValueAtTime(0,now+noiseDur+0.012);
       noise.connect(bp);bp.connect(nGain);nGain.connect(out);
-      noise.start(now);noise.stop(now+noiseDur+0.02);
+      noise.start(now,0,noiseDur+0.02);
 
       // 2. 陶壺水珠共鳴聲（微幅音高滑升 + 泛音）
       const drops=fullWatering
@@ -3141,6 +3275,7 @@ window.installExpiry110 = function (app) {
         g.gain.setValueAtTime(0.0001,now+d.t);
         g.gain.linearRampToValueAtTime(d.g,now+d.t+0.01);
         g.gain.exponentialRampToValueAtTime(0.0001,now+d.t+0.11);
+        g.gain.linearRampToValueAtTime(0,now+d.t+0.122);
         osc.connect(g);g.connect(out);
         osc.start(now+d.t);osc.stop(now+d.t+0.13);
       }
@@ -3156,7 +3291,7 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime+0.08, out=getSoundMaster(ctx);
+      const now=getAudioScheduleNow(ctx,0.04), out=getSoundMaster(ctx);
       // 原創植物盛開旋律（Lydian 利底亞調式：C5 - E5 - G5 - B5 - D6 - F#6 - G6 - C7）
       const arp=grand
         ? [523.25,659.25,783.99,987.77,1174.66,1479.98,1567.98,2093.0]
@@ -3209,25 +3344,29 @@ window.installExpiry110 = function (app) {
     } catch {}
   }
   function playSleighShake(ctx, out, startTime, vol = 0.048, dur = 0.12) {
+    const mobile=isAndroidAudioMode();
     const noise=ctx.createBufferSource();
     noise.buffer=createNoiseBuffer(ctx,dur,false);
     const bp=ctx.createBiquadFilter();
     bp.type='bandpass';
-    bp.frequency.setValueAtTime(6400,startTime);
+    bp.frequency.setValueAtTime(mobile?4800:6400,startTime);
     bp.Q.value=1.4;
     const g=ctx.createGain();
     g.gain.setValueAtTime(0.0001,startTime);
-    g.gain.linearRampToValueAtTime(vol,startTime+0.012);
+    g.gain.linearRampToValueAtTime(vol*(mobile?0.78:1),startTime+0.012);
     g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+    g.gain.linearRampToValueAtTime(0,startTime+dur+0.012);
     noise.connect(bp);bp.connect(g);g.connect(out);
-    noise.start(startTime);noise.stop(startTime+dur+0.02);
-    [3135.96,4186.01,5274.04].forEach((f,idx)=>{
+    noise.start(startTime,0,dur+0.02);
+    const freqs=mobile?[3135.96,4186.01]:[3135.96,4186.01,5274.04];
+    freqs.forEach((f,idx)=>{
       const o=ctx.createOscillator(), og=ctx.createGain();
       o.type='sine';
       o.frequency.setValueAtTime(f+idx*140,startTime);
       og.gain.setValueAtTime(0.0001,startTime);
-      og.gain.linearRampToValueAtTime(vol*0.18,startTime+0.005);
+      og.gain.linearRampToValueAtTime(vol*(mobile?0.13:0.18),startTime+0.006);
       og.gain.exponentialRampToValueAtTime(0.0001,startTime+dur*1.15);
+      og.gain.linearRampToValueAtTime(0,startTime+dur*1.15+0.012);
       o.connect(og);og.connect(out);
       o.start(startTime);o.stop(startTime+dur*1.2+0.02);
     });
@@ -3239,8 +3378,33 @@ window.installExpiry110 = function (app) {
       return { conv:holidayReverbNode, gain:holidayReverbGain };
     }
     try {
+      const dest=master||getSoundMaster(ctx);
+      if(isAndroidAudioMode()){
+        // Android 輕量溫潤延遲殘響（避免 ConvolverNode 即時 FFT 卷積在中階機造成緩衝欠載破音）
+        const input=ctx.createGain();
+        input.gain.value=1;
+        const delay=ctx.createDelay(0.5);
+        delay.delayTime.value=0.145;
+        const damp=ctx.createBiquadFilter();
+        damp.type='lowpass';
+        damp.frequency.value=2300;
+        const fb=ctx.createGain();
+        fb.gain.value=0.25;
+        const wet=ctx.createGain();
+        wet.gain.value=0.18;
+        input.connect(delay);
+        delay.connect(damp);
+        damp.connect(fb);
+        fb.connect(delay);
+        damp.connect(wet);
+        wet.connect(dest);
+        holidayReverbNode=input;
+        holidayReverbGain=wet;
+        holidayReverbCtx=ctx;
+        return { conv:input, gain:wet };
+      }
       const conv=ctx.createConvolver();
-      const duration=1.35, decay=2.8;
+      const duration=0.95, decay=2.8;
       const len=Math.max(1,Math.floor(ctx.sampleRate*duration));
       const ir=ctx.createBuffer(2,len,ctx.sampleRate);
       for(let ch=0;ch<2;ch++){
@@ -3250,14 +3414,14 @@ window.installExpiry110 = function (app) {
           const env=Math.pow(1-i/len,decay);
           const n=(Math.random()*2-1)*env;
           prev=prev*0.56+n*0.44;
-          d[i]=prev*0.8;
+          d[i]=prev*0.75;
         }
       }
       conv.buffer=ir;
       const gain=ctx.createGain();
       gain.gain.value=0.22;
       conv.connect(gain);
-      gain.connect(master||getSoundMaster(ctx));
+      gain.connect(dest);
       holidayReverbNode=conv;
       holidayReverbGain=gain;
       holidayReverbCtx=ctx;
@@ -3394,9 +3558,31 @@ window.installExpiry110 = function (app) {
   }
   function playHolidayInstrumentNote(ctx, out, inst, freq, startTime, dur = 0.58, vol = 0.056, opts = {}) {
     const f = Math.max(80, Math.min(4800, freq));
+    const mobile = isAndroidAudioMode();
     if(inst==='violin'){
       const attack=Math.min(0.11,Math.max(0.05,dur*0.18));
       const release=Math.min(0.24,Math.max(0.10,dur*0.26));
+      if(mobile){
+        const o1=ctx.createOscillator(), sub=ctx.createOscillator();
+        const g1=ctx.createGain(), gs=ctx.createGain(), lp=ctx.createBiquadFilter(), env=ctx.createGain();
+        o1.type='triangle'; sub.type='sine';
+        o1.frequency.setValueAtTime(f,startTime);
+        sub.frequency.setValueAtTime(f,startTime);
+        sub.detune.setValueAtTime(3.2,startTime);
+        g1.gain.value=0.58; gs.gain.value=0.42;
+        lp.type='lowpass'; lp.Q.value=0.7;
+        lp.frequency.setValueAtTime(Math.min(3200,Math.max(1500,f*2.8)),startTime);
+        env.gain.setValueAtTime(0.0001,startTime);
+        env.gain.linearRampToValueAtTime(vol*1.05,startTime+attack);
+        env.gain.exponentialRampToValueAtTime(vol*0.85,startTime+dur);
+        env.gain.exponentialRampToValueAtTime(0.0001,startTime+dur+release);
+        env.gain.linearRampToValueAtTime(0,startTime+dur+release+0.015);
+        o1.connect(g1); sub.connect(gs); g1.connect(lp); gs.connect(lp); lp.connect(env); env.connect(out);
+        const stopAt=startTime+dur+release+0.025;
+        o1.start(startTime); sub.start(startTime);
+        o1.stop(stopAt); sub.stop(stopAt);
+        return;
+      }
       const o1=ctx.createOscillator(), o2=ctx.createOscillator(), sub=ctx.createOscillator();
       const g1=ctx.createGain(), g2=ctx.createGain(), gs=ctx.createGain();
       o1.type='sawtooth'; o2.type='sawtooth'; sub.type='sine';
@@ -3446,21 +3632,28 @@ window.installExpiry110 = function (app) {
       return;
     }
     if(inst==='celesta'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator(), o3=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain(), g3=ctx.createGain();
-      o1.type='sine'; o2.type='sine'; o3.type='triangle';
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const g1=ctx.createGain(), g2=ctx.createGain();
+      o1.type='sine'; o2.type='sine';
       o1.frequency.setValueAtTime(f,startTime);
       o2.frequency.setValueAtTime(f*2.002,startTime);
-      o3.frequency.setValueAtTime(f*4.0,startTime);
       const d=Math.max(0.55,dur*1.25);
-      g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.12,startTime+0.008); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(vol*0.36,startTime+0.006); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+d*0.58);
-      g3.gain.setValueAtTime(0.0001,startTime); g3.gain.linearRampToValueAtTime(vol*0.14,startTime+0.004); g3.gain.exponentialRampToValueAtTime(0.0001,startTime+0.14);
-      o1.connect(g1); o2.connect(g2); o3.connect(g3);
-      g1.connect(out); g2.connect(out); g3.connect(out);
-      const stopAt=startTime+d+0.04;
-      o1.start(startTime); o2.start(startTime); o3.start(startTime);
-      o1.stop(stopAt); o2.stop(stopAt); o3.stop(startTime+0.18);
+      const o2Gain=f*2>4200?vol*0.20:vol*0.36;
+      g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.08,startTime+0.009); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d); g1.gain.linearRampToValueAtTime(0,startTime+d+0.015);
+      g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(o2Gain,startTime+0.007); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+d*0.58); g2.gain.linearRampToValueAtTime(0,startTime+d*0.58+0.015);
+      o1.connect(g1); o2.connect(g2);
+      g1.connect(out); g2.connect(out);
+      const stopAt=startTime+d+0.03;
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(stopAt); o2.stop(startTime+d*0.58+0.03);
+      if(!mobile && f*4.0<=6500){
+        const o3=ctx.createOscillator(), g3=ctx.createGain();
+        o3.type='sine';
+        o3.frequency.setValueAtTime(f*4.0,startTime);
+        g3.gain.setValueAtTime(0.0001,startTime); g3.gain.linearRampToValueAtTime(vol*0.12,startTime+0.005); g3.gain.exponentialRampToValueAtTime(0.0001,startTime+0.14); g3.gain.linearRampToValueAtTime(0,startTime+0.155);
+        o3.connect(g3); g3.connect(out);
+        o3.start(startTime); o3.stop(startTime+0.17);
+      }
       return;
     }
     if(inst==='chime'){
@@ -3503,13 +3696,15 @@ window.installExpiry110 = function (app) {
       lp.connect(body); body.connect(env); env.connect(out);
       // 撥片瞬態
       const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,0.032,false);
-      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass'; nbp.frequency.value=Math.min(4800,f*3.5); nbp.Q.value=2.0;
+      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass'; nbp.frequency.value=Math.min(4200,f*3.2); nbp.Q.value=1.8;
       const ng=ctx.createGain();
-      ng.gain.setValueAtTime(vol*0.32,startTime);
+      ng.gain.setValueAtTime(0.0001,startTime);
+      ng.gain.linearRampToValueAtTime(vol*0.28,startTime+0.004);
       ng.gain.exponentialRampToValueAtTime(0.0001,startTime+0.03);
+      ng.gain.linearRampToValueAtTime(0,startTime+0.038);
       n.connect(nbp); nbp.connect(ng); ng.connect(out);
-      o1.start(startTime); o2.start(startTime); n.start(startTime);
-      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04); n.stop(startTime+0.04);
+      o1.start(startTime); o2.start(startTime); n.start(startTime,0,0.042);
+      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04);
       return;
     }
     if(inst==='flute'||inst==='xiao'){
@@ -3706,18 +3901,21 @@ window.installExpiry110 = function (app) {
         :'christmas';
       const instCfg=HOLIDAY_INSTRUMENTS[key]||{id:'celesta',reverb:0.24};
       const rev=getHolidayReverb(ctx,master);
+      const mobileAudio=isAndroidAudioMode();
       if(rev&&instCfg.reverb>0){
-        rev.gain.gain.setValueAtTime(instCfg.reverb,ctx.currentTime);
+        const revLevel=mobileAudio?Math.min(0.20,instCfg.reverb*0.7):instCfg.reverb;
+        rev.gain.gain.setTargetAtTime(revLevel,ctx.currentTime,0.02);
         bus.connect(rev.conv);
       }
 
-      const now=ctx.currentTime+0.04, out=bus;
+      const now=getAudioScheduleNow(ctx,0.02), out=bus;
       const isPeak=fullIntensity&&view.phase!=='prep';
-      const volScale=isPeak?1:0.78;
+      const volScale=(isPeak?1:0.78)*(mobileAudio?0.86:1);
       holidayActivePadMode=instCfg.id==='violin'?'strings':(instCfg.id==='chime'||instCfg.id==='harpsichord')?'organ':'warm';
       const playSeq=(notes,opts={})=>{
         const defDur=opts.dur||0.58, defVol=(opts.vol||0.056)*volScale, ratio=opts.ratio||2.0, oct=opts.oct||1;
-        const layers=instCfg.layers||[{id:instCfg.id,gain:1,oct:1}];
+        const allLayers=instCfg.layers||[{id:instCfg.id,gain:1,oct:1}];
+        const layers=mobileAudio?allLayers.slice(0,2):allLayers;
         notes.forEach((n,i)=>{
           const baseF=(Array.isArray(n)?n[0]:n.f)*oct;
           const t=Array.isArray(n)?n[1]:n.t;
@@ -3730,7 +3928,7 @@ window.installExpiry110 = function (app) {
             const lv=v*(layer.gain||1);
             playHolidayInstrumentNote(ctx,out,layer.id,lf,lt,d,lv,{ratio});
           });
-          if(opts.doubleOct)playHolidayInstrumentNote(ctx,out,instCfg.id,baseF*2,now+t,d*0.95,v*0.28,{ratio});
+          if(opts.doubleOct&&!mobileAudio)playHolidayInstrumentNote(ctx,out,instCfg.id,baseF*2,now+t,d*0.95,v*0.28,{ratio});
         });
       };
 
@@ -4059,7 +4257,7 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      const now=getAudioScheduleNow(ctx), out=getSoundMaster(ctx);
       // 輕盈林間陶笛雙音（G5 -> B5 -> D6 微滑音）
       [{t:0,f0:783.99,f1:987.77,g:0.058},{t:0.095,f0:987.77,f1:1174.66,g:0.05}].forEach(n=>{
         const osc=ctx.createOscillator(), g=ctx.createGain();
@@ -4069,6 +4267,7 @@ window.installExpiry110 = function (app) {
         g.gain.setValueAtTime(0.0001,now+n.t);
         g.gain.linearRampToValueAtTime(n.g,now+n.t+0.014);
         g.gain.exponentialRampToValueAtTime(0.0001,now+n.t+0.26);
+        g.gain.linearRampToValueAtTime(0,now+n.t+0.272);
         osc.connect(g);g.connect(out);
         osc.start(now+n.t);osc.stop(now+n.t+0.28);
       });
@@ -4078,24 +4277,26 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      const now=getAudioScheduleNow(ctx), out=getSoundMaster(ctx);
+      const mobile=isAndroidAudioMode();
       if(visitorId==='honeybee'){
         // 採蜜小蜜蜂：柔和振翅嗡鳴 + 兩聲蜂蜜木琴跳音
         const buzz=ctx.createOscillator(), lfo=ctx.createOscillator(), lfoGain=ctx.createGain();
         const lp=ctx.createBiquadFilter(), bg=ctx.createGain();
-        buzz.type='sawtooth';
+        buzz.type=mobile?'triangle':'sawtooth';
         buzz.frequency.setValueAtTime(205,now);
         buzz.frequency.linearRampToValueAtTime(232,now+0.14);
         buzz.frequency.linearRampToValueAtTime(192,now+0.30);
-        lp.type='lowpass';lp.frequency.setValueAtTime(720,now);lp.Q.value=2.4;
-        lfo.type='sine';lfo.frequency.setValueAtTime(28,now);
-        lfoGain.gain.setValueAtTime(0.018,now);
+        lp.type='lowpass';lp.frequency.setValueAtTime(680,now);lp.Q.value=1.8;
+        lfo.type='sine';lfo.frequency.setValueAtTime(26,now);
+        lfoGain.gain.setValueAtTime(10,now);
         bg.gain.setValueAtTime(0.0001,now);
         bg.gain.linearRampToValueAtTime(0.036,now+0.04);
         bg.gain.exponentialRampToValueAtTime(0.0001,now+0.32);
-        lfo.connect(lfoGain);lfoGain.connect(bg.gain);
+        bg.gain.linearRampToValueAtTime(0,now+0.335);
+        lfo.connect(lfoGain);lfoGain.connect(buzz.frequency);
         buzz.connect(lp);lp.connect(bg);bg.connect(out);
-        buzz.start(now);lfo.start(now);buzz.stop(now+0.34);lfo.stop(now+0.34);
+        buzz.start(now);lfo.start(now);buzz.stop(now+0.345);lfo.stop(now+0.345);
         [880.0,1108.73,1318.51].forEach((f,i)=>{
           playBellPartial(ctx,out,f,now+0.08+i*0.07,0.34,0.038,2.0);
         });
@@ -4160,16 +4361,17 @@ window.installExpiry110 = function (app) {
         // 翡翠小樹蛙：清脆呱呱兩聲 + 葉尖水珠滴落
         [{t:0,f0:330,f1:630,f2:410},{t:0.16,f0:360,f1:690,f2:440}].forEach(r=>{
           const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
-          osc.type='sawtooth';
+          osc.type=mobile?'triangle':'sawtooth';
           osc.frequency.setValueAtTime(r.f0,now+r.t);
           osc.frequency.exponentialRampToValueAtTime(r.f1,now+r.t+0.055);
           osc.frequency.exponentialRampToValueAtTime(r.f2,now+r.t+0.11);
-          bp.type='bandpass';bp.frequency.setValueAtTime(980,now+r.t);bp.Q.value=4.5;
+          bp.type='bandpass';bp.frequency.setValueAtTime(980,now+r.t);bp.Q.value=mobile?2.6:4.5;
           g.gain.setValueAtTime(0.0001,now+r.t);
-          g.gain.linearRampToValueAtTime(0.075,now+r.t+0.014);
+          g.gain.linearRampToValueAtTime(0.072,now+r.t+0.014);
           g.gain.exponentialRampToValueAtTime(0.0001,now+r.t+0.12);
+          g.gain.linearRampToValueAtTime(0,now+r.t+0.13);
           osc.connect(bp);bp.connect(g);g.connect(out);
-          osc.start(now+r.t);osc.stop(now+r.t+0.13);
+          osc.start(now+r.t);osc.stop(now+r.t+0.138);
         });
         const drop=ctx.createOscillator(), dg=ctx.createGain();
         drop.type='sine';
@@ -4178,6 +4380,7 @@ window.installExpiry110 = function (app) {
         dg.gain.setValueAtTime(0.0001,now+0.30);
         dg.gain.linearRampToValueAtTime(0.055,now+0.312);
         dg.gain.exponentialRampToValueAtTime(0.0001,now+0.44);
+        dg.gain.linearRampToValueAtTime(0,now+0.452);
         drop.connect(dg);dg.connect(out);
         drop.start(now+0.30);drop.stop(now+0.46);
       } else if(visitorId==='luna_moth'){
@@ -4211,15 +4414,16 @@ window.installExpiry110 = function (app) {
         // 台灣藍鵲：活潑清脆的「嘎～嘎～嘎」帶鼻音滑音
         [{t:0,f0:1680,f1:1180,d:0.13},{t:0.15,f0:1760,f1:1220,d:0.12},{t:0.29,f0:1880,f1:1320,d:0.15}].forEach(c=>{
           const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
-          osc.type='sawtooth';
+          osc.type=mobile?'triangle':'sawtooth';
           osc.frequency.setValueAtTime(c.f0,now+c.t);
           osc.frequency.exponentialRampToValueAtTime(c.f1,now+c.t+c.d);
-          bp.type='bandpass';bp.frequency.setValueAtTime(1450,now+c.t);bp.Q.value=3.2;
+          bp.type='bandpass';bp.frequency.setValueAtTime(1450,now+c.t);bp.Q.value=mobile?2.2:3.2;
           g.gain.setValueAtTime(0.0001,now+c.t);
           g.gain.linearRampToValueAtTime(0.048,now+c.t+0.015);
           g.gain.exponentialRampToValueAtTime(0.0001,now+c.t+c.d+0.02);
+          g.gain.linearRampToValueAtTime(0,now+c.t+c.d+0.028);
           osc.connect(bp);bp.connect(g);g.connect(out);
-          osc.start(now+c.t);osc.stop(now+c.t+c.d+0.03);
+          osc.start(now+c.t);osc.stop(now+c.t+c.d+0.035);
         });
       } else if(visitorId==='mikado_pheasant'){
         // 台灣帝雉：低柔「咕－咕－咕」喉音共鳴
@@ -4239,15 +4443,16 @@ window.installExpiry110 = function (app) {
         // 藍腹鷳：溫潤「咯、咯、咯」中低音共鳴短鳴
         [0,0.14,0.28].forEach((t,i)=>{
           const osc=ctx.createOscillator(), bp=ctx.createBiquadFilter(), g=ctx.createGain();
-          osc.type='sawtooth';
+          osc.type=mobile?'triangle':'sawtooth';
           osc.frequency.setValueAtTime(420+i*25,now+t);
           osc.frequency.exponentialRampToValueAtTime(310,now+t+0.095);
-          bp.type='bandpass';bp.frequency.setValueAtTime(620,now+t);bp.Q.value=4.0;
+          bp.type='bandpass';bp.frequency.setValueAtTime(620,now+t);bp.Q.value=mobile?2.4:4.0;
           g.gain.setValueAtTime(0.0001,now+t);
           g.gain.linearRampToValueAtTime(0.068,now+t+0.014);
           g.gain.exponentialRampToValueAtTime(0.0001,now+t+0.11);
+          g.gain.linearRampToValueAtTime(0,now+t+0.12);
           osc.connect(bp);bp.connect(g);g.connect(out);
-          osc.start(now+t);osc.stop(now+t+0.12);
+          osc.start(now+t);osc.stop(now+t+0.128);
         });
       } else if(visitorId==='taiwan_barbet'){
         // 五色鳥：經典木魚般「郭、郭、郭、郭」敲擊鳴叫
@@ -4305,30 +4510,32 @@ window.installExpiry110 = function (app) {
       } else if(visitorId==='taiwan_bear'){
         // 台灣黑熊：軟萌低沉「嗯～呼～」鼻息輕哼
         const osc=ctx.createOscillator(), lp=ctx.createBiquadFilter(), g=ctx.createGain();
-        osc.type='sawtooth';
+        osc.type=mobile?'triangle':'sawtooth';
         osc.frequency.setValueAtTime(185,now);
         osc.frequency.exponentialRampToValueAtTime(225,now+0.12);
         osc.frequency.exponentialRampToValueAtTime(145,now+0.32);
-        lp.type='lowpass';lp.frequency.setValueAtTime(420,now);lp.Q.value=1.8;
+        lp.type='lowpass';lp.frequency.setValueAtTime(420,now);lp.Q.value=1.5;
         g.gain.setValueAtTime(0.0001,now);
         g.gain.linearRampToValueAtTime(0.078,now+0.04);
         g.gain.exponentialRampToValueAtTime(0.0001,now+0.36);
+        g.gain.linearRampToValueAtTime(0,now+0.372);
         osc.connect(lp);lp.connect(g);g.connect(out);
         osc.start(now);osc.stop(now+0.38);
       } else if(visitorId==='formosan_serow'){
         // 台灣長鬃山羊：輕快「咩～」微顫羊鳴
         const osc=ctx.createOscillator(), lfo=ctx.createOscillator(), lfoGain=ctx.createGain();
         const bp=ctx.createBiquadFilter(), g=ctx.createGain();
-        osc.type='sawtooth';
+        osc.type=mobile?'triangle':'sawtooth';
         osc.frequency.setValueAtTime(520,now);
         osc.frequency.exponentialRampToValueAtTime(440,now+0.28);
         lfo.type='sine';lfo.frequency.setValueAtTime(16,now);
         lfoGain.gain.setValueAtTime(22,now);
         lfo.connect(lfoGain);lfoGain.connect(osc.frequency);
-        bp.type='bandpass';bp.frequency.setValueAtTime(880,now);bp.Q.value=3.2;
+        bp.type='bandpass';bp.frequency.setValueAtTime(880,now);bp.Q.value=mobile?2.2:3.2;
         g.gain.setValueAtTime(0.0001,now);
         g.gain.linearRampToValueAtTime(0.056,now+0.02);
         g.gain.exponentialRampToValueAtTime(0.0001,now+0.30);
+        g.gain.linearRampToValueAtTime(0,now+0.312);
         osc.connect(bp);bp.connect(g);g.connect(out);
         osc.start(now);lfo.start(now);osc.stop(now+0.32);lfo.stop(now+0.32);
       } else if(visitorId==='swallowtail_tw'){
@@ -4410,7 +4617,7 @@ window.installExpiry110 = function (app) {
     if(!ctx)return;
     stopFortuneDrawAudio();
     try {
-      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      const now=getAudioScheduleNow(ctx), out=getSoundMaster(ctx);
       const bus=ctx.createGain();
       bus.gain.setValueAtTime(1,now);
       bus.connect(out);
@@ -4469,7 +4676,7 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime;
+      const now=getAudioScheduleNow(ctx);
       const target=fortuneAudioBus||getSoundMaster(ctx);
       // 1. 靈籤滑出竹筒的氣流摩擦與竹管共鳴
       const osc=ctx.createOscillator(), g=ctx.createGain();
@@ -4506,7 +4713,7 @@ window.installExpiry110 = function (app) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
-      const now=ctx.currentTime, out=getSoundMaster(ctx);
+      const now=getAudioScheduleNow(ctx), out=getSoundMaster(ctx);
       // 1. 廟宇深沉銅缽共鳴基底（D4 + A4 非整數泛音）
       playBellPartial(ctx,out,293.66,now,1.35,0.056,2.76);
       playBellPartial(ctx,out,440.0,now+0.02,1.15,0.036,2.41);
@@ -6301,12 +6508,11 @@ window.installExpiry110 = function (app) {
       const copy = structuredClone(source);
       if (copy.usageState === 'pending') {
         copy.usageState = 'active';
-        copy.startDate = app.today();
+        if (!copy.startDate) copy.startDate = app.today();
         copy.plannedStartDate = null;
       }
       copy.id = crypto.randomUUID();
       copy.createdAt = copy.updatedAt = Date.now();
-      copy.history = [];
       catMap.set(copy.id, structuredClone(localCats[source.category] || { label: '其他', emoji: '📦', items: [] }));
       copies.push(copy);
     }
@@ -6319,21 +6525,27 @@ window.installExpiry110 = function (app) {
       try { cats = JSON.parse(data.settings[key] || '{}'); } catch { cats = {}; }
       const existingCats = sharedCategories();
       const bySig = new Map();
-      for (const [id, val] of Object.entries(existingCats)) bySig.set(JSON.stringify(val), id);
+      for (const [id, val] of Object.entries(existingCats)) bySig.set(categorySignature(val), id);
       for (let i = prepared.items.length - 1; i >= 0; i--) {
         const record = prepared.items[i];
-        const category = catMap.get(record.id) || { label: '其他', emoji: '📦', items: [] };
-        const existing = existingCats[record.category];
-        if (!existing || JSON.stringify(existing) !== JSON.stringify(category)) {
-          const sig = JSON.stringify(category);
-          if (bySig.has(sig)) {
-            record.category = bySig.get(sig);
-          } else {
-            const newCatId = 'shared_' + crypto.randomUUID();
-            cats[newCatId] = category;
-            existingCats[newCatId] = category;
-            bySig.set(sig, newCatId);
-            record.category = newCatId;
+        const rawCategory = catMap.get(record.id) || { label: '其他', emoji: '📦', items: [] };
+        const category = stripCategoryMeta(rawCategory);
+        const presetId = resolvePresetCategoryId(record.category, rawCategory);
+        if (presetId && existingCats[presetId]) {
+          record.category = presetId;
+        } else {
+          const sig = categorySignature(category);
+          const existing = existingCats[record.category];
+          if (!existing || categorySignature(existing) !== sig) {
+            if (bySig.has(sig)) {
+              record.category = bySig.get(sig);
+            } else {
+              const newCatId = 'shared_' + crypto.randomUUID();
+              cats[newCatId] = category;
+              existingCats[newCatId] = category;
+              bySig.set(sig, newCatId);
+              record.category = newCatId;
+            }
           }
         }
         data.items.unshift(record);
@@ -6401,7 +6613,7 @@ window.installExpiry110 = function (app) {
     try { customCats = JSON.parse(localSnap.settings[customKey] || '{}'); } catch { customCats = {}; }
     let customChanged = false;
     const matchedCatBySignature = new Map();
-    for (const [id, val] of Object.entries(localCats)) matchedCatBySignature.set(JSON.stringify(val), id);
+    for (const [id, val] of Object.entries(localCats)) matchedCatBySignature.set(categorySignature(val), id);
     const now = Date.now();
     const createdIds = [];
     for (let i = sourceItems.length - 1; i >= 0; i--) {
@@ -6413,27 +6625,31 @@ window.installExpiry110 = function (app) {
       copy.createdAt = copy.updatedAt = now;
       if (targetState === 'pending') {
         copy.usageState = 'pending';
-        copy.startDate = null;
-        copy.durationDays = null;
-        copy.hasEndDate = !!copy.endDate;
+        copy.plannedStartDate = copy.plannedStartDate || null;
       } else {
         copy.usageState = 'active';
-        copy.startDate = app.today();
+        if (!copy.startDate) copy.startDate = app.today();
         copy.plannedStartDate = null;
       }
-      const cat = structuredClone(sharedCats[source.category] || { label: '其他', emoji: '📦', items: [] });
-      const existing = localCats[copy.category];
-      if (!existing || JSON.stringify(existing) !== JSON.stringify(cat)) {
-        const sig = JSON.stringify(cat);
-        if (matchedCatBySignature.has(sig)) {
-          copy.category = matchedCatBySignature.get(sig);
-        } else {
-          const id = 'local_' + crypto.randomUUID();
-          customCats[id] = cat;
-          localCats[id] = cat;
-          matchedCatBySignature.set(sig, id);
-          copy.category = id;
-          customChanged = true;
+      const rawCat = sharedCats[source.category] || { label: '其他', emoji: '📦', items: [] };
+      const cat = stripCategoryMeta(rawCat);
+      const presetId = resolvePresetCategoryId(source.category, rawCat);
+      if (presetId && localCats[presetId]) {
+        copy.category = presetId;
+      } else {
+        const sig = categorySignature(cat);
+        const existing = localCats[copy.category];
+        if (!existing || categorySignature(existing) !== sig) {
+          if (matchedCatBySignature.has(sig)) {
+            copy.category = matchedCatBySignature.get(sig);
+          } else {
+            const id = 'local_' + crypto.randomUUID();
+            customCats[id] = cat;
+            localCats[id] = cat;
+            matchedCatBySignature.set(sig, id);
+            copy.category = id;
+            customChanged = true;
+          }
         }
       }
       localSnap.items.unshift(copy);
