@@ -775,7 +775,7 @@ window.installExpiry110 = function (app) {
     let operating=false,creationReady=false,active=true,challengeId;
     creationChallenge='';
     const invite=connection?encodeInvite(connection):'';
-    open('共享同步空間設定',`${connection?`<section class="shared-invite-panel" aria-labelledby="sharedInviteTitle"><h3 id="sharedInviteTitle">共享空間邀請碼</h3><p>家人在另一台裝置選擇「加入共享空間」，貼上此碼即可加入。</p><textarea id="sharedInviteCode" readonly rows="3" aria-label="共享空間邀請碼" spellcheck="false">${esc(invite)}</textarea>${button('copyInvite','複製完整邀請碼')}<p>邀請碼可讀取與修改共享資料，請只交給信任的人。</p></section>`:`<label>用戶名稱（加入時必填）<input id="sharedJoinName" maxlength="30" required autocomplete="nickname" placeholder="例如：小明" value="${esc(editorProfile?.name && editorProfile.name !== '未命名編輯人' ? editorProfile.name : '')}"></label><p id="sharedJoinNameError" role="alert" hidden></p><p>頭像可保持預設，加入後可在共享空間編輯人設定中修改。</p><label>加入家人的共享空間<input id="syncInvite" autocomplete="off" spellcheck="false" placeholder="貼上共享空間邀請碼"></label><p>建立新空間會從空白清單開始；加入空間只載入共享物品。本機物品與設定保持原樣。</p>`}<div class="feature-actions">${connection?button('disconnectSpace','中斷此裝置')+(connection.ownerToken?button('rotateInvite','更新邀請碼')+button('deleteSpace','刪除雲端共享空間'):''):button('createSpace','建立共享空間')+button('joinSpace','加入共享空間')}</div><p id="sharedDetail"></p>`,'shared');
+    open('共享同步空間設定',`${connection?`<div id="sharedFriendInviteMount"></div><section class="shared-invite-panel" aria-labelledby="sharedInviteTitle"><h3 id="sharedInviteTitle">共享空間邀請碼</h3><p>家人在另一台裝置選擇「加入共享空間」，貼上此碼即可加入。</p><textarea id="sharedInviteCode" readonly rows="3" aria-label="共享空間邀請碼" spellcheck="false">${esc(invite)}</textarea>${button('copyInvite','複製完整邀請碼')}<p>邀請碼可讀取與修改共享資料，請只交給信任的人。</p></section>`:`<label>用戶名稱（加入時必填）<input id="sharedJoinName" maxlength="30" required autocomplete="nickname" placeholder="例如：小明" value="${esc(editorProfile?.name && editorProfile.name !== '未命名編輯人' ? editorProfile.name : '')}"></label><p id="sharedJoinNameError" role="alert" hidden></p><p>頭像可保持預設，加入後可在共享空間編輯人設定中修改。</p><label>加入家人的共享空間<input id="syncInvite" autocomplete="off" spellcheck="false" placeholder="貼上共享空間邀請碼"></label><p>建立新空間會從空白清單開始；加入空間只載入共享物品。本機物品與設定保持原樣。</p>`}<div class="feature-actions">${connection?button('disconnectSpace','中斷此裝置')+(connection.ownerToken?button('rotateInvite','更新邀請碼')+button('deleteSpace','刪除雲端共享空間'):''):button('createSpace','建立共享空間')+button('joinSpace','加入共享空間')}</div><p id="sharedDetail"></p>`,'shared');
     disposeFeature=()=>{active=false;if(challengeId!==undefined)window.turnstile?.remove(challengeId);};
     const sessionNotice=document.createElement('p');sessionNotice.textContent='此裝置會記住共享連線，關閉瀏覽器後仍可繼續使用。共用裝置使用完畢時，請選擇「中斷此裝置」。';$('sharedDetail').before(sessionNotice);
     if(connection?.ownerToken){
@@ -848,6 +848,13 @@ window.installExpiry110 = function (app) {
         } finally {resetActions();}
       });
     } else {
+      window.ExpiryGoogleAuth?.renderFriendInvitePanel?.($('sharedFriendInviteMount'),{
+        kind:'shared',
+        spaceId:connection.id,
+        spaceName:connection.name||'共享空間',
+        token:connection.token,
+        memberSubs:Array.isArray(connection.accountSubs)?connection.accountSubs:[]
+      });
       const roleText=connection.ownerToken?'您是建立者':'成員';
       $('sharedDetail').textContent=`${connection.name?`${connection.name} · ${connection.id.slice(0,8)}`:`空間 ${connection.id.slice(0,8)}`} · ${connection.status||'待同步'} · ${roleText}`;
       const namePanel=document.createElement('section');namePanel.className='shared-invite-panel';
@@ -916,7 +923,7 @@ window.installExpiry110 = function (app) {
     const userSession=window.ExpiryGoogleAuth?.getSessionToken?.();
     const response=await fetch(`${safeEndpoint(c.endpoint)}/api/spaces/${c.id}`,{method,headers:{Authorization:'Bearer '+c.token,...(c.ownerToken?{'X-Space-Owner':c.ownerToken}:{}),'X-Editor-Token':c.editorToken,...(userSession?{'X-User-Session':userSession}:{}),...(method==='PUT'&&c.revision===0&&creationChallenge?{'X-Turnstile-Token':creationChallenge}:{}),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
     const body=await response.json().catch(()=>({message:'同步服務回應格式不正確'}));
-    if(response.ok&&Array.isArray(body.members)){c.members=body.members;if(c===connection)persistConnection();}
+    if(response.ok&&Array.isArray(body.members)){c.members=body.members;if(Array.isArray(body.accountSubs))c.accountSubs=body.accountSubs;if(c===connection)persistConnection();}
     if(response.status===409)return {...body,conflict:true};
     if(response.status===429){c.retryAfter=Date.now()+Math.max(60,Math.min(3600,Number(response.headers.get('Retry-After'))||60))*1000;throw new Error(body.message||'同步過於頻繁，請稍後再試');}
     if(c===connection && (([401,403].includes(response.status)&&/移除共享空間|邀請碼不正確或已失效/.test(body.message||'')) || [404,410].includes(response.status))) {
@@ -1272,6 +1279,7 @@ window.installExpiry110 = function (app) {
   sharedSettings.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="9" cy="18" r="2" fill="currentColor"/></svg>';
   sharedSettings.querySelector('svg').setAttribute('aria-hidden','true');
   const sharedSettingsLabel=document.createElement('span');sharedSettingsLabel.textContent='共享空間設定';sharedSettings.append(sharedSettingsLabel);
+  const sharedSettingsFriendsBadge=document.createElement('span');sharedSettingsFriendsBadge.id='sharedFriendsBadge';sharedSettingsFriendsBadge.className='friends-badge-count';sharedSettingsFriendsBadge.hidden=true;sharedSettings.append(sharedSettingsFriendsBadge);
   const sharedCountSettings=document.createElement('div');sharedCountSettings.className='shared-count-settings';
   $('sharedSortCount').after(sharedCountSettings);sharedCountSettings.append(sharedSettings,$('sharedSort'));sharedSettings.onclick=openSharedSettings;
   function openSharedSettings() {
@@ -1286,12 +1294,25 @@ window.installExpiry110 = function (app) {
       return row.outerHTML;
     };
     const manage=settingsRow('btnOpenArchive','sharedSpaceManage','設定共享空間','管理共享空間與邀請碼',sharedSettings.querySelector('svg').outerHTML);
+    const friendsAuth=window.ExpiryGoogleAuth;
+    const inboxInfo=friendsAuth?.getInbox?.()||{};
+    const pendingInvites=(inboxInfo.friendRequests?.incoming?.length||0)+(inboxInfo.invitations?.length||0);
+    const friendCount=inboxInfo.friends?.length||0;
+    const friendsDesc=friendsAuth?.isSignedIn?.()
+      ?(pendingInvites>0?`${friendCount} 位好友・${pendingInvites} 則待處理邀請`:`${friendCount} 位好友${inboxInfo.friendCode?`・好友碼 ${inboxInfo.friendCode}`:''}`)
+      :'登入 Google 後可加好友並一鍵邀請共享或旅遊';
+    const friendsRow=settingsRow('btnOpenArchive','sharedFriendsManage','好友與邀請',friendsDesc,'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>');
     const copyAllLocal=settingsRow('btnOpenArchive','sharedCopyAllToLocal','全部加入本機物品',sharedData.items.length?`將共享空間的 ${sharedData.items.length} 項物品複製到本機（共享物品保留）`:'共享空間目前沒有物品','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9M6 15l6-6 6 6M4 7V3h16v4"/></svg>');
     const archive=settingsRow('btnOpenArchive','sharedArchivedRecords','已封存共享空間物品','永久封存不刪除，隨時可解除封存');
     const deleted=settingsRow('btnOpenRecentlyDeleted','sharedDeletedRecords','最近刪除共享空間物品','保留 7 天內刪除之物品，7 天後自動清除');
     const profile=settingsRow('sharedEditorProfileSettings','sharedEditorProfile','共享空間編輯人',editorProfile?.name||'自訂編輯人名稱與頭像',editorAvatar(editorProfile).outerHTML);
     const members=settingsRow('btnOpenArchive','sharedMembers','查看共享空間成員','查看成員與編輯人資訊','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5.65"/></svg>');
-    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
+    open('共享空間設定',`<div class="settings-group">${manage}${friendsRow}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
+    if(pendingInvites>0){const fBadge=document.createElement('span');fBadge.className='friends-badge-count';fBadge.style.marginRight='6px';fBadge.textContent=pendingInvites>99?'99+':String(pendingInvites);$('sharedFriendsManage')?.querySelector('.settings-row-actions')?.prepend(fBadge);}
+    $('sharedFriendsManage').onclick=()=>{
+      if(dialog.open)dialog.close();
+      window.ExpiryGoogleAuth?.openFriendsModal?.({initialTab:pendingInvites>0?'invites':'friends'});
+    };
     const syncTime=document.createElement('span');syncTime.id='sharedLastSyncTime';syncTime.setAttribute('aria-live','polite');
     $('sharedLiveSyncNow').append(syncTime);updateSharedSyncTime();updateSharedSyncUi();
     $('sharedLiveSyncNow').onclick=()=>{showSharedSyncError('');sync(true);};
@@ -1576,6 +1597,7 @@ window.installExpiry110 = function (app) {
       data.boardMessages.unshift({id:crypto.randomUUID(),type:'note',text:clean,author:editorIdentity(),createdAt:Date.now(),likes:[]});
       if(data.boardMessages.length>50)data.boardMessages.length=50;
     });
+    syncAndroidWidget();
     return true;
   }
   function toggleSharedBoardLike(msgId) {
@@ -1625,6 +1647,7 @@ window.installExpiry110 = function (app) {
       likeCount.hidden=true;
     }
     if(dialog.open&&dialogPurpose==='sharedBoard')renderSharedBoardList();
+    syncAndroidWidget();
   }
   function renderSharedBoardList() {
     const container=$('sharedBoardList');if(!container)return;
@@ -5812,227 +5835,248 @@ window.installExpiry110 = function (app) {
     localStorage.setItem(WIDGET_CONFIG_KEY,JSON.stringify(clean));
     return clean;
   }
-  function buildWidgetPayload(includeRaw = false) {
+  function buildTripsWidgetList(today) {
+    try {
+      const raw = JSON.parse(localStorage.getItem('lifespan_trips_v1') || 'null');
+      const trips = Array.isArray(raw?.trips) ? raw.trips : [];
+      if (!trips.length) return [];
+      const diffD = (a, b) => B?.diffDays ? B.diffDays(a, b) : Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+      const parseHHMM = (s) => {
+        const m = String(s || '').match(/^(\d{1,2}):(\d{2})$/);
+        return m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) : 570;
+      };
+      const fmtHHMM = (mins) => {
+        const clamped = ((mins % 1440) + 1440) % 1440;
+        return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+      };
+      const scored = trips.map(t => {
+        const d = t?.data || {};
+        const daysArr = Array.isArray(d.days) ? d.days : [];
+        const totalDays = Math.max(1, daysArr.length);
+        const startDate = typeof d.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.startDate) ? d.startDate : '';
+        const daysUntil = startDate ? diffD(today, startDate) : 9999;
+        const ongoing = !!startDate && daysUntil <= 0 && (-daysUntil) < totalDays;
+        const upcoming = !!startDate && daysUntil > 0;
+        const priority = ongoing ? 0 : upcoming ? 1 : startDate ? 3 : 2;
+        return { t, d, daysArr, totalDays, startDate, daysUntil, ongoing, priority };
+      });
+      scored.sort((a, b) => a.priority - b.priority || Math.abs(a.daysUntil) - Math.abs(b.daysUntil));
+      return scored.slice(0, 5).map(pick => {
+        const totalStops = pick.daysArr.reduce((acc, day) => acc + (Array.isArray(day?.stops) ? day.stops.length : 0), 0);
+        const days = pick.daysArr.slice(0, 14).map(day => {
+          const rawStops = Array.isArray(day?.stops) ? day.stops : [];
+          let cursor = parseHHMM(day?.startTime || '09:30');
+          const stops = rawStops.slice(0, 12).map(st => {
+            const explicitTime = /^\d{1,2}:\d{2}$/.test(String(st?.arriveTime || '')) ? String(st.arriveTime) : '';
+            const tStr = explicitTime || fmtHHMM(cursor);
+            if (explicitTime) cursor = parseHHMM(explicitTime);
+            cursor += Math.max(15, Number(st?.stayMin) || 60);
+            const out = { name: String(st?.name || '景點').slice(0, 24), time: tStr };
+            const lat = Number(st?.lat), lng = Number(st?.lng);
+            if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) { out.lat = lat; out.lng = lng; }
+            return out;
+          });
+          return { stops };
+        });
+        const dayIdx = pick.ongoing ? Math.max(0, Math.min(days.length - 1, -pick.daysUntil)) : 0;
+        return {
+          title: String(pick.d.title || '旅遊行程').slice(0, 24),
+          startDate: pick.startDate,
+          coverPreset: String(pick.d.coverPreset || 'sakura'),
+          totalDays: pick.totalDays,
+          totalStops,
+          daysUntil: pick.daysUntil,
+          days,
+          todayStops: days[dayIdx]?.stops || []
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+  function buildTripWidgetSummary(today) {
+    return buildTripsWidgetList(today)[0] || null;
+  }
+  function buildExpiringWidgetSummary(today) {
+    const active = (app.data().items || []).filter(it => it && it.usageState !== 'pending' && it.usageState !== 'archived');
+    const dated = active.map(it => {
+      const hasEnd = !!(it.endDate && B?.validDate?.(it.endDate));
+      if (!hasEnd) return null;
+      const daysLeft = B.diffDays(today, it.endDate);
+      const badge = daysLeft < -99 ? '過期99+' : daysLeft < 0 ? `過期${Math.abs(daysLeft)}天` : daysLeft === 0 ? '今天' : daysLeft > 99 ? '剩99+' : `剩${daysLeft}天`;
+      return {
+        id: String(it.id || ''),
+        name: String(it.name || '未命名').slice(0, 20),
+        endDate: String(it.endDate || ''),
+        daysLeft,
+        badge,
+        raw: it
+      };
+    }).filter(Boolean).sort((a, b) => a.daysLeft - b.daysLeft);
+    return {
+      expiredCount: dated.filter(x => x.daysLeft < 0).length,
+      urgentCount: dated.filter(x => x.daysLeft >= 0 && x.daysLeft <= 3).length,
+      expiringItems: dated.slice(0, 8)
+    };
+  }
+  function buildSharedItemsWidgetSummary(today) {
+    if (!connection) return [];
+    return (Array.isArray(sharedData?.items) ? sharedData.items : [])
+      .filter(it => it && it.usageState !== 'pending' && it.usageState !== 'archived' && it.endDate && B?.validDate?.(it.endDate))
+      .map(it => {
+        const daysLeft = B.diffDays(today, it.endDate);
+        const badge = daysLeft < -99 ? '過期99+' : daysLeft < 0 ? `過期${Math.abs(daysLeft)}天` : daysLeft === 0 ? '今天' : daysLeft > 99 ? '剩99+' : `剩${daysLeft}天`;
+        return { id: String(it.id || ''), name: String(it.name || '未命名').slice(0, 18), daysLeft, badge, raw: it };
+      })
+      .filter(x => x.daysLeft <= 3)
+      .sort((a, b) => a.daysLeft - b.daysLeft)
+      .slice(0, 3);
+  }
+  function buildSharedWidgetSummary(today) {
+    const connected = !!connection;
+    const garden = connected ? (sharedData?.sharedGarden || B?.createDefaultSharedGarden?.()) : null;
+    const gView = garden && B?.describeSharedGardenView ? B.describeSharedGardenView(garden, today) : null;
+    const board = Array.isArray(sharedData?.boardMessages) ? sharedData.boardMessages : [];
+    const fmtRel = (tsVal) => {
+      if (!(tsVal > 0)) return '';
+      const diffMin = Math.max(0, Math.floor((Date.now() - tsVal) / 60000));
+      return diffMin < 1 ? '剛剛' : diffMin < 60 ? `${diffMin} 分鐘前` : diffMin < 1440 ? `${Math.floor(diffMin / 60)} 小時前` : `${Math.floor(diffMin / 1440)} 天前`;
+    };
+    const latest = board.length ? board[0] : null;
+    const ts = Number(latest?.createdAt || latest?.ts || 0);
+    const timeLabel = fmtRel(ts);
+    const recentMessages = board.slice(0, 2).map(m => {
+      const mts = Number(m?.createdAt || m?.ts || 0);
+      return {
+        author: String(m?.author?.name || m?.authorName || '空間成員').slice(0, 16),
+        text: String(m?.text || '').slice(0, 80),
+        createdAt: mts,
+        timeLabel: fmtRel(mts)
+      };
+    });
+    const rawAvatar = typeof latest?.author?.avatar === 'string' && latest.author.avatar.startsWith('data:image/') && latest.author.avatar.length <= 90000
+      ? latest.author.avatar
+      : '';
+    return {
+      connected,
+      author: String(latest?.author?.name || latest?.authorName || (connected ? '空間成員' : '共享空間')).slice(0, 16),
+      avatar: rawAvatar,
+      text: String(latest?.text || '').slice(0, 80),
+      createdAt: ts,
+      timeLabel,
+      recentMessages,
+      gardenProgress: gView ? Number(gView.progress || 0) : 0,
+      gardenMax: gView ? Number(gView.maxProgress || 10) : 10,
+      gardenPlantName: gView?.plantName || ''
+    };
+  }
+  function buildUpcomingSlips(state, today) {
+    const out = {};
+    if (!B || typeof B.generateDailySlip !== 'function' || !state) return out;
+    const base = new Date(today + 'T12:00:00');
+    const items = app.data().items || [];
+    for (let i = 0; i < 7; i++) {
+      try {
+        const d = new Date(base.getTime() + i * 86400000);
+        const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const s = B.generateDailySlip(state, items, ymd, d);
+        if (!s) continue;
+        out[ymd] = {
+          plantName: s.plantName || '晴雨藍繡球',
+          fortuneLevel: s.fortuneLevel || s.fortune?.level || '吉',
+          quote: String(s.quote || '').replace(/\s+/g, ' ').trim() || '順手整理一件身邊小事，今天會有安穩順心的好節奏。',
+          luckyName: s.luckyName || s.luckyItem?.name || '',
+          subLabel: s.solarTerm || '宜慢活'
+        };
+      } catch {}
+    }
+    return out;
+  }
+  function buildWidgetPayload() {
     const today=app.today();
     const state=B?loadBotanicalState():null;
     const view=B&&state?B.describeView(state,today):null;
+    const meta=B&&view?B.getSpeciesMeta(view.speciesId||view.holidayId||view.plantName||'camellia'):null;
     const slips=B?loadDailySlips():[];
-    const todaySlip=slips.find(s=>s.date===today);
-    const cfg=loadWidgetConfig();
-    const active=(app.data().items||[]).filter(it=>it&&it.usageState!=='pending'&&it.usageState!=='archived');
-    const entries=active.map(it=>{
-      const hasEnd=!!(it.endDate&&B?.validDate?.(it.endDate));
-      const left=hasEnd?B.diffDays(today,it.endDate):99999;
-      const ts=Date.parse(it.createdAt||it.updatedAt||it.startDate||'')||0;
-      const metrics=app.metrics(it);
-      return {
-        id:String(it.id||''),
-        raw:it,
-        name:String(it.name||'').slice(0,18),
-        startDate:typeof it.startDate==='string'?it.startDate:'',
-        endDate:hasEnd?it.endDate:'',
-        left,
-        isExpired:metrics.hasEndDate&&metrics.status==='expired',
-        isUrgent:metrics.hasEndDate&&metrics.status==='urgent',
-        createdTs:ts
-      };
+    const drawnSlip=slips.find(s=>s.date===today);
+    const upcomingSlips=buildUpcomingSlips(state,today);
+    const todaySlip=drawnSlip?{
+      plantName:drawnSlip.plantName||view?.plantName||'晴雨藍繡球',
+      fortuneLevel:drawnSlip.fortuneLevel||'吉',
+      quote:String(drawnSlip.quote||'').replace(/\s+/g,' ').trim()||'順手整理一件身邊小事，今天會有安穩順心的好節奏。',
+      luckyName:drawnSlip.luckyName||'',
+      subLabel:view?.holidayName||upcomingSlips[today]?.subLabel||'宜慢活'
+    }:(upcomingSlips[today]||{
+      plantName:view?.plantName||'晴雨藍繡球',
+      fortuneLevel:'吉',
+      quote:'順手整理一件身邊小事，今天會有安穩順心的好節奏。',
+      luckyName:'',
+      subLabel:view?.holidayName||'宜慢活'
     });
-    const dated=entries.filter(x=>x.endDate);
-    const expiredCount=dated.filter(x=>x.isExpired).length;
-    const urgentCount=dated.filter(x=>x.isUrgent).length;
-    const allEndDates=dated.map(x=>x.endDate);
-    const allStartDates=dated.map(x=>x.startDate||'');
-
-    let ordered=[];
-    if(cfg.mode==='custom'&&cfg.pinnedIds.length>0){
-      const map=new Map(entries.map(x=>[x.id,x]));
-      ordered=cfg.pinnedIds.map(id=>map.get(id)).filter(Boolean).slice(0,4);
-    }
-    if(ordered.length===0){
-      let pool=cfg.includeUndated?entries.slice():dated.slice();
-      if(cfg.sortBy==='expiry_desc'){
-        pool.sort((a,b)=>(b.endDate?b.left:-1e9)-(a.endDate?a.left:-1e9));
-      } else if(cfg.sortBy==='recent'){
-        pool.sort((a,b)=>b.createdTs-a.createdTs||a.left-b.left);
-      } else if(cfg.sortBy==='name'){
-        pool.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
-      } else {
-        pool.sort((a,b)=>a.left-b.left);
-      }
-      ordered=pool.slice(0,4);
-    }
-    const topItems=ordered.map(x=>({
-      ...(includeRaw?{raw:x.raw}:{}),
-      id:x.id,
-      name:x.name,
-      startDate:x.startDate,
-      endDate:x.endDate,
-      createdTs:x.createdTs,
-      badge:x.left===99999?'使用中':x.left<-99?'過期99+':x.left<0?`過期${Math.abs(x.left)}天`:x.left===0?'今天':x.left>99?'剩99+':`剩${x.left}天`,
-      urgent:x.isExpired||x.isUrgent
-    }));
-    // 同步全部進行中物品清單（最多 60 項）供 Android 原生小工具配置畫面自由排序與自選釘選
-    const allItems=entries.slice(0,60).map(x=>({
-      ...(includeRaw?{raw:x.raw}:{}),
-      id:x.id,
-      name:x.name,
-      startDate:x.startDate,
-      endDate:x.endDate,
-      createdTs:x.createdTs,
-      badge:x.left===99999?'使用中':x.left<-99?'過期99+':x.left<0?`過期${Math.abs(x.left)}天`:x.left===0?'今天':x.left>99?'剩99+':`剩${x.left}天`,
-      urgent:x.isExpired||x.isUrgent
-    }));
+    upcomingSlips[today]=todaySlip;
+    const expirySummary=buildExpiringWidgetSummary(today);
+    const tripsList=buildTripsWidgetList(today);
     const theme=document.documentElement.dataset.theme||'light';
     return {
       date:today,
       plantName:view?.plantName||'地中海橄欖枝',
       plantStage:view?.stageLabel||'成長中',
-      days:view?.days||0,
+      days:view?.days||1,
       maxDays:view?.maxDays||14,
       wateredToday:view?(view.canWaterNow!==undefined?!view.canWaterNow:!!view.wateredToday):false,
-      isHoliday:!!view?.isHoliday,
-      holidayName:view?.holidayName||'',
-      careSunlight:!!view?.careSunlightActive,
-      fortuneDrawn:!!todaySlip,
-      fortuneLevel:todaySlip?.fortuneLevel||'',
-      urgentCount,
-      expiredCount,
-      allEndDates,
-      allStartDates,
-      items:topItems,
-      allItems,
+      expiredCount:expirySummary.expiredCount,
+      urgentCount:expirySummary.urgentCount,
+      expiringItems:expirySummary.expiringItems,
+      plantStyle:{
+        accent:view?.accent||meta?.accent||'#3F6859',
+        leafColor:meta?.leafColor||'#5B8E7D',
+        leafLight:meta?.leafLight||'#9BC9BC',
+        bloomColor:view?.bloomColor||meta?.bloomColor||'#5A8FD4',
+        petalOuter:meta?.petalOuter||view?.bloomColor||'#70A5E8',
+        petalInner:meta?.petalInner||'#DCEBFF',
+        centerColor:meta?.centerColor||'#F2D06B'
+      },
+      fortuneDrawn:!!drawnSlip,
+      fortuneLevel:todaySlip.fortuneLevel||'吉',
+      todaySlip,
+      upcomingSlips,
+      sharedNote:buildSharedWidgetSummary(today),
+      sharedItems:buildSharedItemsWidgetSummary(today),
+      sharedSync:connection?{
+        endpoint:safeEndpoint(connection.endpoint),
+        spaceId:String(connection.id||''),
+        token:String(connection.token||''),
+        ownerToken:String(connection.ownerToken||''),
+        editorToken:String(connection.editorToken||''),
+        revision:Number(connection.revision||0)
+      }:null,
+      trip:tripsList[0]||null,
+      trips:tripsList,
       theme,
       updatedAt:new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})
     };
   }
-  async function rasterizeWidgetBackground(view, theme) {
-    if(!B)return '';
-    try {
-      const w=760, h=400;
-      const canvas=document.createElement('canvas');
-      canvas.width=w;canvas.height=h;
-      const ctx=canvas.getContext('2d');
-      if(!ctx)return '';
-      const isDark=theme==='dark'||theme==='amoled';
-      const meta=B.getSpeciesMeta(view?.speciesId||view?.holidayId||view?.plantName||'camellia');
-      const bloom=view?.bloomColor||meta.bloomColor||'#e58fa0';
-      const accent=view?.accent||meta.accent||'#4e7c64';
-      const petalOuter=meta.petalOuter||bloom;
-      const petalInner=meta.petalInner||'#fff4f0';
-
-      // 1. 華麗和紙水彩底色＋多層花色光暈
-      const bg=ctx.createLinearGradient(0,0,w,h);
-      if(isDark){
-        bg.addColorStop(0,'#272c28');
-        bg.addColorStop(0.52,'#1e2320');
-        bg.addColorStop(1,'#151917');
-      } else {
-        bg.addColorStop(0,'#fdf9f1');
-        bg.addColorStop(0.55,'#f6eedf');
-        bg.addColorStop(1,'#ecdfc9');
-      }
-      ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
-
-      const halo1=ctx.createRadialGradient(w*0.76,h*0.44,18,w*0.76,h*0.44,360);
-      halo1.addColorStop(0,bloom+(isDark?'24':'44'));
-      halo1.addColorStop(0.55,petalOuter+(isDark?'10':'24'));
-      halo1.addColorStop(1,'rgba(255,255,255,0)');
-      ctx.fillStyle=halo1;ctx.fillRect(0,0,w,h);
-
-      const halo2=ctx.createRadialGradient(w*0.14,h*0.78,12,w*0.14,h*0.78,260);
-      halo2.addColorStop(0,bloom+(isDark?'18':'30'));
-      halo2.addColorStop(1,'rgba(255,255,255,0)');
-      ctx.fillStyle=halo2;ctx.fillRect(0,0,w,h);
-
-      // 輔助：將 SVG 轉為可繪製 Image
-      const svgToImg=(rawSvg,tw,th)=>{
-        let s=String(rawSvg||'')
-          .replace(/var\(--[^,)]+,\s*([^)]+)\)/g,'$1')
-          .replace(/currentColor/g,accent);
-        if(!s.includes('<svg'))return Promise.resolve(null);
-        if(!/xmlns=/.test(s))s=s.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"');
-        s=s.replace(/<svg\b([^>]*)>/,(_,attrs)=>{
-          const clean=attrs.replace(/\s(?:width|height)="[^"]*"/gi,'');
-          return `<svg${clean} width="${tw}" height="${th}">`;
-        });
-        return new Promise(resolve=>{
-          const el=new Image();
-          el.onload=()=>resolve(el);
-          el.onerror=()=>resolve(null);
-          el.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
-        });
-      };
-
-      // 2. 不論目前是否已種出花，一律以「14 天滿開版」呈現淡雅水彩花影（降低不透明度避免干擾前景）
-      const fullBloomView={
-        ...(view||{}),
-        speciesId:meta.id,
-        plantName:view?.plantName||meta.name,
-        bloomColor:bloom,
-        accent,
-        stage:'full_bloom',
-        days:14,
-        maxDays:14,
-        wateredToday:true
-      };
-      const rawPortrait=B.renderFlowerPortraitSvg(meta.id).replace(/<circle[^>]*r="35"[^>]*\/>/,'');
-      const [fullImg,portraitImg]=await Promise.all([
-        svgToImg(B.renderBotanicalSvg(fullBloomView),640,360),
-        svgToImg(rawPortrait,220,220)
-      ]);
-
-      // 左下角點綴單朵水彩花影（淺色模式加深顯色，深色維持柔和）
-      if(portraitImg){
-        ctx.save();
-        ctx.globalAlpha=isDark?0.22:0.44;
-        ctx.translate(78,h-76);
-        ctx.rotate(-0.22);
-        ctx.drawImage(portraitImg,-104,-104,208,208);
-        ctx.restore();
-      }
-
-      // 右側滿開主枝條（淺色模式加深花色層次，深色保持清透不刺眼）
-      if(fullImg){
-        ctx.save();
-        ctx.globalAlpha=isDark?0.34:0.58;
-        ctx.drawImage(fullImg,w-540,26,600,346);
-        ctx.restore();
-      }
-
-      // 3. 柔和薄紗（淺色模式極輕微保留花朵鮮明度，深色微壓低以免干擾白字）
-      ctx.fillStyle=isDark?'rgba(24,28,26,0.22)':'rgba(252,248,240,0.08)';
-      ctx.fillRect(0,0,w,h);
-
-      return canvas.toDataURL('image/jpeg',0.84);
-    } catch {
-      return '';
-    }
-  }
   const widgetThumbCache=new Map();
   async function getCachedWidgetThumb(item) {
-    const key=`${item?.id||''}|${item?.name||''}|${item?.icon||''}|${item?.category||''}|${String(item?.image||'').slice(0,48)}|${String(item?.image||'').length}`;
+    if(!item)return '';
+    const key=`${item.id||''}|${item.name||''}|${item.icon||''}|${item.category||''}|${String(item.image||'').slice(0,48)}|${String(item.image||'').length}`;
     if(widgetThumbCache.has(key))return widgetThumbCache.get(key);
     const dataUri=await rasterizeWidgetThumb(item);
-    if(widgetThumbCache.size>120)widgetThumbCache.clear();
+    if(widgetThumbCache.size>60)widgetThumbCache.clear();
     widgetThumbCache.set(key,dataUri);
     return dataUri;
   }
   async function buildWidgetPayloadWithThumbs() {
-    const p=buildWidgetPayload(true);
-    const view=B?B.describeView(loadBotanicalState(),app.today()):null;
-    const [allWithThumbs,bgArt]=await Promise.all([
-      Promise.all((p.allItems||[]).map(async it=>{
-        const thumb=await getCachedWidgetThumb(it.raw);
-        return {id:it.id,name:it.name,badge:it.badge,urgent:it.urgent,endDate:it.endDate||'',createdTs:it.createdTs||0,thumb};
-      })),
-      rasterizeWidgetBackground(view,p.theme)
-    ]);
-    const thumbMap=new Map(allWithThumbs.map(x=>[x.id,x]));
-    const itemsWithThumbs=(p.items||[]).map(it=>{
-      const found=thumbMap.get(it.id);
-      return found||{id:it.id,name:it.name,badge:it.badge,urgent:it.urgent,endDate:it.endDate||'',createdTs:it.createdTs||0,thumb:''};
-    });
-    return {...p,items:itemsWithThumbs,allItems:allWithThumbs,bgArt};
+    const p=buildWidgetPayload();
+    const expiringItems=await Promise.all((p.expiringItems||[]).map(async it=>{
+      const thumb=await getCachedWidgetThumb(it.raw);
+      return {id:it.id,name:it.name,endDate:it.endDate,daysLeft:it.daysLeft,badge:it.badge,thumb};
+    }));
+    const sharedItems=await Promise.all((p.sharedItems||[]).map(async it=>{
+      const thumb=await getCachedWidgetThumb(it.raw);
+      return {id:it.id,name:it.name,daysLeft:it.daysLeft,badge:it.badge,thumb};
+    }));
+    return {...p,expiringItems,sharedItems};
   }
   let widgetSyncTimer=null;
   function syncAndroidWidget() {
@@ -6046,7 +6090,101 @@ window.installExpiry110 = function (app) {
       } catch {}
     },140);
   }
+  window.__syncAndroidWidget=syncAndroidWidget;
+  async function replayPendingWidgetEvents() {
+    const plugin=getWidgetPlugin();
+    if(!plugin||typeof plugin.consumePendingWidgetEvents!=='function')return;
+    try {
+      const res=await plugin.consumePendingWidgetEvents();
+      const events=Array.isArray(res?.events)?res.events:[];
+      if(!events.length)return;
+      const today=app.today();
+      let changed=false;
+      for(const ev of events){
+        const type=ev?.type||'';
+        const evDate=typeof ev?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.date)?ev.date:'';
+        if(type==='plant_watered'&&B){
+          if(evDate&&evDate!==today)continue;
+          const cur=loadBotanicalState();
+          const v=B.describeView(cur,today);
+          if(v&&(v.canWaterNow!==undefined?v.canWaterNow:!v.wateredToday)){
+            const resWater=B.waterPlant(cur,today);
+            if(resWater?.state){saveBotanicalState(resWater.state);changed=true;}
+          }
+        } else if(type==='fortune_drawn'&&B&&typeof B.generateDailySlip==='function'){
+          if(evDate&&evDate!==today)continue;
+          const existing=loadDailySlips();
+          if(!existing.some(s=>s.date===today)){
+            const slip=B.generateDailySlip(loadBotanicalState(),app.data().items,today,new Date());
+            saveDailySlips(B.upsertDailySlip(existing,slip));
+            if(typeof B.grantFortuneWaterBonus==='function'){
+              const bonus=B.grantFortuneWaterBonus(loadBotanicalState(),today);
+              if(bonus?.granted)saveBotanicalState(bonus.state);
+            }
+            changed=true;
+          }
+        } else if(type==='shared_reply'&&connection&&ev?.value){
+          postSharedBoardNote(String(ev.value).slice(0,60));
+          changed=true;
+        } else if(type==='shared_water'&&connection){
+          if(evDate&&evDate!==today)continue;
+          executeSharedPlantWater();
+          changed=true;
+        } else if(type==='item_done'&&ev?.value){
+          const targetId=String(ev.value);
+          const d=app.data();
+          const list=d.items||[];
+          const idx=list.findIndex(it=>it&&it.id===targetId);
+          if(idx>=0){
+            const [removed]=list.splice(idx,1);
+            if(removed){
+              const arch=d.archivedItems||(d.archivedItems=[]);
+              arch.unshift({...removed,usageState:'archived',archivedAt:Date.now()});
+              try{
+                localStorage.setItem('lifespan_archive_items_v1',JSON.stringify(arch));
+                window.saveItems?.();
+                window.renderApp?.();
+                app.toast(`已從小工具封存「${removed.name||'物品'}」`);
+              }catch{}
+              changed=true;
+            }
+          }
+        } else if(type==='item_reset'&&ev?.value){
+          const targetId=String(ev.value);
+          const list=app.data().items||[];
+          const item=list.find(it=>it&&it.id===targetId);
+          if(item){
+            const duration=Number(item.durationDays)||30;
+            const prevElapsed=item.startDate&&B?.validDate?.(item.startDate)?Math.max(0,B.diffDays(item.startDate,today)):0;
+            if(!Array.isArray(item.history))item.history=[];
+            item.history.push({resetDate:today,daysUsed:prevElapsed,note:'從小工具重設週期'});
+            item.startDate=today;
+            if(item.hasEndDate!==false&&L?.offset){
+              item.endDate=L.offset(today,duration);
+              item.packageEndDate=item.endDate;
+            }
+            if(item.openedShelfDays)item.openedDate=today;
+            item.dateSource='manual';
+            item.snoozedUntil=null;
+            item.updatedAt=Date.now();
+            try{
+              window.saveItems?.();
+              window.renderApp?.();
+              app.toast(`已從小工具重設「${item.name||'物品'}」週期`);
+            }catch{}
+            changed=true;
+          }
+        }
+      }
+      if(changed){
+        try{renderBotanical();}catch{}
+        try{renderSharedGarden();}catch{}
+        syncAndroidWidget();
+      }
+    } catch {}
+  }
   async function checkWidgetLaunchAction() {
+    await replayPendingWidgetEvents();
     const plugin=getWidgetPlugin();
     if(!plugin||typeof plugin.consumeLaunchAction!=='function')return;
     try {
@@ -6056,156 +6194,76 @@ window.installExpiry110 = function (app) {
       if(action==='water'){
         $('dockTabToday')?.click();
         setTimeout(handlePlantWaterTap,120);
+      } else if(action==='plant'){
+        $('dockTabToday')?.click();
       } else if(action==='fortune'){
         openDailySlip(false,false);
+      } else if(action==='shared'){
+        $('dockTabShared')?.click();
+      } else if(action==='trips'){
+        $('dockTabTrips')?.click();
+      } else if(action==='expiring'){
+        $('dockTabToday')?.click();
+      } else if(action==='smart_scan'){
+        $('dockTabToday')?.click();
+        setTimeout(()=>$('btnCameraScan')?.click?.(),160);
+      } else if(action==='smart_input'||action==='quick_add'){
+        $('dockTabToday')?.click();
+        setTimeout(()=>{
+          window.scrollTo?.({top:0,behavior:'instant'});
+          const input=$('smartQuickAddInput');
+          if(input){input.focus();input.click();}
+        },160);
+      } else if(action==='shared_smart_scan'){
+        $('dockTabShared')?.click();
+        setTimeout(()=>$('btnCameraScan')?.click?.(),160);
+      } else if(action==='shared_smart_input'){
+        $('dockTabShared')?.click();
+        setTimeout(()=>{
+          window.scrollTo?.({top:0,behavior:'instant'});
+          const input=$('smartQuickAddInput');
+          if(input){input.focus();input.click();}
+        },160);
       } else if(action==='digest'){
         openMonthlyDigestModal();
       }
     } catch {}
   }
-  function openWidgetPreviewModal(preservePickerScroll = 0) {
-    const p=buildWidgetPayload(true);
-    const cfg=loadWidgetConfig();
-    const view=B?B.describeView(loadBotanicalState(),app.today()):null;
+  function openWidgetPreviewModal() {
     const isNative=app.native();
-    const headerTitle=p.expiredCount>0?`已過期 ${p.expiredCount} 項`:p.urgentCount>0?`即將到期 ${p.urgentCount} 項`:'期效管家';
-    const fullBloomPreviewView=view?{...view,stage:'full_bloom',days:14,maxDays:14,wateredToday:true}:null;
-    const flowerBgHtml=fullBloomPreviewView?`<div class="wp-flower-bg-left" aria-hidden="true">${B.renderFlowerPortraitSvg(fullBloomPreviewView.speciesId||fullBloomPreviewView.plantName).replace(/<circle[^>]*r="35"[^>]*\/>/,'')}</div><div class="wp-flower-bg" aria-hidden="true" style="color:${esc(fullBloomPreviewView.accent||'#4e7c64')}">${B.renderBotanicalSvg(fullBloomPreviewView)}</div>`:'';
-    const now=new Date();
-    const dayRatio=Math.max(0.08,Math.min(0.98,(now.getHours()*60+now.getMinutes())/1440));
-    const ringProgress=p.wateredToday?dayRatio:1;
-    const ringCircum=2*Math.PI*10.8;
-    const ringOffset=(ringCircum*(1-ringProgress)).toFixed(1);
-    const isDarkTheme=p.theme==='dark'||p.theme==='amoled';
-    const dropColor=p.wateredToday?(isDarkTheme?'#c2cad2':'#6b747e'):'#2684e8';
-    const dropStroke=p.wateredToday?(isDarkTheme?'rgba(28,34,40,.45)':'rgba(52,60,68,.35)'):'rgba(18,78,140,.4)';
-    const arcColor=p.wateredToday?'#74b3e8':'#2b86e6';
-    const waterRingSvg=`<span class="wp-water-ring ${p.wateredToday?'is-cooling':'is-ready'}" aria-hidden="true"><svg width="27" height="27" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10.8" fill="none" stroke="rgba(138,148,158,.36)" stroke-width="2.2"/><circle cx="14" cy="14" r="10.8" fill="none" stroke="${arcColor}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${ringCircum.toFixed(1)}" stroke-dashoffset="${ringOffset}" transform="rotate(-90 14 14)"/><path d="M14 8.2C14 8.2 9.8 13.1 9.8 15.8a4.2 4.2 0 0 0 8.4 0C18.2 13.1 14 8.2 14 8.2z" fill="${dropColor}" stroke="${dropStroke}" stroke-width=".7"/><circle cx="12.6" cy="15.3" r=".95" fill="#ffffff" fill-opacity="${p.wateredToday?'.55':'.78'}"/></svg></span>`;
-    const fProgress=p.fortuneDrawn?dayRatio:1;
-    const fCircum=2*Math.PI*11.8;
-    const fOffset=(fCircum*(1-fProgress)).toFixed(1);
-    const fBadge=(p.fortuneLevel||'吉').slice(0,2);
-    const fPal=fBadge.includes('大吉')?{bg:'#c93d28',arc:'#f8c95e'}:fBadge.includes('上吉')?{bg:'#cc8024',arc:'#fce08b'}:fBadge.includes('中吉')?{bg:'#3d7b63',arc:'#9ad8be'}:fBadge.includes('小吉')?{bg:'#4b74a8',arc:'#a6c8f2'}:{bg:'#b85d43',arc:'#f2c09a'};
-    const fortuneRingSvg=p.fortuneDrawn
-      ? `<span class="wp-fortune-ring is-drawn" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.2" fill="${fPal.bg}"/><circle cx="14" cy="14" r="11.8" fill="none" stroke="rgba(255,244,223,.34)" stroke-width="1.9"/><circle cx="14" cy="14" r="11.8" fill="none" stroke="${fPal.arc}" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="${fCircum.toFixed(1)}" stroke-dashoffset="${fOffset}" transform="rotate(-90 14 14)"/><text x="14" y="14.5" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="${fBadge.length===1?'12.5':'10.2'}" font-weight="800" letter-spacing="-0.5">${esc(fBadge)}</text></svg></span>`
-      : `<span class="wp-fortune-ring" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.2" fill="#4b5158"/><circle cx="14" cy="14" r="11.8" fill="none" stroke="#6b737c" stroke-width="1.9"/><path d="M11.6 12.6L10.3 7.6M14 12.3V6.8M16.4 12.6L17.7 7.9" stroke="#31363c" stroke-width="1.95" stroke-linecap="round"/><path d="M11.6 12.6L10.3 7.6M14 12.3V6.8M16.4 12.6L17.7 7.9" stroke="#b5bdc6" stroke-width="1.05" stroke-linecap="round"/><path d="M9.1 12.6H18.9L17.6 20.3H10.4Z" fill="#8b939c" stroke="#31363c" stroke-width=".9" stroke-linejoin="round"/><line x1="10.5" y1="15.7" x2="17.5" y2="15.7" stroke="#c2c9d1" stroke-width=".85"/></svg></span>`;
-    const tilesHtml=p.items.length
-      ? `<div class="wp-tiles-grid">${p.items.map(it=>{
-          const iconHtml=typeof window.renderItemIconHtml==='function'?window.renderItemIconHtml(it.raw,'wp-tile-photo'):'';
-          return `<div class="wp-tile"><span class="wp-tile-badge ${it.urgent?'is-urgent':''}">${esc(it.badge)}</span><div class="wp-tile-thumb">${iconHtml}</div><span class="wp-tile-name">${esc(it.name)}</span></div>`;
-        }).join('')}</div>`
-      : '<div class="wp-empty">物品都還很新鮮，安心過好今天</div>';
-
-    // 小工具顯示設定區塊（自動排序 / 自選物品）
-    const activeItems=(app.data().items||[]).filter(it=>it&&it.usageState!=='pending'&&it.usageState!=='archived');
-    const today=app.today();
-    const sortOptions=[
-      {id:'expiry_asc',label:'最快到期優先'},
-      {id:'expiry_desc',label:'效期最長優先'},
-      {id:'recent',label:'最近新增優先'},
-      {id:'name',label:'名稱順序'}
+    const widgets=[
+      {type:'expiry',size:'4×2',title:'即期物品清單',desc:'顯示最急需處理的 3 件物品大縮圖，桌面直接點「用完」、智慧拍照辨識或文字智慧輸入。'},
+      {type:'fortune',size:'4×2',title:'今日花籤日曆',desc:'手帳感日曆顯示今日即期數與原地翻牌抽籤，點一下直接翻開今日花籤。'},
+      {type:'plant',size:'2×2',title:'會動的小盆栽',desc:'附成長進度條的小盆栽，桌面直接澆水、切換日夜光影，澆水後會出現小橘貓。'},
+      {type:'shared',size:'4×2',title:'共享桌面便利貼',desc:'直接顯示成員頭像、最新留言與共享即期物品圖片，一鍵快速回覆。'},
+      {type:'trip',size:'4×2',title:'旅遊倒數與行程',desc:'支援 ‹ › 切換多趟行程；出發前倒數，當天顯示進度條、路線圖與下一站導航。'}
     ];
-    const autoSettingsHtml=`
-      <div class="wp-cfg-group">
-        <span class="wp-cfg-label">排序方式</span>
-        <div class="wp-cfg-chips">${sortOptions.map(opt=>`<button type="button" class="wp-cfg-chip ${cfg.sortBy===opt.id?'active':''}" data-wp-sort="${opt.id}">${opt.label}</button>`).join('')}</div>
-      </div>
-      <label class="wp-cfg-toggle-row">
-        <span>包含無到期日（使用中）物品</span>
-        <input type="checkbox" id="wpIncludeUndated" ${cfg.includeUndated?'checked':''}>
-      </label>
-    `;
-    const pickerListHtml=activeItems.length
-      ? `<div class="wp-picker-list" id="wpPickerList">${activeItems.map(it=>{
-          const id=String(it.id||'');
-          const orderIdx=cfg.pinnedIds.indexOf(id);
-          const selected=orderIdx>=0;
-          const hasEnd=!!(it.endDate&&B?.validDate?.(it.endDate));
-          const left=hasEnd?B.diffDays(today,it.endDate):99999;
-          const sub=left===99999?'使用中':left<0?`已過期 ${Math.abs(left)} 天`:left===0?'今天到期':`剩 ${left} 天`;
-          const iconHtml=typeof window.renderItemIconHtml==='function'?window.renderItemIconHtml(it,'wp-picker-photo'):'';
-          return `<button type="button" class="wp-picker-item ${selected?'is-selected':''}" data-wp-pick="${esc(id)}"><span class="wp-picker-thumb">${iconHtml}</span><span class="wp-picker-info"><strong>${esc(it.name||'未命名物品')}</strong><span>${esc(sub)}</span></span><span class="wp-picker-check">${selected?String(orderIdx+1):'+'}</span></button>`;
-        }).join('')}</div>`
-      : '<p class="botanical-detail-note">目前沒有可釘選的進行中物品。</p>';
-    const customSettingsHtml=`
-      <div class="wp-cfg-group">
-        <div class="wp-cfg-head-row">
-          <span class="wp-cfg-label">自選釘選物品（已選 ${cfg.pinnedIds.length} / 4，依點選順序顯示）</span>
-          ${cfg.pinnedIds.length?`<button type="button" class="wp-cfg-clear" id="btnWpClearPins">清空</button>`:''}
+    const cardsHtml=widgets.map(w=>`
+      <div class="wp-cfg-box" style="margin-top:0;margin-bottom:10px;padding:12px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <strong style="font-size:14px;">${esc(w.title)}</strong>
+          <span style="font-size:11px;opacity:.72;padding:2px 8px;border-radius:999px;border:1px solid currentColor;">${esc(w.size)}</span>
         </div>
-        ${pickerListHtml}
+        <p style="font-size:12px;line-height:1.5;opacity:.82;margin:0 0 10px 0;">${esc(w.desc)}</p>
+        ${isNative?`<button type="button" class="ios-btn-primary" style="width:100%;padding:8px 12px;font-size:13px;" data-pin-widget-type="${esc(w.type)}">加入手機桌面</button>`:''}
       </div>
-    `;
-    const settingsHtml=`
-      <div class="wp-cfg-box">
-        <div class="wp-cfg-tabs">
-          <button type="button" class="wp-cfg-tab ${cfg.mode==='auto'?'active':''}" data-wp-mode="auto">自動排序</button>
-          <button type="button" class="wp-cfg-tab ${cfg.mode==='custom'?'active':''}" data-wp-mode="custom">自選放置物品</button>
-        </div>
-        ${cfg.mode==='custom'?customSettingsHtml:autoSettingsHtml}
-        <p class="wp-cfg-sync-note">桌面小工具會隨時間自動推進倒數環，並在跨日後自動重設澆水／抽籤與重新計算到期天數。</p>
-      </div>
-    `;
+    `).join('');
+    open('Android 桌面小工具',`${cardsHtml}<p class="botanical-detail-note">${isNative?'可點上方按鈕一鍵釘選，或在手機桌面長按空白處 → 小工具 → 期效管家，自由挑選這 5 款小工具。':'此功能適用於 Android App 版本。安裝後可於手機桌面長按加入這 5 款小工具。'}</p><div class="feature-actions">${button('btnSyncWidgetNow','立即同步全部小工具')}</div>`,'androidWidget');
 
-    open('Android 桌面小工具與設定',`<div class="widget-preview-card is-compact" style="--wp-bloom:${esc(view?.bloomColor||'#c9a97c')};--wp-accent:${esc(view?.accent||'#4e7c64')}">${flowerBgHtml}<div class="wp-content"><div class="wp-mini-head"><strong class="wp-mini-title">${esc(headerTitle)}</strong><div class="wp-pills">${waterRingSvg}<span class="wp-pill ${p.wateredToday?'is-done':'is-todo'}"><span>${p.wateredToday?'已澆':'澆水'}</span></span>${fortuneRingSvg}<span class="wp-pill is-fortune ${p.fortuneDrawn?'is-drawn':'is-idle'}"><span>${p.fortuneDrawn?'已抽':'抽籤'}</span></span></div></div>${tilesHtml}</div></div>${settingsHtml}<p class="botanical-detail-note">${isNative?'點下方「加入手機桌面」即可直接釘選小工具，或在手機桌面長按空白處 → 小工具 → 期效管家。':'此功能適用於 Android App 版本。安裝並開啟 Android App 後，即可於此處一鍵釘選或在手機桌面長按加入「期效管家」精巧小工具。'}</p><div class="feature-actions">${isNative?button('btnPinAndroidWidget','加入手機桌面'):''}${button('btnSyncWidgetNow','立即同步小工具')}</div>`,'androidWidget');
-
-    if(preservePickerScroll>0&&$('wpPickerList'))$('wpPickerList').scrollTop=preservePickerScroll;
-    document.querySelectorAll('[data-wp-mode]').forEach(btn=>{
-      btn.onclick=()=>{
-        const nextMode=btn.getAttribute('data-wp-mode')==='custom'?'custom':'auto';
-        if(nextMode===cfg.mode)return;
-        saveWidgetConfig({...cfg,mode:nextMode});
-        syncAndroidWidget();
-        openWidgetPreviewModal();
+    document.querySelectorAll('[data-pin-widget-type]').forEach(btn=>{
+      btn.onclick=async()=>{
+        const widgetType=btn.getAttribute('data-pin-widget-type')||'fortune';
+        const plugin=getWidgetPlugin();
+        if(!plugin||typeof plugin.requestPinWidget!=='function'){app.toast('請在手機桌面長按空白處 → 小工具 → 期效管家');return;}
+        try {
+          const payload=await buildWidgetPayloadWithThumbs();
+          await plugin.syncWidgetData(payload);
+          const res=await plugin.requestPinWidget({widgetType});
+          app.toast(res?.pinned?'已送出桌面釘選請求，請依系統提示確認':'此桌面不支援一鍵釘選，請長按桌面空白處手動加入');
+        } catch { app.toast('請長按桌面空白處 → 小工具 → 期效管家'); }
       };
     });
-    document.querySelectorAll('[data-wp-sort]').forEach(btn=>{
-      btn.onclick=()=>{
-        const sortBy=btn.getAttribute('data-wp-sort')||'expiry_asc';
-        saveWidgetConfig({...cfg,mode:'auto',sortBy});
-        syncAndroidWidget();
-        openWidgetPreviewModal();
-      };
-    });
-    if($('wpIncludeUndated'))$('wpIncludeUndated').onchange=e=>{
-      saveWidgetConfig({...cfg,includeUndated:!!e.target.checked});
-      syncAndroidWidget();
-      openWidgetPreviewModal();
-    };
-    if($('btnWpClearPins'))$('btnWpClearPins').onclick=()=>{
-      saveWidgetConfig({...cfg,pinnedIds:[]});
-      syncAndroidWidget();
-      openWidgetPreviewModal();
-    };
-    document.querySelectorAll('[data-wp-pick]').forEach(btn=>{
-      btn.onclick=()=>{
-        const id=btn.getAttribute('data-wp-pick')||'';
-        if(!id)return;
-        const scrollTop=$('wpPickerList')?.scrollTop||0;
-        const cur=[...cfg.pinnedIds];
-        const idx=cur.indexOf(id);
-        if(idx>=0){
-          cur.splice(idx,1);
-        } else {
-          if(cur.length>=4){app.toast('最多可選擇 4 項物品，請先取消一項');return;}
-          cur.push(id);
-        }
-        saveWidgetConfig({...cfg,mode:'custom',pinnedIds:cur});
-        syncAndroidWidget();
-        openWidgetPreviewModal(scrollTop);
-      };
-    });
-    if($('btnPinAndroidWidget'))$('btnPinAndroidWidget').onclick=async()=>{
-      const plugin=getWidgetPlugin();
-      if(!plugin||typeof plugin.requestPinWidget!=='function'){app.toast('請在手機桌面長按空白處 → 小工具 → 期效管家');return;}
-      try {
-        const payload=await buildWidgetPayloadWithThumbs();
-        await plugin.syncWidgetData(payload);
-        const res=await plugin.requestPinWidget();
-        app.toast(res?.pinned?'已送出桌面釘選請求，請依系統提示確認':'此桌面不支援一鍵釘選，請長按桌面空白處手動加入「期效管家」小工具');
-      } catch { app.toast('請長按桌面空白處 → 小工具 → 期效管家'); }
-    };
-    $('btnSyncWidgetNow').onclick=()=>{syncAndroidWidget();app.toast('已立即同步小工具資料與時間狀態');openWidgetPreviewModal();};
+    if($('btnSyncWidgetNow'))$('btnSyncWidgetNow').onclick=()=>{syncAndroidWidget();app.toast('已立即同步全部小工具資料');};
   }
   if($('rowAndroidWidget'))$('rowAndroidWidget').onclick=openWidgetPreviewModal;
 

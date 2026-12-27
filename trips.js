@@ -445,6 +445,7 @@ window.installExpiryTrips = function (app) {
   function persistStore() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
     window.ExpiryGoogleAuth?.schedulePersonalSync?.();
+    window.__syncAndroidWidget?.();
   }
 
   function getTripById(localId) {
@@ -803,6 +804,7 @@ window.installExpiryTrips = function (app) {
         ensureTripCollections(trip);
         trip.cloud.revision = res.data.revision;
         trip.cloud.members = res.data.members || [];
+        if (Array.isArray(res.data.accountSubs)) trip.cloud.accountSubs = res.data.accountSubs;
         trip.cloud.dirty = true;
         persistStore();
         syncBusy = false;
@@ -2125,13 +2127,24 @@ window.installExpiryTrips = function (app) {
         <label class="trips-field">旅程名稱
           <input type="text" id="tripsFormNameInput" class="trips-input" maxlength="80" placeholder="例：南投市 5日遊、京都賞楓自由行" />
         </label>
-        <div class="trips-date-grid">
-          <label class="trips-field">出發日期（選填）
-            <input type="date" id="tripsFormStartInput" class="trips-input" />
-          </label>
-          <label class="trips-field">結束日期（選填）
-            <input type="date" id="tripsFormEndInput" class="trips-input" />
-          </label>
+        <div class="trips-field">
+          <span>旅程日期（選填）</span>
+          <input type="hidden" id="tripsFormStartInput" />
+          <input type="hidden" id="tripsFormEndInput" />
+          <button type="button" class="trips-date-range-trigger" id="tripsFormDateTrigger" aria-label="選擇出發與結束日期">
+            <span class="trips-drp-trigger-col">
+              <span class="trips-drp-trigger-label">出發日期</span>
+              <span class="trips-drp-trigger-value is-empty" id="tripsFormStartDisplay">選擇日期</span>
+            </span>
+            <span class="trips-drp-trigger-mid">
+              <span class="trips-drp-trigger-badge" id="tripsFormRangeBadge" hidden></span>
+              <span class="trips-drp-trigger-divider" aria-hidden="true"></span>
+            </span>
+            <span class="trips-drp-trigger-col">
+              <span class="trips-drp-trigger-label">結束日期</span>
+              <span class="trips-drp-trigger-value is-empty" id="tripsFormEndDisplay">選擇日期</span>
+            </span>
+          </button>
         </div>
         <label class="trips-field">天數（未填日期時依此建立天數）
           <input type="number" id="tripsFormDaysInput" class="trips-input" value="2" min="1" max="30" />
@@ -2362,6 +2375,39 @@ window.installExpiryTrips = function (app) {
         </div>
       </div>
     </div>
+
+    <!-- Sheet 10: 旅程日期區間選擇器（高鐵 / Agoda 風格，單一視窗連點起訖日期） -->
+    <div class="trips-sheet-backdrop trips-drp-backdrop" id="tripsDateRangeSheet">
+      <div class="trips-sheet trips-drp-sheet" role="dialog" aria-modal="true" aria-label="選擇旅程日期">
+        <div class="trips-sheet-handle"></div>
+        <div class="trips-sheet-header trips-drp-header">
+          <h3>選擇日期</h3>
+          <button type="button" class="trips-soft-btn" data-close-sheet="tripsDateRangeSheet">關閉</button>
+        </div>
+        <div class="trips-drp-tabs" id="tripsDrpSummary">
+          <div class="trips-drp-tab" id="tripsDrpStartSummary">
+            <span class="trips-drp-tab-label">出發日期</span>
+            <strong class="trips-drp-tab-val is-placeholder" id="tripsDrpStartVal">請選擇</strong>
+          </div>
+          <div class="trips-drp-tab-sep" aria-hidden="true">
+            <span class="trips-drp-tab-nights" id="tripsDrpNightsPill" hidden></span>
+            <span class="trips-drp-tab-arrow">→</span>
+          </div>
+          <div class="trips-drp-tab" id="tripsDrpEndSummary">
+            <span class="trips-drp-tab-label">結束日期</span>
+            <strong class="trips-drp-tab-val is-placeholder" id="tripsDrpEndVal">請選擇</strong>
+          </div>
+        </div>
+        <div class="trips-drp-weekdays" aria-hidden="true">
+          <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+        </div>
+        <div class="trips-drp-months" id="tripsDrpMonths" role="region" aria-label="月份日曆"></div>
+        <div class="trips-drp-footer">
+          <button type="button" class="trips-drp-clear-btn" id="tripsDrpClearBtn">清除</button>
+          <button type="button" class="trips-btn-primary trips-drp-confirm-btn" id="tripsDrpConfirmBtn">確認</button>
+        </div>
+      </div>
+    </div>
   `;
   document.body.appendChild(sheetsHost);
 
@@ -2498,8 +2544,10 @@ window.installExpiryTrips = function (app) {
     function startDrag(clientX, clientY, timeStamp, target, kind, id) {
       if (!backdrop.classList.contains('open') || backdrop.classList.contains('is-closing')) return;
       if (target.closest(interactiveSel)) return;
+      const scrollArea = target.closest('.trips-drp-months');
+      if (scrollArea && scrollArea.scrollTop > 0) return;
       const onHandleOrHeader = !!target.closest('.trips-sheet-handle, .trips-sheet-header');
-      const eligible = onHandleOrHeader || sheet.scrollTop <= 0;
+      const eligible = onHandleOrHeader || (scrollArea ? scrollArea.scrollTop <= 0 : sheet.scrollTop <= 0);
       if (!eligible) return;
       drag = { kind, id, startX: clientX, startY: clientY, lastY: clientY, lastTime: timeStamp, dy: 0, velocity: 0, active: false };
     }
@@ -3445,6 +3493,7 @@ window.installExpiryTrips = function (app) {
     document.getElementById('tripsFormNameInput').value = existing ? existing.data.title : '';
     document.getElementById('tripsFormStartInput').value = existing ? (existing.data.startDate || '') : '';
     document.getElementById('tripsFormEndInput').value = existing ? (existing.data.endDate || '') : '';
+    updateFormDateTriggerUI();
     document.getElementById('tripsFormDaysInput').value = String(existing ? existing.data.days.length : 2);
     document.getElementById('tripsFormSaveBtn').textContent = existing ? '儲存設定' : '建立並開始排程';
     document.getElementById('tripsFormDeleteBtn').hidden = !existing;
@@ -3464,8 +3513,262 @@ window.installExpiryTrips = function (app) {
       if (diff >= 1 && diff <= 30) document.getElementById('tripsFormDaysInput').value = String(diff);
     }
   }
-  document.getElementById('tripsFormStartInput')?.addEventListener('change', syncDaysFromDateInputs);
-  document.getElementById('tripsFormEndInput')?.addEventListener('change', syncDaysFromDateInputs);
+
+  // ===== 旅程日期區間選擇器（單一視窗連點起訖日期） =====
+  const DRP_WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  let drpStart = '';
+  let drpEnd = '';
+  let drpMonthsStart = null; // { y, m } (m: 0-11)
+  let drpMonthsCount = 14;
+
+  function getLocalTodayIso() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function diffDaysInclusive(startIso, endIso) {
+    if (!startIso || !endIso) return 0;
+    return Math.round((new Date(endIso + 'T00:00:00Z') - new Date(startIso + 'T00:00:00Z')) / 86400000) + 1;
+  }
+
+  function formatDrpDateShort(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    const wd = DRP_WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    const curY = new Date().getFullYear();
+    return y === curY ? `${m}月${d}日 (${wd})` : `${y}/${m}/${d} (${wd})`;
+  }
+
+  function updateFormDateTriggerUI() {
+    const s = document.getElementById('tripsFormStartInput')?.value || '';
+    const e = document.getElementById('tripsFormEndInput')?.value || '';
+    const sEl = document.getElementById('tripsFormStartDisplay');
+    const eEl = document.getElementById('tripsFormEndDisplay');
+    const badgeEl = document.getElementById('tripsFormRangeBadge');
+    if (sEl) {
+      sEl.textContent = s ? formatDrpDateShort(s) : '選擇日期';
+      sEl.classList.toggle('is-empty', !s);
+    }
+    if (eEl) {
+      eEl.textContent = e ? formatDrpDateShort(e) : '選擇日期';
+      eEl.classList.toggle('is-empty', !e);
+    }
+    if (badgeEl) {
+      const days = s && e ? diffDaysInclusive(s, e) : (s ? 1 : 0);
+      if (days > 0) {
+        badgeEl.textContent = `${days}天`;
+        badgeEl.hidden = false;
+      } else {
+        badgeEl.hidden = true;
+      }
+    }
+  }
+
+  function buildDrpMonthHtml(year, monthIdx, todayIso) {
+    const firstDay = new Date(Date.UTC(year, monthIdx, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+    const monthKey = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+    let cells = '';
+    for (let i = 0; i < firstDay; i++) {
+      cells += '<div class="trips-drp-cell is-pad" aria-hidden="true"></div>';
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${monthKey}-${String(day).padStart(2, '0')}`;
+      const isToday = iso === todayIso;
+      const wd = (firstDay + day - 1) % 7;
+      const isWeekend = wd === 0 || wd === 6;
+      const isRowStart = wd === 0 || day === 1;
+      const isRowEnd = wd === 6 || day === daysInMonth;
+      cells += `
+        <button type="button" class="trips-drp-cell${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}${isRowStart ? ' is-row-start' : ''}${isRowEnd ? ' is-row-end' : ''}" data-drp-date="${iso}" aria-label="${year}年${monthIdx + 1}月${day}日">
+          <span class="trips-drp-day-pill">
+            <span class="trips-drp-day-num">${day}</span>
+          </span>
+          <span class="trips-drp-day-sub" aria-hidden="true">${isToday ? '今天' : ''}</span>
+        </button>`;
+    }
+    return `
+      <section class="trips-drp-month" data-drp-month="${monthKey}">
+        <div class="trips-drp-month-title">${year}年 ${monthIdx + 1}月</div>
+        <div class="trips-drp-grid">${cells}</div>
+      </section>`;
+  }
+
+  function renderDrpMonths(baseYear, baseMonth, count) {
+    const host = document.getElementById('tripsDrpMonths');
+    if (!host) return;
+    drpMonthsStart = { y: baseYear, m: baseMonth };
+    drpMonthsCount = count;
+    const todayIso = getLocalTodayIso();
+    let html = '';
+    for (let i = 0; i < count; i++) {
+      const totalM = baseYear * 12 + baseMonth + i;
+      const y = Math.floor(totalM / 12);
+      const m = totalM % 12;
+      html += buildDrpMonthHtml(y, m, todayIso);
+    }
+    html += `
+      <div class="trips-drp-more-wrap">
+        <button type="button" class="trips-drp-more-btn" id="tripsDrpMoreBtn">顯示更多月份</button>
+      </div>`;
+    host.innerHTML = html;
+  }
+
+  function syncDrpSelectionUI() {
+    const host = document.getElementById('tripsDrpMonths');
+    if (host) {
+      const hasRange = !!(drpStart && drpEnd && drpEnd > drpStart);
+      const isSameDay = !!(drpStart && drpEnd && drpEnd === drpStart);
+      host.querySelectorAll('.trips-drp-cell[data-drp-date]').forEach((btn) => {
+        const iso = btn.dataset.drpDate;
+        const isStart = !!drpStart && iso === drpStart;
+        const isEnd = !!drpEnd && iso === drpEnd;
+        const inRange = hasRange && iso > drpStart && iso < drpEnd;
+        btn.classList.toggle('is-start', isStart);
+        btn.classList.toggle('is-end', isEnd);
+        btn.classList.toggle('is-same-day', isSameDay && isStart);
+        btn.classList.toggle('is-range-start', hasRange && isStart);
+        btn.classList.toggle('is-range-end', hasRange && isEnd);
+        btn.classList.toggle('is-in-range', inRange);
+        btn.setAttribute('aria-pressed', String(isStart || isEnd));
+        const sub = btn.querySelector('.trips-drp-day-sub');
+        if (sub) {
+          if (isSameDay && isStart) sub.textContent = '當日';
+          else if (isStart) sub.textContent = '出發';
+          else if (isEnd) sub.textContent = '結束';
+          else if (btn.classList.contains('is-today')) sub.textContent = '今天';
+          else sub.textContent = '';
+        }
+      });
+    }
+
+    const startSum = document.getElementById('tripsDrpStartSummary');
+    const endSum = document.getElementById('tripsDrpEndSummary');
+    const startVal = document.getElementById('tripsDrpStartVal');
+    const endVal = document.getElementById('tripsDrpEndVal');
+    const nightsPill = document.getElementById('tripsDrpNightsPill');
+    const clearBtn = document.getElementById('tripsDrpClearBtn');
+    const confirmBtn = document.getElementById('tripsDrpConfirmBtn');
+
+    if (startVal) {
+      startVal.textContent = drpStart ? formatDrpDateShort(drpStart) : '請選擇';
+      startVal.classList.toggle('is-placeholder', !drpStart);
+    }
+    if (endVal) {
+      endVal.textContent = drpEnd ? formatDrpDateShort(drpEnd) : '請選擇';
+      endVal.classList.toggle('is-placeholder', !drpEnd);
+    }
+    if (startSum) startSum.classList.toggle('is-active', !drpStart);
+    if (endSum) endSum.classList.toggle('is-active', !!drpStart && !drpEnd);
+
+    const days = drpStart && drpEnd ? diffDaysInclusive(drpStart, drpEnd) : (drpStart ? 1 : 0);
+    if (nightsPill) {
+      if (days > 0) {
+        nightsPill.textContent = `${days}天`;
+        nightsPill.hidden = false;
+      } else {
+        nightsPill.hidden = true;
+      }
+    }
+    if (clearBtn) {
+      clearBtn.disabled = !drpStart && !drpEnd;
+    }
+    if (confirmBtn) {
+      if (drpStart && drpEnd) {
+        confirmBtn.textContent = `確認（共 ${days} 天）`;
+      } else if (drpStart) {
+        confirmBtn.textContent = '確認（1 天）';
+      } else {
+        confirmBtn.textContent = '不指定日期';
+      }
+    }
+  }
+
+  function openDateRangePicker() {
+    drpStart = document.getElementById('tripsFormStartInput')?.value || '';
+    drpEnd = document.getElementById('tripsFormEndInput')?.value || '';
+    const now = new Date();
+    let startTotal = now.getFullYear() * 12 + now.getMonth();
+    let endTotal = startTotal + 13;
+    if (drpStart && /^\d{4}-\d{2}-\d{2}$/.test(drpStart)) {
+      const [sy, sm] = drpStart.split('-').map(Number);
+      const sTotal = sy * 12 + (sm - 1);
+      if (sTotal < startTotal) startTotal = sTotal;
+      if (sTotal + 2 > endTotal) endTotal = sTotal + 2;
+    }
+    if (drpEnd && /^\d{4}-\d{2}-\d{2}$/.test(drpEnd)) {
+      const [ey, em] = drpEnd.split('-').map(Number);
+      const eTotal = ey * 12 + (em - 1);
+      if (eTotal + 2 > endTotal) endTotal = eTotal + 2;
+    }
+    renderDrpMonths(Math.floor(startTotal / 12), startTotal % 12, Math.max(14, endTotal - startTotal + 1));
+    syncDrpSelectionUI();
+    openSheet('tripsDateRangeSheet');
+
+    const targetMonthKey = drpStart ? drpStart.slice(0, 7) : getLocalTodayIso().slice(0, 7);
+    requestAnimationFrame(() => {
+      const host = document.getElementById('tripsDrpMonths');
+      const sec = host?.querySelector(`[data-drp-month="${targetMonthKey}"]`);
+      if (host && sec) {
+        host.scrollTop = Math.max(0, sec.offsetTop - 6);
+      }
+    });
+  }
+
+  document.getElementById('tripsFormDateTrigger')?.addEventListener('click', openDateRangePicker);
+
+  document.getElementById('tripsDrpMonths')?.addEventListener('click', (e) => {
+    const moreBtn = e.target.closest('#tripsDrpMoreBtn');
+    if (moreBtn && drpMonthsStart) {
+      const host = document.getElementById('tripsDrpMonths');
+      const prevTop = host ? host.scrollTop : 0;
+      renderDrpMonths(drpMonthsStart.y, drpMonthsStart.m, drpMonthsCount + 6);
+      syncDrpSelectionUI();
+      if (host) host.scrollTop = prevTop;
+      return;
+    }
+    const cell = e.target.closest('.trips-drp-cell[data-drp-date]');
+    if (!cell) return;
+    const iso = cell.dataset.drpDate;
+    if (!iso) return;
+
+    if (!drpStart || (drpStart && drpEnd)) {
+      drpStart = iso;
+      drpEnd = '';
+    } else if (iso < drpStart) {
+      drpStart = iso;
+      drpEnd = '';
+    } else {
+      const days = diffDaysInclusive(drpStart, iso);
+      if (days > 30) {
+        app.toast('旅程最多支援 30 天，請重新選擇結束日期');
+        return;
+      }
+      drpEnd = iso;
+    }
+    syncDrpSelectionUI();
+  });
+
+  document.getElementById('tripsDrpClearBtn')?.addEventListener('click', () => {
+    drpStart = '';
+    drpEnd = '';
+    syncDrpSelectionUI();
+  });
+
+  document.getElementById('tripsDrpConfirmBtn')?.addEventListener('click', () => {
+    const finalStart = drpStart || '';
+    const finalEnd = drpStart ? (drpEnd || drpStart) : '';
+    const startEl = document.getElementById('tripsFormStartInput');
+    const endEl = document.getElementById('tripsFormEndInput');
+    if (startEl) startEl.value = finalStart;
+    if (endEl) endEl.value = finalEnd;
+    updateFormDateTriggerUI();
+    syncDaysFromDateInputs();
+    closeSheet('tripsDateRangeSheet');
+  });
 
   document.getElementById('tripsCoverFileInput')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -4310,6 +4613,7 @@ window.installExpiryTrips = function (app) {
 
     if (!trip.cloud) {
       body.innerHTML = `
+        <div id="tripsFriendInviteMount"></div>
         <div class="trips-hint">
           將「<strong>${esc(trip.data.title)}</strong>」開啟<strong>獨立共享邀請</strong>後，會產生只屬於這趟旅程的邀請碼，只有拿到邀請碼的夥伴看得到與共同編輯。
         </div>
@@ -4324,8 +4628,42 @@ window.installExpiryTrips = function (app) {
       `;
 
       let challengeToken = '';
+      let needChallenge = false;
+      const createCloudTrip = async () => {
+        saveEditorName(document.getElementById('tripsMyNameInput')?.value);
+        if (needChallenge && !challengeToken) {
+          app.toast('請先完成下方人機驗證');
+          return null;
+        }
+        trip.cloud = {
+          id: randomHex(16), token: randomHex(32), ownerToken: randomHex(32), editorToken: randomHex(32),
+          revision: 0, members: [], dirty: true
+        };
+        const res = await pushTripToCloud(trip, challengeToken);
+        if (!res.ok || res.deferred) {
+          trip.cloud = null;
+          persistStore();
+          app.toast(res.message || '建立共享旅程失敗，請稍後再試');
+          return null;
+        }
+        return { id: trip.cloud.id, token: trip.cloud.token, name: trip.data.title };
+      };
+
+      window.ExpiryGoogleAuth?.renderFriendInvitePanel?.(document.getElementById('tripsFriendInviteMount'), {
+        kind: 'trip',
+        spaceId: '',
+        spaceName: trip.data.title,
+        token: '',
+        memberSubs: [],
+        ensureCloudSpace: async () => {
+          const created = await createCloudTrip();
+          if (created) setTimeout(() => openInviteSheetForTrip(trip.localId), 350);
+          return created;
+        }
+      });
+
       const cfg = await fetchCloudConfig();
-      const needChallenge = Boolean(cfg?.requireChallenge && cfg?.siteKey);
+      needChallenge = Boolean(cfg?.requireChallenge && cfg?.siteKey);
       if (needChallenge) {
         document.getElementById('tripsTurnstileWrap').hidden = false;
         const ok = await ensureTurnstileScript();
@@ -4344,22 +4682,13 @@ window.installExpiryTrips = function (app) {
       }
 
       document.getElementById('tripsEnableCloudBtn')?.addEventListener('click', async () => {
-        saveEditorName(document.getElementById('tripsMyNameInput')?.value);
-        if (needChallenge && !challengeToken) { app.toast('請先完成下方人機驗證'); return; }
         const btn = document.getElementById('tripsEnableCloudBtn');
         btn.disabled = true;
         btn.textContent = '建立中…';
-        trip.cloud = {
-          id: randomHex(16), token: randomHex(32), ownerToken: randomHex(32), editorToken: randomHex(32),
-          revision: 0, members: [], dirty: true
-        };
-        const res = await pushTripToCloud(trip, challengeToken);
-        if (!res.ok || res.deferred) {
-          trip.cloud = null;
-          persistStore();
+        const created = await createCloudTrip();
+        if (!created) {
           btn.disabled = false;
           btn.textContent = '建立此旅程的專屬邀請碼';
-          app.toast(res.message || '建立共享旅程失敗，請稍後再試');
           return;
         }
         app.toast('已建立此旅程專屬邀請碼！');
@@ -4373,6 +4702,7 @@ window.installExpiryTrips = function (app) {
     const members = trip.cloud.members || [];
 
     body.innerHTML = `
+      <div id="tripsFriendInviteMount"></div>
       <div class="trips-hint">
         這是「<strong>${esc(trip.data.title)}</strong>」專屬的獨立邀請碼（不會與其他旅遊團或家庭空間互通）。
       </div>
@@ -4397,6 +4727,14 @@ window.installExpiryTrips = function (app) {
           : `<button type="button" class="trips-btn-danger" id="tripsLeaveCloudBtn">退出此共享旅程</button>`}
       </div>
     `;
+
+    window.ExpiryGoogleAuth?.renderFriendInvitePanel?.(document.getElementById('tripsFriendInviteMount'), {
+      kind: 'trip',
+      spaceId: trip.cloud.id,
+      spaceName: trip.data.title,
+      token: trip.cloud.token,
+      memberSubs: Array.isArray(trip.cloud.accountSubs) ? trip.cloud.accountSubs : []
+    });
 
     document.getElementById('tripsCodeReadonly')?.addEventListener('click', (e) => {
       e.currentTarget.select?.();

@@ -1780,25 +1780,15 @@ html {
   :root body .floating-island-dock.dock-scroll-timeline .dock-tab:nth-child(3) .dock-highlight-content {
     animation-name: dockNativeThird;
   }
-  :root body .floating-island-dock.dock-scroll-timeline .dock-tab:nth-child(4) .dock-highlight-content {
-    animation-name: dockNativeFourth;
-  }
-  :root body .floating-island-dock.dock-scroll-timeline .dock-tab:nth-child(5) .dock-highlight-content {
-    animation-name: dockNativeLast;
-  }
 }
 @keyframes dockNativeTravel {
   0% { transform: translate3d(var(--dock-stop-0), 0, 0); }
-  25% { transform: translate3d(var(--dock-stop-1), 0, 0); }
-  50% { transform: translate3d(var(--dock-stop-2), 0, 0); }
-  75% { transform: translate3d(var(--dock-stop-3), 0, 0); }
-  100% { transform: translate3d(var(--dock-stop-4), 0, 0); }
+  50% { transform: translate3d(var(--dock-stop-1), 0, 0); }
+  100% { transform: translate3d(var(--dock-stop-2), 0, 0); }
 }
-@keyframes dockNativeFirst { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
-@keyframes dockNativeSecond { 0%, 50%, 100% { opacity: 0; } 25% { opacity: 1; } }
-@keyframes dockNativeThird { 0%, 25%, 75%, 100% { opacity: 0; } 50% { opacity: 1; } }
-@keyframes dockNativeFourth { 0%, 50%, 100% { opacity: 0; } 75% { opacity: 1; } }
-@keyframes dockNativeLast { 0%, 75% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes dockNativeFirst { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes dockNativeSecond { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes dockNativeThird { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
 
 /* Secondary overlays share the quicker entry/exit rhythm. */
 :root body :is(.cloud-consent-dialog, .icon-picker-dialog, .ai-scan-loading-card, .model-loading-card) {
@@ -2636,4 +2626,1077 @@ body::-webkit-scrollbar,
 }
 :root:is([data-theme="dark"], [data-theme="amoled"]) body :is(input, textarea)::placeholder {
   color: rgba(226, 230, 238, 0.54) !important;
+}
+
+/* ==========================================================================
+   好友與邀請系統（2.3）：對齊 MOTION-DESIGN.md 與 Android WebView GPU 合成動畫
+   ========================================================================== */
+
+/* Shared Page Top Friends Entry & Banner */
+.shared-friends-entry {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 999px !important;
+  border: 1px solid var(--ios-border-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms cubic-bezier(0.32, 0.72, 0, 1), background-color 160ms ease, opacity 160ms ease;
+}
+:root body button.shared-friends-entry {
+  background-color: var(--ios-surface) !important;
+  color: var(--ios-text-primary) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body button.shared-friends-entry {
+  background-color: var(--ios-surface-elevated) !important;
+  color: var(--ios-text-primary) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.friends-badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ios-red);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  transform-origin: center;
+  animation: friendsBadgePop 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.friends-badge-count[hidden] {
+  display: none !important;
+}
+
+.dock-tab {
+  position: relative;
+}
+.dock-invite-dot {
+  position: absolute;
+  top: 6px;
+  right: calc(50% - 17px);
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ios-red);
+  box-shadow: 0 0 0 2px var(--ios-dock-bg);
+  pointer-events: none;
+  animation: friendsBadgePop 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.dock-invite-dot[hidden] {
+  display: none !important;
+}
+
+/* Shared Invite Notification Banner */
+.shared-invite-banner-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: 10px;
+  transform: translateY(0);
+  transition: grid-template-rows 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease, transform 220ms cubic-bezier(0.32, 0.72, 0, 1), margin-bottom 220ms ease;
+}
+.shared-invite-banner-wrap.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-bottom: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+.shared-invite-banner-wrap[hidden] {
+  display: none !important;
+}
+.shared-invite-banner-inner {
+  overflow: hidden;
+}
+.shared-invite-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 22px;
+  background: var(--ios-orange-bg);
+  border: 1px solid rgba(200, 125, 85, 0.34);
+  color: var(--ios-text-primary);
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) .shared-invite-banner {
+  border-color: rgba(255, 159, 10, 0.36);
+}
+.shared-invite-banner-copy {
+  min-width: 0;
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ios-text-primary);
+}
+.shared-invite-banner-sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ios-text-secondary);
+  margin-top: 2px;
+}
+
+/* Pressable feedback: 70ms press, 120ms release; single transform owner */
+.friends-pressable {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms cubic-bezier(0.32, 0.72, 0, 1), opacity 140ms ease, background-color 140ms ease;
+}
+.friends-pressable.is-pressed {
+  transition-duration: 70ms;
+  transform: scale(0.985) !important;
+}
+.friends-card.friends-pressable.is-pressed {
+  transform: scale(0.995) !important;
+}
+
+/* Friends Hub Modal & Backdrop (220ms entry / 160ms exit, above trips sheet 12000, below toast 30000) */
+.friends-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 25000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 12px max(12px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0);
+  transition: background-color 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (min-width: 560px) {
+  .friends-modal-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+}
+.friends-modal-backdrop.is-open {
+  background: rgba(0, 0, 0, 0.5);
+}
+.friends-modal-backdrop.modal-closing {
+  background: rgba(0, 0, 0, 0);
+  transition-duration: 160ms;
+}
+
+.friends-modal-card {
+  width: min(440px, 100%);
+  max-height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ios-surface);
+  color: var(--ios-text-primary);
+  border: 1px solid var(--ios-border-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  transform: translateY(16px) scale(0.985);
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease;
+  will-change: transform, opacity;
+}
+.friends-modal-backdrop.is-open .friends-modal-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.friends-modal-backdrop.modal-closing .friends-modal-card:not(.sheet-gesture-controlled) {
+  opacity: 0;
+  transform: translateY(12px) scale(0.985);
+  transition-duration: 160ms;
+}
+.friends-modal-card .sheet-drag-handle {
+  width: 38px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ios-border-strong);
+  flex-shrink: 0;
+  touch-action: none;
+}
+#sharedSettingsButton {
+  gap: 6px;
+}
+#sharedSettingsButton .friends-badge-count {
+  margin-left: 2px;
+}
+.friends-modal-card .ios-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 18px 12px;
+  flex-shrink: 0;
+}
+.friends-modal-card .ios-modal-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+}
+.friends-modal-card .ios-modal-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Segmented Tabs with Sliding Pill */
+.friends-seg-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ios-surface-elevated);
+  border: 1px solid var(--ios-border);
+}
+.friends-seg-pill {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  height: calc(100% - 8px);
+  border-radius: 999px;
+  background: var(--ios-surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transform: translateX(0%);
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
+}
+.friends-seg-bar[data-active="invites"] .friends-seg-pill {
+  transform: translateX(100%);
+}
+:root body button.friends-seg-btn {
+  position: relative;
+  z-index: 1;
+  border: none !important;
+  background: transparent !important;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ios-text-secondary) !important;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+:root body button.friends-seg-btn.is-active {
+  color: var(--ios-text-primary) !important;
+}
+
+/* Friend Code Card & Add Form */
+.friends-code-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--ios-surface-secondary);
+  border: 1px solid var(--ios-border);
+}
+.friends-code-label {
+  font-size: 12px;
+  color: var(--ios-text-secondary);
+  margin-bottom: 2px;
+}
+.friends-code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ios-text-primary);
+}
+.friends-add-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.friends-add-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px !important; /* Prevent iOS auto-zoom */
+  padding: 10px 14px;
+  border: 1px solid var(--ios-border-strong);
+  background: var(--ios-surface-secondary);
+  color: var(--ios-text-primary);
+}
+.friends-status-msg {
+  font-size: 12.5px;
+  color: var(--ios-text-secondary);
+  margin: -6px 2px 0;
+  min-height: 18px;
+}
+.friends-status-msg.is-error {
+  color: var(--ios-red);
+}
+.friends-status-msg.is-ok {
+  color: var(--ios-green);
+}
+
+/* Semantic Buttons (higher specificity than :root body button) */
+:root body button.friends-btn-primary {
+  background-color: var(--ios-green) !important;
+  color: #ffffff !important;
+  border: none !important;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+:root body button.friends-btn-soft {
+  background-color: var(--ios-surface-elevated) !important;
+  color: var(--ios-text-primary) !important;
+  border: 1px solid var(--ios-border) !important;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+:root body button.friends-btn-danger {
+  background-color: var(--ios-red-bg) !important;
+  color: var(--ios-red) !important;
+  border: 1px solid rgba(184, 93, 88, 0.25) !important;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+:root body button.friends-btn-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px !important;
+  background-color: var(--ios-surface-elevated) !important;
+  color: var(--ios-text-primary) !important;
+  border: none !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+:root body button:is(.friends-btn-primary, .friends-btn-soft, .friends-btn-danger):disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+:root body button.friends-btn-copied {
+  background-color: var(--ios-green) !important;
+  color: #ffffff !important;
+}
+
+/* Tab Content Panel Fade/Slide */
+.friends-panel-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: friendsPanelIn 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Smooth Collapsible Card Wrapper (GPU-safe grid-template-rows + opacity/transform) */
+.friends-item-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: grid-template-rows 200ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease, transform 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.friends-item-collapse.is-removing {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
+  pointer-events: none;
+}
+.friends-item-collapse-inner {
+  overflow: hidden;
+}
+
+.friends-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--ios-surface-secondary);
+  border: 1px solid var(--ios-border);
+}
+.friends-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.friends-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--ios-surface-elevated);
+  color: var(--ios-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+.friends-meta {
+  flex: 1;
+  min-width: 0;
+}
+.friends-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.friends-sub {
+  font-size: 12px;
+  color: var(--ios-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.friends-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.friends-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ios-text-secondary);
+  margin: 4px 2px 0;
+}
+.friends-empty-box {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--ios-text-secondary);
+  background: var(--ios-surface-secondary);
+  border-radius: 20px;
+  border: 1px dashed var(--ios-border-strong);
+}
+
+/* Inline One-Click Invite Widget (used in Shared Space & Trip Invite sheets) */
+.friends-quick-invite-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--ios-surface-secondary);
+  border: 1px solid var(--ios-border);
+  margin-bottom: 10px;
+}
+.friends-quick-invite-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.friends-quick-invite-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+}
+.friends-quick-invite-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ios-text-secondary);
+}
+.friends-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.friends-quick-row + .friends-quick-row {
+  border-top: 1px solid var(--ios-border);
+}
+.friends-state-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--ios-green-bg);
+  color: var(--ios-green);
+  white-space: nowrap;
+}
+.friends-state-pill.is-sent {
+  background: var(--ios-surface-elevated);
+  color: var(--ios-text-secondary);
+}
+
+@keyframes friendsBadgePop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes friendsPanelIn {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .friends-modal-backdrop,
+  .friends-modal-card,
+  .friends-seg-pill,
+  .friends-item-collapse,
+  .shared-invite-banner-wrap,
+  .friends-pressable,
+  .friends-panel-stage,
+  .friends-badge-count,
+  .dock-invite-dot {
+    transition: none !important;
+    animation: none !important;
+  }
+  .friends-pressable.is-pressed,
+  .friends-card.friends-pressable.is-pressed {
+    transform: none !important;
+  }
+}
+
+
+/* =========================================================
+   Home Unified Navigation (A-1: 4 Status Pills + Category Bar + Gear)
+   Shared Space (#sharedSegmentedPillsBar) stays untouched at 3 pills.
+   ========================================================= */
+:root body #segmentedPillsBar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+:root body .home-overview-frame #segmentedPillsBar .home-filter-btn {
+  padding-inline: 3px;
+  gap: 4px;
+  font-size: 13.2px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+:root body .home-overview-frame #segmentedPillsBar .filter-btn-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root body .home-overview-frame #segmentedPillsBar .filter-btn-badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+
+@media (max-width: 390px) {
+  :root body #segmentedPillsBar {
+    gap: 3px;
+  }
+  :root body .home-overview-frame #segmentedPillsBar .home-filter-btn {
+    padding-inline: 2px;
+    gap: 3px;
+    font-size: 12.6px;
+  }
+  :root body .home-overview-frame #segmentedPillsBar .filter-btn-badge {
+    min-width: 18px;
+    height: 18px;
+    padding-inline: 4px;
+    font-size: 11.4px;
+  }
+}
+
+@media (max-width: 345px) {
+  :root body .home-overview-frame #segmentedPillsBar .home-filter-btn {
+    flex-direction: column;
+    justify-content: center;
+    height: 44px;
+    min-height: 44px;
+    padding-block: 3px;
+    padding-inline: 2px;
+    gap: 1px;
+    font-size: 11.8px;
+    line-height: 1.1;
+  }
+  :root body .home-overview-frame #segmentedPillsBar .filter-btn-badge {
+    min-width: 18px;
+    height: 16px;
+    padding-inline: 5px;
+    font-size: 10.8px;
+  }
+}
+
+/* Pending quick-add button inside statusNoticeCard */
+:root body .btn-add-pending-quick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--button-green, #3f5b4b);
+  color: #fffaf2;
+  transition: transform 160ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)), opacity 160ms ease, background-color 160ms ease;
+}
+:root body .btn-add-pending-quick[hidden] {
+  display: none !important;
+}
+:root body .btn-add-pending-quick:active {
+  transform: scale(0.95);
+}
+:root[data-theme="light"] body .btn-add-pending-quick {
+  background: #3f5b4b;
+  color: #fffaf2;
+}
+:root[data-theme="dark"] body .btn-add-pending-quick,
+:root[data-theme="amoled"] body .btn-add-pending-quick {
+  background: rgba(121, 171, 153, 0.22);
+  color: #a9d8c7;
+  border: 1px solid rgba(121, 171, 153, 0.32);
+}
+
+/* Status notice transition when switching into/out of pending */
+:root body #statusNoticeCard.notice-mode-swap {
+  animation: homeNoticeSwap 220ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
+}
+@keyframes homeNoticeSwap {
+  0% { opacity: 0.45; transform: translateY(3px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Home Category Bar: Horizontal scrollable chips + Sticky/Fixed Gear button */
+:root body .home-category-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  min-width: 0;
+}
+
+:root body .home-category-scroll-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+:root body .home-category-bar #categoryChipRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 4px 18px 4px 2px;
+  scroll-padding-inline: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-behavior: auto !important;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  position: relative;
+  will-change: scroll-position;
+}
+:root body .home-category-bar #categoryChipRow::-webkit-scrollbar {
+  display: none;
+}
+
+:root body .home-category-bar #categoryChipRow .category-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.8px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  touch-action: pan-x !important;
+  border: 1px solid var(--ios-border);
+  background: var(--ios-surface);
+  color: var(--ios-text-primary);
+  box-shadow: none;
+  transition: transform 150ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)), background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+:root body .home-category-bar #categoryChipRow .category-chip:active {
+  transform: scale(0.95);
+}
+
+:root body .home-category-bar #categoryChipRow .category-chip .chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+}
+:root body .home-category-bar #categoryChipRow .category-chip .chip-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+:root body .home-category-bar #categoryChipRow .category-chip .chip-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.68;
+}
+
+:root[data-theme="light"] body .home-category-bar #categoryChipRow .category-chip {
+  background: #fbfaf5;
+  border-color: #d8dfd1;
+  color: #2d2a26;
+}
+:root[data-theme="light"] body .home-category-bar #categoryChipRow .category-chip.active {
+  background: #3f5b4b;
+  border-color: #3f5b4b;
+  color: #fffaf2;
+}
+:root[data-theme="light"] body .home-category-bar #categoryChipRow.pill-motion-ready .category-chip.active {
+  background: transparent;
+  border-color: transparent;
+  color: #fffaf2;
+}
+:root body .home-category-bar #categoryChipRow.pill-motion-ready .category-chip.active {
+  background: transparent;
+  border-color: transparent;
+  color: #fffaf2;
+}
+:root body .home-category-bar #categoryChipRow .category-chip.active .chip-count {
+  opacity: 0.85;
+}
+
+/* Fixed Gear Button (群組設定) */
+:root body .btn-group-settings-gear {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ios-border);
+  background: var(--ios-surface);
+  color: var(--ios-text-secondary);
+  transition: transform 160ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+:root body .btn-group-settings-gear svg {
+  transition: transform 240ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
+}
+:root body .btn-group-settings-gear:active {
+  transform: scale(0.93);
+}
+:root body .btn-group-settings-gear:active svg {
+  transform: rotate(32deg);
+}
+:root[data-theme="light"] body .btn-group-settings-gear {
+  background: #fbfaf5;
+  border-color: #d8dfd1;
+  color: #4b5c50;
+}
+:root[data-theme="dark"] body .btn-group-settings-gear,
+:root[data-theme="amoled"] body .btn-group-settings-gear {
+  background: var(--ios-surface);
+  border-color: var(--ios-border);
+  color: #b7c2bc;
+}
+
+/* Home Sort & Search Toolbar */
+:root body .home-sort-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+:root body #homeSortToolbar #btnToggleInventorySearch {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ios-text-secondary);
+  transition: transform 160ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+:root body #homeSortToolbar #btnToggleInventorySearch[aria-expanded="true"] {
+  background: var(--ios-surface-secondary);
+  border-color: var(--ios-border);
+  color: var(--ink-green, #3f5b4b);
+}
+:root[data-theme="dark"] body #homeSortToolbar #btnToggleInventorySearch[aria-expanded="true"],
+:root[data-theme="amoled"] body #homeSortToolbar #btnToggleInventorySearch[aria-expanded="true"] {
+  color: #8ec5b2;
+}
+
+/* Collapsible Search Field on Home (Smooth Grid-Row Collapse + Card Push/Pull Sync) */
+:root body .home-search-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-bottom: 0;
+  transition: grid-template-rows 240ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)),
+              opacity 200ms ease,
+              margin-bottom 240ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
+}
+:root body .home-search-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: 10px;
+}
+:root body .home-search-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  padding: 4px;
+  margin: -4px;
+}
+
+:root body .home-search-field {
+  margin: 0;
+  transform-origin: top center;
+  transition: transform 220ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)),
+              box-shadow 200ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)),
+              border-color 200ms ease,
+              background-color 200ms ease,
+              opacity 180ms ease;
+  transform: translateY(-6px) scale(0.975);
+}
+:root body .home-search-collapse.is-open .home-search-field {
+  transform: translateY(0) scale(1);
+}
+:root body .home-search-field.is-closing {
+  transform: translateY(-6px) scale(0.975);
+  pointer-events: none;
+}
+:root body .home-search-field svg {
+  transition: transform 200ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)), color 180ms ease;
+}
+:root body .home-search-field:active {
+  transform: scale(0.99);
+}
+:root body .home-search-collapse.is-open .home-search-field:focus-within {
+  transform: translateY(-1px) scale(1.008);
+  border-color: var(--ink-green, #3f5b4b);
+  box-shadow: 0 6px 18px rgba(63, 91, 75, 0.14), 0 0 0 3px rgba(63, 91, 75, 0.12);
+}
+:root body .home-search-field:focus-within svg {
+  color: var(--ink-green, #3f5b4b);
+  transform: scale(1.08);
+}
+:root[data-theme="dark"] body .home-search-collapse.is-open .home-search-field:focus-within,
+:root[data-theme="amoled"] body .home-search-collapse.is-open .home-search-field:focus-within {
+  border-color: #79ab99;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 0 3px rgba(121, 171, 153, 0.18);
+}
+:root[data-theme="dark"] body .home-search-field:focus-within svg,
+:root[data-theme="amoled"] body .home-search-field:focus-within svg {
+  color: #8ec5b2;
+}
+:root body #homeSortToolbar #btnToggleInventorySearch svg {
+  transition: transform 220ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
+}
+:root body #homeSortToolbar #btnToggleInventorySearch[aria-expanded="true"] svg {
+  transform: scale(1.08) rotate(-8deg);
+}
+
+/* Corresponding gentle card response when search opens/closes */
+:root body #itemsGrid.home-search-push-in .ios-item-card {
+  animation: homeCardSearchPush 260ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)) both;
+}
+:root body #itemsGrid.home-search-pull-up .ios-item-card {
+  animation: homeCardSearchPull 240ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)) both;
+}
+:root body #itemsGrid.home-search-push-in .ios-item-card:nth-child(n+3),
+:root body #itemsGrid.home-search-pull-up .ios-item-card:nth-child(n+3) {
+  animation-delay: 24ms;
+}
+:root body #itemsGrid.home-search-push-in .ios-item-card:nth-child(n+5),
+:root body #itemsGrid.home-search-pull-up .ios-item-card:nth-child(n+5) {
+  animation-delay: 48ms;
+}
+@keyframes homeCardSearchPush {
+  0% { transform: translateY(-5px) scale(0.992); opacity: 0.9; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes homeCardSearchPull {
+  0% { transform: translateY(4px) scale(0.994); opacity: 0.92; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+/* Group Settings Modal (#customCategoryModal & #editCategoryModal) Item Animations */
+#customCategoryModal .category-create-card {
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 200ms ease;
+}
+#customCategoryModal .category-create-card > summary {
+  transition: opacity 150ms ease, transform 150ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
+}
+#customCategoryModal .category-create-card > summary:active {
+  transform: scale(0.985);
+}
+#customCategoryModal .category-create-card[open] > *:not(summary) {
+  animation: catDetailReveal 230ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)) both;
+}
+@keyframes catDetailReveal {
+  0% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+#customCategoryModal .cat-manage-item {
+  transition: transform 180ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)),
+              background-color 180ms ease,
+              border-color 180ms ease,
+              box-shadow 180ms ease,
+              opacity 180ms ease;
+  animation: catManageItemIn 220ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)) both;
+}
+#customCategoryModal .cat-manage-item:nth-child(1) { animation-delay: 0ms; }
+#customCategoryModal .cat-manage-item:nth-child(2) { animation-delay: 18ms; }
+#customCategoryModal .cat-manage-item:nth-child(3) { animation-delay: 36ms; }
+#customCategoryModal .cat-manage-item:nth-child(4) { animation-delay: 54ms; }
+#customCategoryModal .cat-manage-item:nth-child(5) { animation-delay: 72ms; }
+#customCategoryModal .cat-manage-item:nth-child(6) { animation-delay: 90ms; }
+#customCategoryModal .cat-manage-item:nth-child(7) { animation-delay: 108ms; }
+#customCategoryModal .cat-manage-item:nth-child(8) { animation-delay: 126ms; }
+#customCategoryModal .cat-manage-item:nth-child(n+9) { animation-delay: 140ms; }
+#customCategoryModal .cat-manage-item:active {
+  transform: scale(0.988);
+}
+@keyframes catManageItemIn {
+  0% { opacity: 0; transform: translateY(7px) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+#customCategoryModal .btn-edit-cat,
+#customCategoryModal .quick-emoji-btn,
+#editCategoryModal .quick-emoji-btn,
+#customCategoryModal .category-reorder-actions button,
+#customCategoryModal #btnSaveNewCategory,
+#customCategoryModal #btnResetDefaultCategories {
+  transition: transform 160ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)),
+              background-color 160ms ease,
+              border-color 160ms ease,
+              color 160ms ease,
+              box-shadow 160ms ease;
+}
+#customCategoryModal .btn-edit-cat:active,
+#customCategoryModal .quick-emoji-btn:active,
+#editCategoryModal .quick-emoji-btn:active,
+#customCategoryModal .category-reorder-actions button:active,
+#customCategoryModal #btnSaveNewCategory:active,
+#customCategoryModal #btnResetDefaultCategories:active {
+  transform: scale(0.94);
+}
+#customCategoryModal .category-reorder-actions:not([hidden]) {
+  animation: catDetailReveal 180ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)) both;
+}
+
+/* Smooth Card Entrance on Filter/Category Change */
+:root body #itemsGrid.home-list-transitioning .ios-item-card {
+  animation: homeCardReveal 210ms var(--motion-ease, cubic-bezier(.22,.72,.18,1)) both;
+}
+@keyframes homeCardReveal {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Empty State Add Pending Button */
+:root body #btnAddPendingEmpty[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 350px) {
+  :root body .home-category-bar {
+    gap: 6px;
+  }
+  :root body .home-category-bar #categoryChipRow .category-chip {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 12.2px;
+  }
+  :root body .btn-group-settings-gear {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root body .btn-add-pending-quick,
+  :root body #statusNoticeCard.notice-mode-swap,
+  :root body .home-category-bar #categoryChipRow .category-chip,
+  :root body .btn-group-settings-gear,
+  :root body .btn-group-settings-gear svg,
+  :root body #homeSortToolbar #btnToggleInventorySearch,
+  :root body #homeSortToolbar #btnToggleInventorySearch svg,
+  :root body .home-search-collapse,
+  :root body .home-search-field,
+  :root body .home-search-field svg,
+  :root body #itemsGrid.home-list-transitioning .ios-item-card,
+  :root body #itemsGrid.home-search-push-in .ios-item-card,
+  :root body #itemsGrid.home-search-pull-up .ios-item-card,
+  #customCategoryModal .category-create-card,
+  #customCategoryModal .category-create-card > summary,
+  #customCategoryModal .category-create-card[open] > *:not(summary),
+  #customCategoryModal .cat-manage-item,
+  #customCategoryModal .btn-edit-cat,
+  #customCategoryModal .quick-emoji-btn,
+  #editCategoryModal .quick-emoji-btn,
+  #customCategoryModal .category-reorder-actions,
+  #customCategoryModal .category-reorder-actions button {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Keep pending card dates crisp on a single line inside 2-column home grid */
+:root body #itemsGrid .pending-date-grid {
+  gap: 6px;
+}
+:root body #itemsGrid .pending-date-grid strong {
+  font-size: 0.78rem;
+  white-space: nowrap;
 }

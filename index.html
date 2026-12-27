@@ -3,10 +3,95 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-T7xCq2yeCbsdpEqmaXl/t+5S7ViiuC3PVLo2PxxZXpc=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-z+tDbYG5v01GUGAxMr1CgcGPIsu17qs3ti7QcnZUY1M=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-raQewCPuhvf8WEyY6eWL8If5CgTHXWvrUACwomo6sDY=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-vtmbFJJKxZwijpgwxJffJPBi0jaSGAZ8t9C76tScVSU=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
+    (function () {
+      const rootEl = document.documentElement;
+      try {
+        const pref = localStorage.getItem('lifespan_tracker_theme');
+        const resolved = pref === 'auto'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'amoled' : 'light')
+          : (['dark', 'amoled', 'light'].includes(pref) ? pref : 'light');
+        rootEl.setAttribute('data-theme', resolved);
+        rootEl.dataset.themePref = ['dark', 'amoled', 'light', 'auto'].includes(pref) ? pref : 'light';
+      } catch {}
+      rootEl.dataset.appBoot = 'loading';
+
+      const bootStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      const minDisplayMs = reducedMotion ? 0 : 420;
+      const maxWaitMs = 2600;
+      const state = { dom: false, app: false, modules: false, fonts: false, windowLoad: false };
+      let progress = 0.14;
+      let finished = false;
+      let revealTimer = 0;
+
+      const applyProgress = (val) => {
+        progress = Math.max(progress, Math.min(1, val));
+        const splash = document.getElementById('appBootSplash');
+        if (splash) splash.style.setProperty('--boot-progress', progress.toFixed(3));
+      };
+
+      const startReveal = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(safetyTimer);
+        applyProgress(1);
+        const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        const elapsed = now - bootStart;
+        const holdMs = Math.max(0, minDisplayMs - elapsed) + (reducedMotion ? 0 : 150);
+        revealTimer = setTimeout(() => {
+          rootEl.dataset.appBoot = 'revealing';
+          setTimeout(() => {
+            rootEl.dataset.appBoot = 'ready';
+            document.getElementById('appBootSplash')?.remove();
+          }, reducedMotion ? 40 : 480);
+        }, holdMs);
+      };
+
+      const computeProgress = () => {
+        let p = 0.16;
+        if (state.dom) p += 0.18;
+        if (state.app) p += 0.28;
+        if (state.modules) p += 0.16;
+        if (state.windowLoad) p += 0.10;
+        if (state.fonts) p += 0.12;
+        applyProgress(Math.min(0.96, p));
+        if (state.app && state.modules && state.fonts && (state.windowLoad || document.readyState === 'complete')) {
+          startReveal();
+        }
+      };
+
+      const mark = (key) => {
+        if (!key || state[key]) return;
+        state[key] = true;
+        computeProgress();
+      };
+
+      const safetyTimer = setTimeout(startReveal, maxWaitMs);
+
+      if (document.readyState === 'complete') {
+        state.dom = true;
+        state.windowLoad = true;
+      } else {
+        document.addEventListener('DOMContentLoaded', () => mark('dom'), { once: true });
+        window.addEventListener('load', () => mark('windowLoad'), { once: true });
+      }
+
+      if (document.fonts && document.fonts.ready) {
+        Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => setTimeout(resolve, 1400))
+        ]).then(() => mark('fonts')).catch(() => mark('fonts'));
+      } else {
+        state.fonts = true;
+      }
+
+      window.__appBoot = { mark, setProgress: applyProgress, finish: startReveal };
+    })();
+
     if (/Android/i.test(navigator.userAgent)) {
       const rootEl = document.documentElement;
       rootEl.dataset.platform = 'android';
@@ -109,11 +194,6 @@
         nativeInsetState = state || null;
         if (state && state.vendor === 'sony') {
           rootEl.dataset.androidVendor = 'sony';
-          try {
-            if (!localStorage.getItem('lifespan_screen_fit') && typeof window.__applyDefaultScreenFit === 'function') {
-              window.__applyDefaultScreenFit();
-            }
-          } catch {}
         }
         updateAndroidViewport();
       };
@@ -144,8 +224,203 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=2.2.0">
-    <script src="icons.js?v=2.2.0"></script>
+  <link rel="preload" href="./jf-openhuninn-2.1.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="style.css?v=2.2.1" as="style">
+  <link rel="preload" href="theme-overrides.css?v=2.2.1" as="style">
+  <link rel="preload" href="features-110.css?v=2.2.1" as="style">
+  <link rel="preload" href="features-110.js?v=2.2.1" as="script">
+  <link rel="preload" href="botanical.js?v=2.2.1" as="script">
+  <link rel="preload" href="trips.js?v=2.2.1" as="script">
+  <style id="bootSplashStyle">
+    .boot-splash {
+      --boot-progress: 0.14;
+      --boot-bg: linear-gradient(180deg, #e3ebdc 0%, #e8eee2 22%, #eef1e8 42%, #f3efe6 72%, #f3efe6 100%);
+      --boot-ink: #3f6859;
+      --boot-title: #2d2a26;
+      --boot-sub: #7d756d;
+      --boot-halo: rgba(82, 121, 111, 0.11);
+      --boot-track: rgba(82, 121, 111, 0.16);
+      --boot-fill: #52796f;
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--boot-bg);
+      opacity: 1;
+      transform: scale(1);
+      will-change: opacity, transform;
+    }
+
+    [data-theme="dark"] .boot-splash {
+      --boot-bg: #121212;
+      --boot-ink: #84b4a3;
+      --boot-title: #f3f1ed;
+      --boot-sub: #94989e;
+      --boot-halo: rgba(132, 180, 163, 0.12);
+      --boot-track: rgba(132, 180, 163, 0.18);
+      --boot-fill: #79ab99;
+    }
+
+    [data-theme="amoled"] .boot-splash {
+      --boot-bg: #000000;
+      --boot-ink: #84b4a3;
+      --boot-title: #ffffff;
+      --boot-sub: #9a9fa6;
+      --boot-halo: rgba(132, 180, 163, 0.13);
+      --boot-track: rgba(132, 180, 163, 0.2);
+      --boot-fill: #79ab99;
+    }
+
+    .boot-splash-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 24px;
+      user-select: none;
+    }
+
+    .boot-plant-stage {
+      position: relative;
+      width: 84px;
+      height: 84px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+      color: var(--boot-ink);
+    }
+
+    .boot-plant-halo {
+      position: absolute;
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: var(--boot-halo);
+      animation: bootHaloPulse 2.4s ease-in-out infinite;
+    }
+
+    .boot-plant-svg {
+      position: relative;
+      width: 74px;
+      height: 74px;
+      overflow: visible;
+      transform-origin: 40px 61px;
+      animation: bootPlantBreathe 2.6s ease-in-out infinite;
+    }
+
+    .boot-leaf-left {
+      transform-origin: 40px 44px;
+      animation: bootLeafLeft 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .boot-leaf-right {
+      transform-origin: 40px 36px;
+      animation: bootLeafRight 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+    }
+
+    .boot-brand-title {
+      font-family: 'jf-openhuninn', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 1.06rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      padding-left: 0.16em;
+      color: var(--boot-title);
+      line-height: 1.3;
+    }
+
+    .boot-brand-subtitle {
+      font-family: 'jf-openhuninn', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 0.76rem;
+      letter-spacing: 0.08em;
+      color: var(--boot-sub);
+      margin-top: -4px;
+      margin-bottom: 10px;
+    }
+
+    .boot-progress-track {
+      width: 148px;
+      height: 3.5px;
+      border-radius: 999px;
+      background: var(--boot-track);
+      overflow: hidden;
+    }
+
+    .boot-progress-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--boot-fill);
+      transform-origin: left center;
+      transform: scaleX(var(--boot-progress, 0.14));
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    html[data-app-boot="loading"] .ios-app-container {
+      opacity: 0;
+    }
+
+    html[data-app-boot="loading"] .ios-header,
+    html[data-app-boot="loading"] .ios-main {
+      transform: translateY(10px);
+    }
+
+    html[data-app-boot="revealing"] .ios-app-container {
+      opacity: 1;
+      transition: opacity 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-app-boot="revealing"] .ios-header,
+    html[data-app-boot="revealing"] .ios-main {
+      transform: translateY(0);
+      transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-app-boot="revealing"] #appBootSplash {
+      opacity: 0;
+      transform: scale(1.028);
+      pointer-events: none;
+      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes bootHaloPulse {
+      0%, 100% { transform: scale(0.95); opacity: 0.72; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+
+    @keyframes bootPlantBreathe {
+      0%, 100% { transform: scale(0.985) rotate(-0.8deg); }
+      50% { transform: scale(1.025) rotate(0.8deg); }
+    }
+
+    @keyframes bootLeafLeft {
+      0% { opacity: 0; transform: scale(0.65) rotate(14deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+
+    @keyframes bootLeafRight {
+      0% { opacity: 0; transform: scale(0.65) rotate(-14deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .boot-plant-halo,
+      .boot-plant-svg,
+      .boot-leaf-left,
+      .boot-leaf-right {
+        animation: none;
+      }
+      html[data-app-boot="loading"] .ios-header,
+      html[data-app-boot="loading"] .ios-main {
+        transform: none;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="style.css?v=2.2.1">
+    <script src="icons.js?v=2.2.1"></script>
   <style>
     /* Flat icon system: consistent silhouettes, no gradients, highlights or shadows. */
     .flat-item-icon {
@@ -730,24 +1005,24 @@
     }
 
     /* Inactive panels preserve card layout; height is cleanly bounded via viewport without reflow thrashing */
-    #pendingItemsGrid .pending-card {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card {
       min-height: 0;
       margin: 0;
       padding: var(--item-card-inset, 14px) var(--item-card-inset, 14px) 10px;
       cursor: pointer;
     }
 
-    #pendingItemsGrid .card-top-row {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card .card-top-row {
       margin-bottom: 8px;
     }
 
-    #pendingItemsGrid .card-category-tag {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card .card-category-tag {
       max-width: 65%;
       white-space: normal;
       text-align: right;
     }
 
-    #pendingItemsGrid .card-item-title {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card .card-item-title {
       margin: 0 0 8px;
       font-size: 1.1rem;
     }
@@ -868,24 +1143,24 @@
       background: var(--ios-bg);
     }
 
-    #pendingItemsGrid .pending-card {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card {
       padding: var(--item-card-inset, 14px) var(--item-card-inset, 14px) 10px;
     }
 
-    #pendingItemsGrid .card-top-row {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card .card-top-row {
       margin-bottom: 5px;
     }
 
-    #pendingItemsGrid .card-item-title {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-card .card-item-title {
       margin-bottom: 5px;
     }
 
-    #pendingItemsGrid .pending-date-grid {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-date-grid {
       padding: 6px 0;
       gap: 8px;
     }
 
-    #pendingItemsGrid .pending-date-grid span {
+    :is(#itemsGrid, #pendingItemsGrid) .pending-date-grid span {
       margin-bottom: 3px;
     }
   </style>
@@ -1123,7 +1398,7 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="theme-overrides.css?v=2.2.0">
+  <link rel="stylesheet" href="theme-overrides.css?v=2.2.1">
   <style>
     [data-theme="light"] body {
       background-color: #f3efe6;
@@ -1135,6 +1410,25 @@
 </head>
 
 <body>
+  <div id="appBootSplash" class="boot-splash" role="status" aria-live="polite" aria-label="期效管家載入中">
+    <div class="boot-splash-inner">
+      <div class="boot-plant-stage" aria-hidden="true">
+        <div class="boot-plant-halo"></div>
+        <svg class="boot-plant-svg" viewBox="0 0 80 80" fill="none">
+          <path d="M24 62 H56" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.32" />
+          <path d="M40 61 C40 49 40.5 39 40 27" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          <path class="boot-leaf-left" d="M40 44 C31 43 24 37 23 28 C32 28 39 34 40 44 Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          <path class="boot-leaf-right" d="M40 36 C49 35 56 29 57 20 C48 20 41 26 40 36 Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          <circle cx="40" cy="21" r="2.1" fill="currentColor" opacity="0.55" />
+        </svg>
+      </div>
+      <div class="boot-brand-title">期效管家</div>
+      <div class="boot-brand-subtitle">把日子，照顧好。</div>
+      <div class="boot-progress-track" aria-hidden="true">
+        <div class="boot-progress-fill" id="bootProgressFill"></div>
+      </div>
+    </div>
+  </div>
   <div class="ios-app-container">
     <!-- Top Header -->
     <header class="ios-header">
@@ -1235,7 +1529,7 @@
               </button>
             </section>
             <div class="home-overview-frame">
-              <!-- Home Filter Buttons Bar (全部 / 將到期 / 已過期) -->
+              <!-- Home Filter Buttons Bar (全部 / 將到期 / 已過期 / 待用) -->
               <section class="home-filter-buttons-row" id="segmentedPillsBar">
                 <button type="button" class="home-filter-btn active" data-filter="all" id="pillAll">
                   <span class="filter-btn-text">全部</span>
@@ -1251,9 +1545,14 @@
                   <span class="filter-btn-badge expired" id="pillCountExpired"><span
                       class="filter-btn-badge-value">0</span></span>
                 </button>
+                <button type="button" class="home-filter-btn" data-filter="pending" id="pillPending">
+                  <span class="filter-btn-text">待用</span>
+                  <span class="filter-btn-badge pending" id="pillCountPending"><span
+                      class="filter-btn-badge-value">0</span></span>
+                </button>
               </section>
 
-              <!-- Status Notice Card (提醒欄：顯示週期、即將到期與已過期通知，不可點擊) -->
+              <!-- Status Notice Card (提醒欄：顯示週期、即將到期、已過期或待用通知) -->
               <section class="status-notice-card" id="statusNoticeCard">
                 <div class="notice-top-row notice-left-group" id="noticeTopRow">
                   <div class="notice-icon-wrapper" id="noticeIconWrapper">
@@ -1268,6 +1567,8 @@
                   </div>
                 </div>
                 <div class="notice-right-actions" id="noticeRightActions">
+                  <button type="button" class="btn-add-pending-quick" id="btnAddPendingQuick" hidden
+                    title="新增待用物品" aria-label="新增待用物品">＋ 待用</button>
                   <button type="button" class="btn-clean-expired" id="btnCleanExpired" style="display:none;"
                     title="刪除過期項目並移至最近刪除" aria-label="刪除過期">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -1286,14 +1587,58 @@
 
             </div>
 
-            <!-- Home Sort Toolbar (彈出式菜單) -->
+            <!-- Home Category Chips Row + Fixed Gear Button (群組設定) -->
+            <section class="home-category-bar" id="homeCategoryBar" aria-label="物品分類篩選">
+              <div class="home-category-scroll-wrap">
+                <div class="category-chip-row" id="categoryChipRow">
+                  <!-- Populated dynamically with All + Groups -->
+                </div>
+              </div>
+              <button type="button" class="btn-group-settings-gear" id="btnOpenGroupSettings" title="群組設定"
+                aria-label="群組設定">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path
+                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+                  </path>
+                </svg>
+              </button>
+            </section>
+
+            <!-- Home Sort & Search Toolbar -->
             <div class="home-sort-toolbar" id="homeSortToolbar">
               <span class="sort-toolbar-count" id="sortToolbarCount">共 0 項物品</span>
-              <button type="button" class="btn-sort-menu-trigger" id="btnOpenCustomSort" title="選擇排序方式與自訂物品順序">
-                <span class="sort-trigger-icon">⇅</span>
-                <span class="sort-trigger-label" id="sortPillLabel">到期日 升冪</span>
-                <span class="sort-trigger-chevron">▾</span>
-              </button>
+              <div class="home-sort-toolbar-actions">
+                <button type="button" id="btnToggleInventorySearch" aria-label="搜尋物品" aria-expanded="false"
+                  aria-controls="inventorySearchField" title="搜尋物品"><svg width="18" height="18" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <circle cx="10.5" cy="10.5" r="7.5" />
+                    <path d="m16 16 5 5" />
+                  </svg></button>
+                <button type="button" class="btn-sort-menu-trigger" id="btnOpenCustomSort" title="選擇排序方式與自訂物品順序">
+                  <span class="sort-trigger-icon">⇅</span>
+                  <span class="sort-trigger-label" id="sortPillLabel">到期日 升冪</span>
+                  <span class="sort-trigger-chevron">▾</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Collapsible Home Search Field (grid-rows wrapper smoothly glides cards below) -->
+            <div class="home-search-collapse" id="homeSearchCollapse">
+              <div class="home-search-collapse-inner">
+                <div class="ios-search-field home-search-field" id="inventorySearchField" hidden>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="text" id="inventorySearch" aria-label="搜尋物品" placeholder="搜尋物品名稱、品牌或地點...">
+                  <button type="button" id="btnClearInventorySearch" class="btn-clear-search" style="display:none;"
+                    aria-label="清除搜尋">✕</button>
+                </div>
+              </div>
             </div>
 
             <div class="items-compact-grid" id="itemsGrid">
@@ -1302,7 +1647,7 @@
 
             <!-- Home Empty State -->
             <div class="ios-empty-view" id="emptyState" style="display:none;">
-              <div class="empty-icon-circle">
+              <div class="empty-icon-circle" id="homeEmptyIcon">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <circle cx="12" cy="12" r="10"></circle>
                   <path d="M12 8v4"></path>
@@ -1311,93 +1656,25 @@
               </div>
               <h3 id="emptyTitle">目前沒有物品</h3>
               <p id="emptyDesc">點擊右上角的「＋」開始記錄生活中的物品使用期限！</p>
-            </div>
-          </div>
-
-          <!-- View Panel 2: 物品分類 (群組頁面) -->
-          <div class="view-panel" id="viewPanelInventory" inert>
-            <!-- Search & Group Bar -->
-            <section class="inventory-controls" id="inventoryControls">
-              <div class="ios-search-field" id="inventorySearchField" hidden>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <input type="text" id="inventorySearch" aria-label="搜尋物品" placeholder="搜尋物品名稱、品牌或地點...">
-                <button id="btnClearInventorySearch" class="btn-clear-search" style="display:none;">✕</button>
-              </div>
-
-              <!-- Group Action Bar (只保留群組設定、加入物品按鈕，改至物品分類選項滑動菜單上方) -->
-              <div class="category-action-bar" id="categoryActionBar">
-                <div class="category-action-buttons-group">
-                  <button type="button" class="btn-group-settings-main" id="btnOpenGroupSettings" title="群組設定與分頁管理">
-                    <span>群組設定</span>
-                  </button>
-                  <button type="button" class="btn-add-items-to-cat" id="btnAddItemsToCurrentCategory"
-                    title="自由選擇物品加入此群組">
-                    <span class="btn-add-cat-icon">＋</span>
-                    <span>加入物品</span>
-                  </button>
-                  <button type="button" id="btnToggleInventorySearch" aria-label="搜尋物品" aria-expanded="false"
-                    aria-controls="inventorySearchField"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                      stroke="currentColor" stroke-width="2">
-                      <circle cx="10.5" cy="10.5" r="7.5" />
-                      <path d="m16 16 5 5" />
-                    </svg></button>
-                </div>
-              </div>
-
-              <!-- Category Chips Row (全寬橫向滑動) -->
-              <div class="category-chip-row" id="categoryChipRow">
-                <!-- Populated dynamically with Groups -->
-              </div>
-            </section>
-
-            <!-- Inventory Sort Toolbar (彈出式菜單) -->
-            <div class="home-sort-toolbar" id="inventorySortToolbar">
-              <span class="sort-toolbar-count" id="inventorySortToolbarCount">車輛 共 1 項物品</span>
-              <button type="button" class="btn-sort-menu-trigger" id="btnOpenInventorySort" title="選擇排序方式與自訂物品順序">
-                <span class="sort-trigger-icon">⇅</span>
-                <span class="sort-trigger-label" id="inventorySortPillLabel">到期日 升冪</span>
-                <span class="sort-trigger-chevron">▾</span>
-              </button>
-            </div>
-
-            <div class="items-compact-grid" id="inventoryItemsGrid">
-              <!-- Populated by JS -->
-            </div>
-
-            <!-- Inventory Empty State -->
-            <div class="ios-empty-view" id="emptyStateInventory" style="display:none;">
-              <div class="empty-icon-circle">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <path d="M12 8v4"></path>
-                  <path d="M12 16h.01"></path>
-                </svg>
-              </div>
-              <h3 id="emptyTitleInventory">此群組目前沒有物品</h3>
-              <p id="emptyDescInventory">您可以從現有物品中勾選加入，或點擊右上角的「＋」新增！</p>
-              <button type="button" class="btn-empty-add-to-cat" id="btnEmptyAddItemsToCat" style="display:none;">
-                ＋ 立即加入物品至此群組
+              <button type="button" class="btn-empty-add-to-cat" id="btnAddPendingEmpty" hidden>
+                ＋ 新增待用物品
               </button>
             </div>
           </div>
 
-          <div class="view-panel" id="viewPanelPending" inert>
-            <section class="pending-intro">
-              <h2>待用物品 <span id="pendingCount">0</span></h2>
-              <p>暫存物品，啟用時移回主頁。</p>
-            </section>
-            <div class="items-compact-grid" id="pendingItemsGrid"></div>
-            <div class="ios-empty-view" id="pendingEmpty"><button type="button" class="empty-icon-circle"
-                id="btnAddPendingEmpty" aria-label="新增待用物品">＋</button>
-              <h3>尚無待用物品</h3>
-              <p>點擊「＋」新增物品，啟用時開始計算。</p>
-            </div>
-          </div>
           <div class="view-panel" id="viewPanelShared" inert>
             <div class="shared-page-header">
+              <div class="shared-invite-banner-wrap is-collapsed" id="sharedInviteBannerWrap" hidden aria-live="polite">
+                <div class="shared-invite-banner-inner">
+                  <div class="shared-invite-banner" id="sharedInviteBanner">
+                    <div class="shared-invite-banner-copy">
+                      <span id="sharedInviteBannerTitle">你有新的好友或空間邀請</span>
+                      <span class="shared-invite-banner-sub" id="sharedInviteBannerSub">點擊查看並一鍵加入</span>
+                    </div>
+                    <button type="button" class="friends-btn-primary friends-pressable" id="btnSharedInviteBannerView">查看</button>
+                  </div>
+                </div>
+              </div>
               <section class="journal-heading shared-heading has-botanical-bg" id="sharedJournalHeading"
                 aria-label="共享生活手帳">
                 <div role="button" tabindex="0" class="journal-botanical-bg" id="sharedBotanicalBg"
@@ -1490,7 +1767,7 @@
       </div>
     </main>
 
-    <!-- Bottom Floating Island Dock (Navigation Bar) -->
+    <!-- Bottom Floating Island Dock (Navigation Bar: 3 Tabs) -->
     <nav class="floating-island-dock" role="navigation" aria-label="底部導航">
       <button class="dock-tab active" id="dockTabToday" data-tab="today">
         <div class="dock-icon">
@@ -1502,23 +1779,8 @@
         </div>
         <span class="dock-label">主頁</span>
       </button>
-
-      <button class="dock-tab" id="dockTabInventory" data-tab="inventory">
-        <div class="dock-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2z"></path>
-          </svg>
-        </div>
-        <span class="dock-label">物品分類</span>
-      </button>
-      <button class="dock-tab" id="dockTabPending" data-tab="pending">
-        <div class="dock-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="2">
-            <path d="M3 8h18v13H3zM2 3h20v5H2zM9 12h6" />
-          </svg></div><span class="dock-label">待用物品</span>
-      </button>
       <button class="dock-tab" id="dockTabShared" data-tab="shared">
+        <span class="dock-invite-dot" id="dockSharedInviteDot" hidden aria-hidden="true"></span>
         <div class="dock-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="9" cy="7" r="3" />
@@ -2132,7 +2394,6 @@
             <div class="screen-fit-select-wrap">
               <select id="selectScreenFit" class="screen-fit-select" title="選擇視窗寬度與比例">
                 <option value="standard">標準手機</option>
-                <option value="sony">Sony Xperia (21:9)</option>
                 <option value="plus" selected>大螢幕</option>
                 <option value="tablet">平板寬幅</option>
                 <option value="full">滿版自適應</option>
@@ -2333,7 +2594,7 @@
 
         <!-- Bottom Left Version Badge (設置裡的左下角版本號碼) -->
         <div class="settings-version-wrap">
-          <span class="app-version-badge settings-version-badge" id="appVersionBadge">v2.2</span>
+          <span class="app-version-badge settings-version-badge" id="appVersionBadge">v2.2.1</span>
         </div>
 
         <!-- Extra bottom clearance to prevent bottom card frame from clipping text -->
@@ -3874,19 +4135,19 @@
     */
 
   </script>
-  <link rel="stylesheet" href="features-110.css?v=2.2.0">
-  <link rel="stylesheet" href="multi-select.css?v=2.2.0">
-  <link rel="stylesheet" href="leaflet.min.css?v=2.2.0">
-  <link rel="stylesheet" href="trips.css?v=2.2.0">
-  <script src="lifecycle.js?v=2.2.0"></script>
-  <script src="botanical.js?v=2.2.0"></script>
-  <script src="features-110.js?v=2.2.0"></script>
-  <script src="image-viewer.js?v=2.2.0"></script>
-  <script src="multi-select.js?v=2.2.0"></script>
-  <script src="leaflet.min.js?v=2.2.0"></script>
-  <script src="trips.js?v=2.2.0"></script>
-  <script src="google-auth.js?v=2.2.0"></script>
-  <script src="sheet-gestures.js?v=2.2.0"></script>
+  <link rel="stylesheet" href="features-110.css?v=2.2.1">
+  <link rel="stylesheet" href="multi-select.css?v=2.2.1">
+  <link rel="stylesheet" href="leaflet.min.css?v=2.2.1">
+  <link rel="stylesheet" href="trips.css?v=2.2.1">
+  <script src="lifecycle.js?v=2.2.1"></script>
+  <script src="botanical.js?v=2.2.1"></script>
+  <script src="features-110.js?v=2.2.1"></script>
+  <script src="image-viewer.js?v=2.2.1"></script>
+  <script src="multi-select.js?v=2.2.1"></script>
+  <script src="leaflet.min.js?v=2.2.1"></script>
+  <script src="trips.js?v=2.2.1"></script>
+  <script src="google-auth.js?v=2.2.1"></script>
+  <script src="sheet-gestures.js?v=2.2.1"></script>
   <script id="appLogicInline">
     const { bindSheetDrag, animateModalClose, containModalScroll } = window.SheetGestures || {
       bindSheetDrag() { },
@@ -4742,10 +5003,8 @@
         populateCategorySelect();
         populateFirstPageCategorySelect();
         renderCategoryManageList();
-        if (currentNavTab === 'inventory') {
-          renderCards();
-        }
-        showToast(`⭐️ 已將「${allCats[catKey].label}」設為第一頁預設分類！`);
+        renderCards();
+        showToast(`⭐️ 已將「${allCats[catKey].label}」設為預設優先分類！`);
       }
 
       // 細項配置字典 (SUB_CATEGORY_CONFIG)
@@ -4860,9 +5119,9 @@
       // 2. 狀態管理
       // ==========================================
       let items = [];
-      let currentNavTab = 'today'; // 'today' 或 'inventory'
-      let currentPillFilter = 'all'; // 'all', 'urgent', 'expired'
-      let currentCategoryChip = 'vehicle';
+      let currentNavTab = 'today'; // 'today' | 'shared' | 'trips'
+      let currentPillFilter = 'all'; // 'all', 'urgent', 'expired', 'pending'
+      let currentCategoryChip = 'all'; // 'all' 或分類 key
       let currentSortMode = localStorage.getItem(HOME_SORT_KEY) || 'expiry_asc';
       let searchQuery = '';
       let activeSheetItemId = null;
@@ -4924,26 +5183,17 @@
       const SCREEN_FIT_KEY = 'lifespan_screen_fit';
       const SCREEN_FIT_LABELS = {
         standard: '標準手機',
-        sony: 'Sony Xperia (21:9)',
         plus: '大螢幕',
         tablet: '平板寬幅',
         full: '滿版自適應'
       };
 
       function getDefaultScreenFit() {
-        const d = document.documentElement;
-        const ua = navigator.userAgent || '';
-        const minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
-        const maxSide = Math.max(window.innerWidth || 0, window.innerHeight || 0);
-        const isTall21x9 = minSide > 0 && minSide <= 420 && (maxSide / minSide) >= 2.05;
-        if (d.dataset.androidVendor === 'sony' || /Sony|Xperia|XQ-|SO-\d|SOG\d/i.test(ua) || (d.dataset.platform === 'android' && isTall21x9)) {
-          return 'sony';
-        }
         return 'plus';
       }
 
       function setScreenFit(fitMode, save = true) {
-        const validModes = ['standard', 'sony', 'plus', 'tablet', 'full'];
+        const validModes = ['standard', 'plus', 'tablet', 'full'];
         const mode = validModes.includes(fitMode) ? fitMode : getDefaultScreenFit();
         document.documentElement.setAttribute('data-screen-fit', mode);
         const compactList = mode === 'tablet';
@@ -4959,11 +5209,6 @@
         }
         window.expiry110?.refresh?.();
       }
-      window.__applyDefaultScreenFit = () => {
-        if (!localStorage.getItem(SCREEN_FIT_KEY)) {
-          setScreenFit(getDefaultScreenFit(), false);
-        }
-      };
 
       // 新增/編輯 Modal 暫存狀態
       let currentModalMode = 'expiry'; // 'expiry' 或 'elapsed'
@@ -6155,6 +6400,7 @@
       const pillCountAll = document.getElementById('pillCountAll');
       const pillCountUrgent = document.getElementById('pillCountUrgent');
       const pillCountExpired = document.getElementById('pillCountExpired');
+      const pillCountPending = document.getElementById('pillCountPending');
 
       const itemsGrid = document.getElementById('itemsGrid');
       const emptyState = document.getElementById('emptyState');
@@ -6236,41 +6482,38 @@
       }
       window.renderItemIconHtml = renderItemIconHtml;
 
-      function renderPendingItems() {
-        const grid = document.getElementById('pendingItemsGrid');
-        const waiting = items.filter(isPending);
-        document.getElementById('pendingCount').textContent = waiting.length;
-        document.getElementById('pendingEmpty').hidden = waiting.length > 0;
-        grid.replaceChildren();
-        waiting.forEach(item => {
-          const card = document.createElement('article');
-          card.className = 'ios-item-card pending-card';
-          card.dataset.id = item.id;
+      function createPendingCardElement(item) {
+        const card = document.createElement('article');
+        card.className = 'ios-item-card pending-card';
+        card.dataset.id = item.id;
 
-          const catLabel = item.subCategory ? `${getCategoryShortLabel(item.category)} · ${item.subCategory}` : getCategoryShortLabel(item.category);
-          const iconContent = renderItemIconHtml(item);
+        const catLabel = item.subCategory ? `${getCategoryShortLabel(item.category)} · ${item.subCategory}` : getCategoryShortLabel(item.category);
+        const iconContent = renderItemIconHtml(item);
 
-          card.innerHTML = `
+        card.innerHTML = `
         <div class="card-top-row"><div class="card-icon-box">${iconContent}</div><span class="card-category-tag">${escapeHtml(catLabel)}</span></div>
         <div class="card-item-title">${escapeHtml(item.name || '未命名物品')}</div>
         <div class="pending-date-grid"><div><span>預定開始</span><strong>${escapeHtml(item.plannedStartDate || '尚未設定')}</strong></div><div><span>到期日期</span><strong>${escapeHtml(item.endDate || '尚未設定')}${item.endDate && item.endDate < getTodayString() ? ' · 已過期' : ''}</strong></div></div>
         ${typeof item.notes === 'string' && item.notes.trim() ? `<div class="pending-card-notes">${escapeHtml(item.notes.trim())}</div>` : ''}`;
-          card.tabIndex = 0; card.setAttribute('role', 'button'); card.setAttribute('aria-label', '管理待用物品 ' + (item.name || '未命名物品'));
-          card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openActionSheet(item.id); } });
+        card.tabIndex = 0; card.setAttribute('role', 'button'); card.setAttribute('aria-label', '管理待用物品 ' + (item.name || '未命名物品'));
+        card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openActionSheet(item.id); } });
 
-          bindItemCardActivation(card, item.id);
-          grid.appendChild(card);
-        });
+        bindItemCardActivation(card, item.id);
+        return card;
+      }
+
+      function renderPendingItems() {
+        const waitingCount = Array.isArray(items) ? items.filter(isPending).length : 0;
+        if (pillCountPending) {
+          const val = pillCountPending.querySelector('.filter-btn-badge-value');
+          if (val) val.textContent = waitingCount;
+        }
       }
 
       function renderApp() {
         items.forEach(item => window.ExpiryLifecycle.normalize(item));
         renderPendingItems();
         updateDockSelection(pendingNavTab || currentNavTab);
-        if (currentNavTab === 'pending') {
-          if (headerSublabel) headerSublabel.textContent = '待用物品';
-          if (headerMainTitle) headerMainTitle.textContent = '待用物品';
-        }
         updateNoticeCardAndPillCounts();
         renderCategoryChips();
         renderCards();
@@ -6278,9 +6521,12 @@
         window.expiryMultiSelect?.syncCardStates?.();
       }
 
+      let lastNoticePendingMode = false;
       function updateNoticeCardAndPillCounts() {
         try {
-          let total = Array.isArray(items) ? items.filter(it => !isPending(it)).length : 0;
+          const allItems = Array.isArray(items) ? items : [];
+          let total = allItems.filter(it => !isPending(it)).length;
+          let pendingTotal = allItems.filter(isPending).length;
           let urgent = 0;
           let expired = 0;
           let dueToday = 0;
@@ -6288,7 +6534,7 @@
           const today = new Date();
           today.setHours(0, 0, 0, 0);
 
-          (Array.isArray(items) ? items : []).forEach(item => {
+          allItems.forEach(item => {
             try {
               if (!item || isPending(item)) return;
               // 安全檢查分類，若缺失則默認其他
@@ -6316,15 +6562,47 @@
           if (pillCountAll) pillCountAll.querySelector('.filter-btn-badge-value').textContent = total;
           if (pillCountUrgent) pillCountUrgent.querySelector('.filter-btn-badge-value').textContent = urgent;
           if (pillCountExpired) pillCountExpired.querySelector('.filter-btn-badge-value').textContent = expired;
+          if (pillCountPending) pillCountPending.querySelector('.filter-btn-badge-value').textContent = pendingTotal;
 
           const noticeStatusTag = document.getElementById('noticeStatusTag');
           const noticeStatusText = document.getElementById('noticeStatusText');
+          const btnCleanExpired = document.getElementById('btnCleanExpired');
+          const btnAddPendingQuick = document.getElementById('btnAddPendingQuick');
+
+          const isPendingMode = currentPillFilter === 'pending';
+          if (statusNoticeCard && isPendingMode !== lastNoticePendingMode) {
+            lastNoticePendingMode = isPendingMode;
+            statusNoticeCard.classList.remove('notice-mode-swap');
+            void statusNoticeCard.offsetWidth;
+            statusNoticeCard.classList.add('notice-mode-swap');
+          }
 
           // 提示欄不需顯示細項，只需顯示有幾項已過期或將到期
           if (noticeDesc) {
             noticeDesc.textContent = '';
             noticeDesc.style.display = 'none';
           }
+
+          if (isPendingMode) {
+            if (noticeIconWrapper) {
+              noticeIconWrapper.className = 'notice-icon-wrapper';
+              noticeIconWrapper.innerHTML = `
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18v13H3zM2 3h20v5H2zM9 12h6"></path></svg>
+        `;
+            }
+            if (noticeTitle) {
+              noticeTitle.textContent = pendingTotal > 0
+                ? `暫存 ${pendingTotal} 項待用，點擊卡片可啟用`
+                : '待用暫存區 · 啟用時開始計算';
+            }
+            if (noticeStatusTag) noticeStatusTag.className = 'notice-status-tag';
+            if (noticeStatusText) noticeStatusText.textContent = '待用';
+            if (btnCleanExpired) btnCleanExpired.style.display = 'none';
+            if (btnAddPendingQuick) btnAddPendingQuick.hidden = false;
+            return;
+          }
+
+          if (btnAddPendingQuick) btnAddPendingQuick.hidden = true;
 
           if (expired > 0 || urgent > 0) {
             if (expired > 0) {
@@ -6383,7 +6661,6 @@
             if (noticeStatusText) noticeStatusText.textContent = '正常';
           }
 
-          const btnCleanExpired = document.getElementById('btnCleanExpired');
           if (btnCleanExpired) {
             if (expired > 0) {
               btnCleanExpired.style.display = 'inline-flex';
@@ -6416,28 +6693,34 @@
       }
 
       function getFilteredItems() {
+        const allCats = getAllCategories();
+        const isPendingFilter = currentPillFilter === 'pending';
         const filtered = items.filter(item => {
-          if (isPending(item)) return false;
-          const m = calculateMetrics(item);
-
-          if (currentPillFilter === 'urgent') {
-            if (!m.hasEndDate || m.status !== 'urgent') return false;
-          }
-          if (currentPillFilter === 'expired') {
-            if (!m.hasEndDate || m.status !== 'expired') return false;
-          }
-
-          if (currentNavTab === 'inventory') {
-            if (item.category !== currentCategoryChip) {
-              return false;
+          if (isPendingFilter) {
+            if (!isPending(item)) return false;
+          } else {
+            if (isPending(item)) return false;
+            const m = calculateMetrics(item);
+            if (currentPillFilter === 'urgent') {
+              if (!m.hasEndDate || m.status !== 'urgent') return false;
             }
-            if (searchQuery) {
-              const q = searchQuery.toLowerCase();
-              const name = (item.name || '').toLowerCase();
-              const brand = (item.brand || '').toLowerCase();
-              const loc = (item.location || '').toLowerCase();
-              if (!name.includes(q) && !brand.includes(q) && !loc.includes(q)) return false;
+            if (currentPillFilter === 'expired') {
+              if (!m.hasEndDate || m.status !== 'expired') return false;
             }
+          }
+
+          if (currentCategoryChip && currentCategoryChip !== 'all' && item.category !== currentCategoryChip) {
+            return false;
+          }
+
+          if (searchQuery) {
+            const q = searchQuery.toLowerCase();
+            const name = (item.name || '').toLowerCase();
+            const brand = (item.brand || '').toLowerCase();
+            const loc = (item.location || '').toLowerCase();
+            const subCat = (item.subCategory || '').toLowerCase();
+            const catLabel = ((allCats[item.category] || {}).label || '').toLowerCase();
+            if (!name.includes(q) && !brand.includes(q) && !loc.includes(q) && !subCat.includes(q) && !catLabel.includes(q)) return false;
           }
 
           return true;
@@ -6773,7 +7056,7 @@
         }
       }
 
-      function renderCards() {
+      function renderCards(options = {}) {
         const SORT_LABEL_MAP = {
           custom: '自訂義順序',
           expiry_asc: '到期日 升冪',
@@ -6782,43 +7065,89 @@
           created_asc: '加入時間 升冪'
         };
 
-        // 1. 渲染主頁卡片 (Today Panel)
+        const allCats = getAllCategories();
+        const isPendingFilter = currentPillFilter === 'pending';
+        const hasCatFilter = !!(currentCategoryChip && currentCategoryChip !== 'all');
+        const activeCatLabel = hasCatFilter ? ((allCats[currentCategoryChip] || {}).label || '此群組') : '';
+
+        // 1. 渲染主頁卡片（整合狀態、待用、分類與搜尋交叉篩選）
         let todayList = items.filter(item => {
-          if (isPending(item)) return false;
-          const m = calculateMetrics(item);
-          if (currentPillFilter === 'urgent') {
-            return m.hasEndDate && m.status === 'urgent';
-          } else if (currentPillFilter === 'expired') {
-            return m.hasEndDate && m.status === 'expired';
+          if (isPendingFilter) {
+            if (!isPending(item)) return false;
+          } else {
+            if (isPending(item)) return false;
+            const m = calculateMetrics(item);
+            if (currentPillFilter === 'urgent') {
+              if (!m.hasEndDate || m.status !== 'urgent') return false;
+            } else if (currentPillFilter === 'expired') {
+              if (!m.hasEndDate || m.status !== 'expired') return false;
+            }
           }
+
+          if (hasCatFilter && item.category !== currentCategoryChip) {
+            return false;
+          }
+
+          if (searchQuery) {
+            const q = searchQuery.toLowerCase();
+            const name = (item.name || '').toLowerCase();
+            const brand = (item.brand || '').toLowerCase();
+            const loc = (item.location || '').toLowerCase();
+            const subCat = (item.subCategory || '').toLowerCase();
+            const catLabel = ((allCats[item.category] || {}).label || '').toLowerCase();
+            if (!name.includes(q) && !brand.includes(q) && !loc.includes(q) && !subCat.includes(q) && !catLabel.includes(q)) {
+              return false;
+            }
+          }
+
           return true;
         });
         todayList = sortItemsList(todayList);
 
-        // 同步頂部選單按鈕（全部 / 將到期 / 已過期） active 狀態
+        // 同步頂部選單按鈕（全部 / 將到期 / 已過期 / 待用） active 狀態
         document.querySelectorAll('#segmentedPillsBar .home-filter-btn').forEach(btn => {
           btn.classList.toggle('active', btn.dataset.filter === currentPillFilter);
         });
 
+        const btnAddPendingEmpty = document.getElementById('btnAddPendingEmpty');
         if (itemsGrid) {
           itemsGrid.innerHTML = '';
+          if (options.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            itemsGrid.classList.remove('home-list-transitioning');
+            void itemsGrid.offsetWidth;
+            itemsGrid.classList.add('home-list-transitioning');
+          } else {
+            itemsGrid.classList.remove('home-list-transitioning');
+          }
+
           if (todayList.length === 0) {
             emptyState.style.display = 'flex';
-            if (currentPillFilter === 'urgent') {
-              emptyTitle.textContent = '目前沒有將到期的物品';
+            if (btnAddPendingEmpty) btnAddPendingEmpty.hidden = !isPendingFilter || !!searchQuery;
+            if (searchQuery) {
+              emptyTitle.textContent = `找不到符合「${searchQuery}」的物品`;
+              emptyDesc.textContent = '請嘗試其他關鍵字、分類或切換上方狀態！';
+            } else if (isPendingFilter) {
+              emptyTitle.textContent = hasCatFilter ? `「${activeCatLabel}」尚無待用物品` : '尚無待用物品';
+              emptyDesc.textContent = '點擊下方按鈕或頂部輸入框新增待用物品，啟用時開始計算。';
+            } else if (currentPillFilter === 'urgent') {
+              emptyTitle.textContent = hasCatFilter ? `「${activeCatLabel}」沒有將到期的物品` : '目前沒有將到期的物品';
               emptyDesc.textContent = '所有物品都還在安心期限內！';
             } else if (currentPillFilter === 'expired') {
-              emptyTitle.textContent = '目前沒有已過期的物品';
+              emptyTitle.textContent = hasCatFilter ? `「${activeCatLabel}」沒有已過期的物品` : '目前沒有已過期的物品';
               emptyDesc.textContent = '太棒了，所有物品都沒有逾期！';
+            } else if (hasCatFilter) {
+              emptyTitle.textContent = `「${activeCatLabel}」目前沒有物品`;
+              emptyDesc.textContent = '點擊頂部輸入框或相機開始記錄物品吧！';
             } else {
               emptyTitle.textContent = '目前沒有物品';
               emptyDesc.textContent = '點擊右上角的「＋」開始記錄生活中的物品使用期限！';
             }
           } else {
             emptyState.style.display = 'none';
+            if (btnAddPendingEmpty) btnAddPendingEmpty.hidden = true;
             todayList.forEach(item => {
               try {
-                const cardEl = createCardElement(item);
+                const cardEl = isPendingFilter ? createPendingCardElement(item) : createCardElement(item);
                 if (cardEl) itemsGrid.appendChild(cardEl);
               } catch (cardErr) {
                 console.error('[renderCards] Failed to create card for item:', item, cardErr);
@@ -6829,86 +7158,18 @@
 
         const sortToolbarCount = document.getElementById('sortToolbarCount');
         if (sortToolbarCount) {
-          if (currentPillFilter === 'urgent') {
-            sortToolbarCount.textContent = `將到期 共 ${todayList.length} 項物品`;
-          } else if (currentPillFilter === 'expired') {
-            sortToolbarCount.textContent = `已過期 共 ${todayList.length} 項物品`;
-          } else {
-            sortToolbarCount.textContent = `共 ${todayList.length} 項物品`;
-          }
+          const statusLabelMap = { all: '', urgent: '將到期', expired: '已過期', pending: '待用' };
+          const parts = [];
+          if (searchQuery) parts.push(`搜尋「${searchQuery}」`);
+          if (statusLabelMap[currentPillFilter]) parts.push(statusLabelMap[currentPillFilter]);
+          if (hasCatFilter) parts.push(activeCatLabel);
+          sortToolbarCount.textContent = parts.length
+            ? `${parts.join(' · ')} 共 ${todayList.length} 項`
+            : `共 ${todayList.length} 項物品`;
         }
         const sortPillLabel = document.getElementById('sortPillLabel');
         if (sortPillLabel) {
           sortPillLabel.textContent = SORT_LABEL_MAP[currentSortMode] || '到期日 升冪';
-        }
-
-        // 2. 渲染物品分類群組卡片 (Inventory Panel)
-        const inventoryItemsGrid = document.getElementById('inventoryItemsGrid');
-        const emptyStateInventory = document.getElementById('emptyStateInventory');
-        const emptyTitleInventory = document.getElementById('emptyTitleInventory');
-        const emptyDescInventory = document.getElementById('emptyDescInventory');
-        const btnEmptyAddItemsToCat = document.getElementById('btnEmptyAddItemsToCat');
-        const inventorySortToolbarCount = document.getElementById('inventorySortToolbarCount');
-        const inventorySortPillLabel = document.getElementById('inventorySortPillLabel');
-
-        const allCats = getAllCategories();
-        const catObj = allCats[currentCategoryChip] || { label: '此群組' };
-
-        let invList = items.filter(item => {
-          if (isPending(item)) return false;
-          if (searchQuery) {
-            const q = searchQuery.toLowerCase();
-            const name = (item.name || '').toLowerCase();
-            const brand = (item.brand || '').toLowerCase();
-            const loc = (item.location || '').toLowerCase();
-            const subCat = (item.subCategory || '').toLowerCase();
-            const itemCat = allCats[item.category] || {};
-            const catLabel = (itemCat.label || '').toLowerCase();
-            return name.includes(q) || brand.includes(q) || loc.includes(q) || subCat.includes(q) || catLabel.includes(q);
-          }
-          return item.category === currentCategoryChip;
-        });
-        invList = sortItemsList(invList);
-
-        if (inventoryItemsGrid) {
-          inventoryItemsGrid.innerHTML = '';
-          if (invList.length === 0) {
-            if (emptyStateInventory) emptyStateInventory.style.display = 'flex';
-            if (searchQuery) {
-              if (emptyTitleInventory) emptyTitleInventory.textContent = `找不到符合「${searchQuery}」的物品`;
-              if (emptyDescInventory) emptyDescInventory.textContent = '已為您搜尋所有群組，請嘗試其他關鍵字或名稱！';
-              if (btnEmptyAddItemsToCat) btnEmptyAddItemsToCat.style.display = 'none';
-            } else {
-              if (emptyTitleInventory) emptyTitleInventory.textContent = `${catObj.label}群組 目前沒有物品`;
-              if (emptyDescInventory) emptyDescInventory.textContent = '您可以從現有物品中勾選加入，或點擊右上角的「＋」新增！';
-              if (btnEmptyAddItemsToCat) btnEmptyAddItemsToCat.style.display = 'inline-flex';
-            }
-          } else {
-            if (emptyStateInventory) emptyStateInventory.style.display = 'none';
-            if (btnEmptyAddItemsToCat) btnEmptyAddItemsToCat.style.display = 'none';
-            invList.forEach(item => {
-              try {
-                const cardEl = createCardElement(item, true);
-                if (cardEl) inventoryItemsGrid.appendChild(cardEl);
-              } catch (cardErr) {
-                console.error('[renderCards inventory] Failed to create card for item:', item, cardErr);
-              }
-            });
-          }
-        }
-
-        if (inventorySortToolbarCount) {
-          if (searchQuery) {
-            inventorySortToolbarCount.textContent = `搜尋「${searchQuery}」共 ${invList.length} 項物品 · 全部群組`;
-          } else {
-            inventorySortToolbarCount.textContent = `${catObj.label}群組 共 ${invList.length} 項物品`;
-          }
-        }
-        if (inventorySortPillLabel) {
-          inventorySortPillLabel.textContent = SORT_LABEL_MAP[currentSortMode] || '到期日 升冪';
-        }
-        if (catActiveCount) {
-          catActiveCount.textContent = searchQuery ? `搜尋到 ${invList.length} 項` : `${invList.length} 項物品`;
         }
       }
 
@@ -7177,7 +7438,7 @@
 
         const btnSheetRemoveGroup = document.getElementById('btnSheetRemoveGroup');
         if (btnSheetRemoveGroup) {
-          if (scope === 'local' && !isPendingItem && currentNavTab === 'inventory') {
+          if (scope === 'local' && !isPendingItem && currentCategoryChip && currentCategoryChip !== 'all') {
             btnSheetRemoveGroup.style.display = 'flex';
             btnSheetRemoveGroup.onclick = function () {
               closeActionSheet();
@@ -8485,8 +8746,9 @@
 
         const modalDeleteRow = document.getElementById('modalDeleteRow');
         if (modalDeleteRow) modalDeleteRow.style.display = 'none';
-        resetPendingForm('item', null, currentNavTab === 'pending');
-        features110?.fillForm('item', { endDate: currentNavTab === 'pending' ? null : itemEndDateInput.value, hasEndDate: currentNavTab !== 'pending', dateSource: 'manual' });
+        const isPendingMode = currentNavTab === 'today' && currentPillFilter === 'pending';
+        resetPendingForm('item', null, isPendingMode);
+        features110?.fillForm('item', { endDate: isPendingMode ? null : itemEndDateInput.value, hasEndDate: !isPendingMode, dateSource: 'manual' });
         hydratingItemForm = false;
         itemModal.style.display = 'flex';
         lockBodyScroll();
@@ -8885,7 +9147,10 @@
           syncPendingForm(prefix);
         });
       });
-      document.getElementById('btnAddPendingEmpty').onclick = () => openAddModal();
+      const btnAddPendingEmptyEl = document.getElementById('btnAddPendingEmpty');
+      if (btnAddPendingEmptyEl) btnAddPendingEmptyEl.onclick = () => openAddModal();
+      const btnAddPendingQuickEl = document.getElementById('btnAddPendingQuick');
+      if (btnAddPendingQuickEl) btnAddPendingQuickEl.onclick = () => openAddModal();
       const btnSheetStart = document.getElementById('btnSheetStart');
       if (btnSheetStart) {
         btnSheetStart.onclick = () => {
@@ -8910,6 +9175,9 @@
           saveItems();
           scheduleItemNotification(item);
           closeActionSheet();
+          if (currentPillFilter === 'pending') {
+            currentPillFilter = 'all';
+          }
           if (typeof switchViewTab === 'function') {
             switchViewTab('today', false, false);
           }
@@ -9327,14 +9595,18 @@
       const inventoryControls = document.getElementById('inventoryControls');
       const homeSortToolbar = document.getElementById('homeSortToolbar');
 
-      // 頂部選單按鈕（全部 / 將到期 / 已過期）點擊切換與篩選
+      // 頂部選單按鈕（全部 / 將到期 / 已過期 / 待用）點擊切換與篩選
       // 按壓縮放統一交由 theme-overrides.css 的單一 scale 規則處理，避免與 JS transform 疊加。
       const homeFilterBtns = document.querySelectorAll('#segmentedPillsBar .home-filter-btn');
       homeFilterBtns.forEach(btn => {
         const reduceFilterMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         btn.addEventListener('click', function () {
           window.appHaptic('light');
-          currentPillFilter = this.dataset.filter || 'all';
+          const nextFilter = this.dataset.filter || 'all';
+          if (nextFilter !== currentPillFilter) {
+            window.expiryMultiSelect?.onTabChange?.();
+          }
+          currentPillFilter = nextFilter;
           homeFilterBtns.forEach(b => b.classList.toggle('active', b === btn));
           if (reduceFilterMotion()) {
             homeFilterBtns.forEach(b => b.getAnimations({ subtree: true }).forEach(animation => animation.cancel()));
@@ -9348,7 +9620,9 @@
               );
             });
           }
-          renderCards();
+          updateNoticeCardAndPillCounts();
+          renderCategoryChips();
+          renderCards({ animate: true });
         });
       });
 
@@ -9544,16 +9818,13 @@
       }
 
       // ==========================================
-      // 主頁與物品分類 滑動切換控制器 (Views Slider Controller)
+      // 主頁 / 共享空間 / 旅遊行程 滑動切換控制器 (Views Slider Controller)
       // ==========================================
       const viewsSliderTrack = document.getElementById('viewsSliderTrack');
       const viewsSliderViewport = document.getElementById('viewsSliderViewport');
       const viewPanelToday = document.getElementById('viewPanelToday');
-      const viewPanelInventory = document.getElementById('viewPanelInventory');
-      const viewPanelPending = document.getElementById('viewPanelPending');
-      const dockTabPending = document.getElementById('dockTabPending');
-      const navTabs = ['today', 'inventory', 'pending', 'shared', 'trips'];
-      const navPanels = { today: viewPanelToday, inventory: viewPanelInventory, pending: viewPanelPending, shared: document.getElementById('viewPanelShared'), trips: document.getElementById('viewPanelTrips') };
+      const navTabs = ['today', 'shared', 'trips'];
+      const navPanels = { today: viewPanelToday, shared: document.getElementById('viewPanelShared'), trips: document.getElementById('viewPanelTrips') };
       let panelSwitchSettleTimer = null;
       let navigationSafetyTimer = null;
       let lastViewportScrollAt = 0;
@@ -9717,8 +9988,8 @@
       }
 
       function updateNavigationLabels(tab) {
-        if (headerSublabel) headerSublabel.textContent = { today: '主頁', inventory: '物品分類', pending: '待用物品', shared: '共享空間', trips: '旅遊行程' }[tab];
-        if (headerMainTitle) headerMainTitle.textContent = { today: '期效管家', inventory: '分類清單', pending: '待用物品', shared: '共享空間', trips: '旅遊行程' }[tab];
+        if (headerSublabel) headerSublabel.textContent = { today: '主頁', shared: '共享空間', trips: '旅遊行程' }[tab] || '主頁';
+        if (headerMainTitle) headerMainTitle.textContent = { today: '期效管家', shared: '共享空間', trips: '旅遊行程' }[tab] || '期效管家';
         document.body.classList.toggle('shared-page-active', tab === 'shared');
         document.body.classList.toggle('trips-page-active', tab === 'trips');
         const entry = document.getElementById('smartQuickAddInput');
@@ -9763,6 +10034,16 @@
       }
 
       function switchViewTab(tab, smooth = true, isUserClick = false) {
+        // 相容舊分頁呼叫：inventory / pending 導向主頁並套用對應狀態
+        if (tab === 'pending') {
+          currentPillFilter = 'pending';
+          updateNoticeCardAndPillCounts();
+          renderCategoryChips();
+          renderCards({ animate: true });
+          tab = 'today';
+        } else if (tab === 'inventory') {
+          tab = 'today';
+        }
         if (!navTabs.includes(tab)) return;
         if (isUserClick && navigationInProgress && pendingNavTab === tab) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -9826,15 +10107,10 @@
 
       }
 
-      dockTabPending.addEventListener('click', () => switchViewTab('pending', true, true));
       document.getElementById('dockTabShared').addEventListener('click', () => switchViewTab('shared', true, true));
       document.getElementById('dockTabTrips').addEventListener('click', () => switchViewTab('trips', true, true));
       dockTabToday.addEventListener('click', function () {
         switchViewTab('today', true, true);
-      });
-
-      dockTabInventory.addEventListener('click', function () {
-        switchViewTab('inventory', true, true);
       });
 
       let suppressDockClick = false;
@@ -9885,10 +10161,9 @@
         event.stopImmediatePropagation();
       }, true);
 
-      // 動態渲染分類膠囊標籤, 僅顯示主頁物品庫中實際已有物品的分類, 第一個群組預設在最左側, 支援群組狀態記憶與平滑對齊
+      // 動態渲染主頁分類膠囊標籤：固定以「全部」起頭，接續當前狀態下實際有物品的分類，支援與狀態交叉篩選與平滑對齊
       function renderCategoryChips() {
         const categoryChipRow = document.getElementById('categoryChipRow');
-        const chipRow = categoryChipRow;
         if (!categoryChipRow) return;
 
         categoryChipRow.innerHTML = '';
@@ -9896,13 +10171,14 @@
         const catKeys = Object.keys(allCats);
         const firstPageCat = getFirstPageCategory();
 
-        // 取得主頁物品庫中實際存在的分類（僅顯示在庫中有物品的分類）
-        const existingCatKeys = new Set(
-          items
-            .filter(it => !isPending(it))
-            .map(it => it.category)
-            .filter(Boolean)
-        );
+        const isPendingFilter = currentPillFilter === 'pending';
+        const poolItems = items.filter(it => (isPendingFilter ? isPending(it) : !isPending(it)));
+
+        const catCountMap = new Map();
+        poolItems.forEach(it => {
+          if (!it || !it.category) return;
+          catCountMap.set(it.category, (catCountMap.get(it.category) || 0) + 1);
+        });
 
         // 優先採用自訂分類排序
         let orderedKeys = getCustomCategoryOrder();
@@ -9915,71 +10191,63 @@
           });
         }
 
-        // 過濾：未在主頁物品庫裡的分類不顯示，只呈現已有物品的分類
-        orderedKeys = orderedKeys.filter(k => allCats[k] && existingCatKeys.has(k));
+        // 只呈現目前狀態池中已有物品的分類
+        orderedKeys = orderedKeys.filter(k => allCats[k] && (catCountMap.get(k) || 0) > 0);
 
-        if (orderedKeys.length === 0) {
-          const emptyNote = document.createElement('div');
-          emptyNote.className = 'category-chip-empty-hint';
-          emptyNote.style.cssText = 'padding: 0.35rem 0.75rem; font-size: 0.8rem; color: var(--ios-text-secondary); white-space: nowrap;';
-          emptyNote.textContent = '物品庫尚無分類物品';
-          categoryChipRow.appendChild(emptyNote);
-          currentCategoryChip = '';
-          updateCategoryActionBar();
-          return;
+        if (currentCategoryChip !== 'all' && (!allCats[currentCategoryChip] || !(catCountMap.get(currentCategoryChip) > 0))) {
+          currentCategoryChip = 'all';
         }
 
-        const rememberedCat = getRememberedCategoryState();
-        if (rememberedCat && allCats[rememberedCat] && existingCatKeys.has(rememberedCat)) {
-          currentCategoryChip = rememberedCat;
-        } else if (currentCategoryChip === 'all' || !allCats[currentCategoryChip] || !existingCatKeys.has(currentCategoryChip)) {
-          currentCategoryChip = orderedKeys[0];
-        }
+        const chipSpecs = [
+          { key: 'all', label: '全部', count: poolItems.length, isAll: true },
+          ...orderedKeys.map(catKey => ({
+            key: catKey,
+            label: allCats[catKey].label,
+            emoji: allCats[catKey].emoji,
+            isCustom: !!allCats[catKey].isCustom,
+            count: catCountMap.get(catKey) || 0,
+            isAll: false
+          }))
+        ];
 
-        orderedKeys.forEach((catKey, chipIdx) => {
-          const cat = allCats[catKey];
+        chipSpecs.forEach((spec, chipIdx) => {
           const btn = document.createElement('button');
-          btn.className = `category-chip ${catKey === currentCategoryChip ? 'active' : ''}`;
-          btn.dataset.cat = catKey;
-          const chipSvg = (typeof getCategoryIcon === 'function') ? (cat.isCustom ? getCategoryIcon(cat.emoji) : getCategoryIcon(catKey)) : '';
-          if (chipSvg) {
-            btn.innerHTML = `<span class="chip-icon">${chipSvg}</span><span class="chip-label">${escapeHtml(cat.label)}</span>`;
+          btn.type = 'button';
+          btn.className = `category-chip ${spec.key === currentCategoryChip ? 'active' : ''}`;
+          btn.dataset.cat = spec.key;
+
+          if (spec.isAll) {
+            btn.innerHTML = `<span class="chip-label">全部</span>`;
           } else {
-            btn.textContent = `${cat.emoji || '📦'} ${cat.label}`;
+            const chipSvg = (typeof getCategoryIcon === 'function')
+              ? (spec.isCustom ? getCategoryIcon(spec.emoji) : getCategoryIcon(spec.key))
+              : '';
+            if (chipSvg) {
+              btn.innerHTML = `<span class="chip-icon">${chipSvg}</span><span class="chip-label">${escapeHtml(spec.label)}</span><span class="chip-count">${spec.count}</span>`;
+            } else {
+              btn.innerHTML = `<span class="chip-label">${escapeHtml(`${spec.emoji || '📦'} ${spec.label}`)}</span><span class="chip-count">${spec.count}</span>`;
+            }
           }
+
           btn.addEventListener('click', function () {
-            document.querySelectorAll('.category-chip').forEach(c => c.classList.remove('active'));
+            window.appHaptic('light');
+            categoryChipRow.querySelectorAll('.category-chip').forEach(c => c.classList.remove('active'));
             this.classList.add('active');
             currentCategoryChip = this.dataset.cat;
             rememberCategoryState(currentCategoryChip);
             if (chipIdx === 0) {
               categoryChipRow.scrollTo({ left: 0, behavior: 'smooth' });
             } else {
-              const targetLeft = Math.max(0, Math.floor(this.getBoundingClientRect().left - categoryChipRow.getBoundingClientRect().left + categoryChipRow.scrollLeft - 6));
+              const targetLeft = Math.max(0, Math.floor(this.getBoundingClientRect().left - categoryChipRow.getBoundingClientRect().left + categoryChipRow.scrollLeft - 8));
               categoryChipRow.scrollTo({ left: targetLeft, behavior: 'smooth' });
             }
             updateCategoryActionBar();
-            renderCards();
+            renderCards({ animate: true });
           });
           categoryChipRow.appendChild(btn);
         });
 
         updateCategoryActionBar();
-
-        // 僅在當前視圖為物品分類時移動膠囊, 點擊或記憶之群組自動靠左對齊
-        if (currentNavTab === 'inventory') {
-          setTimeout(() => {
-            const activeChip = categoryChipRow.querySelector('.category-chip.active');
-            if (activeChip) {
-              if (activeChip === categoryChipRow.querySelector('.category-chip')) {
-                categoryChipRow.scrollTo({ left: 0, behavior: 'instant' });
-              } else {
-                const targetLeft = Math.max(0, Math.floor(activeChip.getBoundingClientRect().left - categoryChipRow.getBoundingClientRect().left + categoryChipRow.scrollLeft - 6));
-                categoryChipRow.scrollTo({ left: targetLeft, behavior: 'smooth' });
-              }
-            }
-          }, 30);
-        }
       }
 
       // 支援左右滑鼠拖移 / 觸控平滑滑動
@@ -9999,10 +10267,12 @@
 
         categoryChipRow.addEventListener('mouseleave', () => {
           isChipRowDown = false;
+          categoryChipRow.classList.remove('dragging');
         });
 
         categoryChipRow.addEventListener('mouseup', () => {
           isChipRowDown = false;
+          categoryChipRow.classList.remove('dragging');
         });
 
         categoryChipRow.addEventListener('mousemove', (e) => {
@@ -10011,9 +10281,22 @@
           const walk = x - chipRowStartX;
           if (Math.abs(walk) > 4) {
             chipRowMoved = true;
+            categoryChipRow.classList.add('dragging');
             categoryChipRow.scrollLeft = chipRowScrollLeft - walk;
           }
         });
+
+        // 防止觸控橫滑膠囊列時被外層 viewsSliderViewport 搶走手勢
+        categoryChipRow.addEventListener('touchstart', (e) => {
+          if (categoryChipRow.scrollWidth > categoryChipRow.clientWidth + 1) {
+            e.stopPropagation();
+          }
+        }, { passive: true });
+        categoryChipRow.addEventListener('touchmove', (e) => {
+          if (categoryChipRow.scrollWidth > categoryChipRow.clientWidth + 1) {
+            e.stopPropagation();
+          }
+        }, { passive: true });
 
         categoryChipRow.addEventListener('click', (e) => {
           if (chipRowMoved) {
@@ -11047,7 +11330,7 @@
         }
 
         viewsSliderViewport.addEventListener('touchstart', event => {
-          if (isAnyModalOpen() || window.expiryMultiSelect?.isGestureLocked?.() || event.touches.length !== 1 || event.target.closest('#tripsMapCanvas,.leaflet-container,#tripsDayPills')) return;
+          if (isAnyModalOpen() || window.expiryMultiSelect?.isGestureLocked?.() || event.touches.length !== 1 || event.target.closest('#categoryChipRow,.home-category-bar,#tripsMapCanvas,.leaflet-container,#tripsDayPills')) return;
           const touch = event.touches[0];
           touchStartX = touch.clientX;
           touchStartY = touch.clientY;
@@ -11285,20 +11568,74 @@
         measure();
       }
 
+      const homeSearchCollapse = document.getElementById('homeSearchCollapse');
       const inventorySearchField = document.getElementById('inventorySearchField');
       const btnToggleInventorySearch = document.getElementById('btnToggleInventorySearch');
-      document.getElementById('categoryActionBar').after(inventorySearchField);
+      let searchCloseTimer = null;
+      let searchCardsAnimTimer = null;
+      function pulseCardsForSearch(opening) {
+        if (!itemsGrid || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        clearTimeout(searchCardsAnimTimer);
+        itemsGrid.classList.remove('home-search-push-in', 'home-search-pull-up');
+        void itemsGrid.offsetWidth;
+        itemsGrid.classList.add(opening ? 'home-search-push-in' : 'home-search-pull-up');
+        searchCardsAnimTimer = setTimeout(() => {
+          itemsGrid.classList.remove('home-search-push-in', 'home-search-pull-up');
+          searchCardsAnimTimer = null;
+        }, 280);
+      }
       function toggleInventorySearch(open) {
-        inventorySearchField.hidden = !open;
+        if (!inventorySearchField || !btnToggleInventorySearch) return;
+        clearTimeout(searchCloseTimer);
+        searchCloseTimer = null;
         btnToggleInventorySearch.setAttribute('aria-expanded', String(open));
-        if (open) inventorySearch.focus();
-        else {
-          inventorySearch.value = ''; searchQuery = '';
-          btnClearInventorySearch.style.display = 'none';
-          renderCards(); btnToggleInventorySearch.focus();
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (open) {
+          inventorySearchField.classList.remove('is-closing');
+          inventorySearchField.hidden = false;
+          if (homeSearchCollapse) {
+            if (reduced) {
+              homeSearchCollapse.classList.add('is-open');
+            } else {
+              homeSearchCollapse.classList.remove('is-open');
+              void homeSearchCollapse.offsetHeight;
+              requestAnimationFrame(() => homeSearchCollapse.classList.add('is-open'));
+            }
+          }
+          pulseCardsForSearch(true);
+          if (inventorySearch) {
+            requestAnimationFrame(() => inventorySearch.focus());
+          }
+        } else {
+          if (inventorySearch) inventorySearch.value = '';
+          const hadQuery = !!searchQuery;
+          searchQuery = '';
+          if (btnClearInventorySearch) btnClearInventorySearch.style.display = 'none';
+          renderCards({ animate: hadQuery });
+          if (reduced || inventorySearchField.hidden) {
+            homeSearchCollapse?.classList.remove('is-open');
+            inventorySearchField.classList.remove('is-closing');
+            inventorySearchField.hidden = true;
+            btnToggleInventorySearch.focus();
+          } else {
+            homeSearchCollapse?.classList.remove('is-open');
+            inventorySearchField.classList.add('is-closing');
+            pulseCardsForSearch(false);
+            searchCloseTimer = setTimeout(() => {
+              inventorySearchField.hidden = true;
+              inventorySearchField.classList.remove('is-closing');
+              searchCloseTimer = null;
+              btnToggleInventorySearch.focus();
+            }, 240);
+          }
         }
       }
-      btnToggleInventorySearch.addEventListener('click', () => toggleInventorySearch(inventorySearchField.hidden));
+      if (btnToggleInventorySearch && inventorySearchField) {
+        btnToggleInventorySearch.addEventListener('click', () => {
+          const isOpen = !inventorySearchField.hidden && !inventorySearchField.classList.contains('is-closing');
+          toggleInventorySearch(!isOpen);
+        });
+      }
       inventorySearch.addEventListener('keydown', event => {
         if (event.key === 'Escape') { event.preventDefault(); toggleInventorySearch(false); }
       });
@@ -13523,6 +13860,7 @@
       } catch (initErr) {
         console.error('[initApp Priority Error]:', initErr);
       }
+      window.__appBoot?.mark?.('app');
 
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
@@ -13580,12 +13918,14 @@
       } else if (urlParams.get('modal') === 'custom-cat') {
         openCustomCategoryModal();
       } else if (urlParams.get('tab') === 'inventory') {
-        dockTabInventory.click();
+        switchViewTab('today', false);
         const catParam = urlParams.get('cat');
         if (catParam) {
           const chip = document.querySelector(`.category-chip[data-cat="${catParam}"]`);
           if (chip) chip.click();
         }
+      } else if (urlParams.get('tab') === 'pending') {
+        switchViewTab('pending', false);
       }
 
       if (urlParams.get('testAddCustomCat') === '1') {
@@ -13612,7 +13952,7 @@
             populateSubCategoryDropdown('custom_camping');
           }
         } else {
-          dockTabInventory.click();
+          switchViewTab('today', false);
           const chip = document.querySelector('.category-chip[data-cat="custom_camping"]');
           if (chip) chip.click();
         }
@@ -13629,14 +13969,14 @@
       }
 
       if (urlParams.get('testSwipe') === 'left') {
-        switchViewTab('inventory');
+        switchViewTab('shared');
       }
 
       if (urlParams.get('testEmptyCat') === '1') {
         const customCats = loadCustomCategories();
         customCats['custom_empty'] = { label: '空箱裝備', emoji: '📦', isCustom: true, items: [] };
         saveCustomCategories(customCats);
-        dockTabInventory.click();
+        switchViewTab('today', false);
         currentCategoryChip = 'custom_empty';
         renderCategoryChips();
         renderCards();
@@ -13673,8 +14013,8 @@
 
   </script>
 
-  <script type="module" src="app.js?v=2.2.0"></script>
-  <script type="module" src="cloud-camera.js?v=2.2.0"></script>
+  <script type="module" src="app.js?v=2.2.1"></script>
+  <script type="module" src="cloud-camera.js?v=2.2.1"></script>
 
   <script>
     // Native selects retain mobile accessibility; a shared SVG identifies the selection.
@@ -13711,7 +14051,10 @@
   </script>
 
 
-  <script src="pill-motion.js?v=2.2.0"></script>
+  <script src="pill-motion.js?v=2.2.1"></script>
+  <script type="module">
+    window.__appBoot?.mark?.('modules');
+  </script>
 </body>
 
 </html>

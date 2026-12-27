@@ -88,15 +88,16 @@
 
   function getTabGrid(tab) {
     if (tab === 'today') return document.getElementById('itemsGrid');
-    if (tab === 'inventory') return document.getElementById('inventoryItemsGrid');
-    if (tab === 'pending') return document.getElementById('pendingItemsGrid');
     if (tab === 'shared') return document.getElementById('sharedItemsGrid');
     return null;
   }
 
   function getTabScope(tab) {
-    if (tab === 'today' || tab === 'inventory') return 'local';
-    if (tab === 'pending') return 'pending';
+    if (tab === 'today') {
+      const pendingBtn = document.getElementById('pillPending');
+      if (pendingBtn && pendingBtn.classList.contains('active')) return 'pending';
+      return 'local';
+    }
     if (tab === 'shared') {
       const f = host?.features110?.()?.sharedFilter?.() || 'active';
       if (f === 'active' || f === 'pending') return 'shared';
@@ -268,6 +269,9 @@
     const allSelected = ids.length > 0 && ids.every(id => selectedIds.has(id));
     if (allSelected) {
       selectedIds.clear();
+      haptic('light');
+      exit();
+      return;
     } else {
       for (const id of ids) selectedIds.add(id);
     }
@@ -453,6 +457,9 @@
       stopAutoScroll();
       document.body.classList.remove('ms-scrubbing');
       suppressClickUntil = Date.now() + 360;
+      if (active && selectedIds.size === 0) {
+        exit();
+      }
     }
   }
 
@@ -467,6 +474,9 @@
     const next = !selectedIds.has(targetId);
     setCardSelected(targetId, next, true);
     haptic('light');
+    if (selectedIds.size === 0) {
+      exit();
+    }
     return true;
   }
 
@@ -794,7 +804,9 @@
   }
 
   function targetTabIdFor(dest) {
-    if (dest === 'pending' || dest === 'local_pending') return 'dockTabPending';
+    if (dest === 'pending' || dest === 'local_pending') {
+      return document.getElementById('pillPending') ? 'pillPending' : 'dockTabToday';
+    }
     if (dest === 'shared') return 'dockTabShared';
     if (dest === 'active' || dest === 'local_active') return 'dockTabToday';
     return null;

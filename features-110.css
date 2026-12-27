@@ -110,8 +110,8 @@
 :root body #itemModal .ios-modal-card{margin:0;height:min(90dvh,calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - var(--safe-bottom,0px) - 24px));max-height:min(90dvh,calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - var(--safe-bottom,0px) - 24px))}
 :root[data-ime-open="true"] body #itemModal{padding-top:max(8px,calc(var(--safe-top,0px) + 4px))!important;padding-bottom:10px!important}
 :root[data-ime-open="true"] body #itemModal .ios-modal-card{height:calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - 18px);max-height:calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - 18px)}
-:root:is([data-screen-fit="sony"],[data-android-vendor="sony"]):not([data-ime-open="true"]) body #itemModal{align-items:flex-end;padding-bottom:max(14px,calc(var(--safe-bottom,0px) + 10px))}
-:root:is([data-screen-fit="sony"],[data-android-vendor="sony"]):not([data-ime-open="true"]) body #itemModal .ios-modal-card{height:min(82dvh,calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - var(--safe-bottom,0px) - 28px));max-height:min(82dvh,calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - var(--safe-bottom,0px) - 28px))}
+:root[data-android-vendor="sony"]:not([data-ime-open="true"]) body #itemModal{align-items:flex-end;padding-bottom:max(14px,calc(var(--safe-bottom,0px) + 10px))}
+:root[data-android-vendor="sony"]:not([data-ime-open="true"]) body #itemModal .ios-modal-card{height:min(82dvh,calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - var(--safe-bottom,0px) - 28px));max-height:min(82dvh,calc(var(--android-viewport-height,100dvh) - var(--safe-top,0px) - var(--safe-bottom,0px) - 28px))}
 #btnSheetAddShared[hidden],#btnSheetAddLocal[hidden]{display:none!important}
 @media(max-width:360px){.shared-space-summary{padding:14px;margin-inline:12px}.shared-space-summary h2{font-size:17px}.shared-space-summary .feature-button{padding-inline:10px}.shared-filters{gap:5px}.shared-filters .feature-button{font-size:13.2px;padding-inline:10px}}
 

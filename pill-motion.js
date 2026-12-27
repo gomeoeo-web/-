@@ -23,7 +23,7 @@
       ? (isLight ? '#355c50' : '#2b6b4f')
       : (isTripsMode || isTripsSubtab)
         ? (isLight ? '#3f5b4b' : '#3c3c44')
-        : (group.querySelector('.home-filter-btn') && isLight ? '#3f5b4b' : '#38383c');
+        : ((group.querySelector('.home-filter-btn') || group.querySelector('.category-chip')) && isLight ? '#3f5b4b' : '#38383c');
     const key = [...geometry, style.borderRadius, color].join('|');
     if (key === state.key) return;
     const snap = !state.key || !animate || reducedMotion.matches;

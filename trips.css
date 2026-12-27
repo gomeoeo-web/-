@@ -2933,3 +2933,488 @@ body.trips-map-fullscreen-open {
     font-size: 12.5px;
   }
 }
+
+/* =========================================================================
+   旅程日期區間選擇器（高鐵 T-EX / Agoda 結構 × 期效管家主題風格）
+   ========================================================================= */
+:root body #tripsSheetsHost .trips-date-range-trigger {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 20px !important;
+  border: 1px solid var(--ios-border-strong) !important;
+  background: var(--ios-surface-elevated) !important;
+  background-color: var(--ios-surface-elevated) !important;
+  color: var(--ios-text-primary) !important;
+  -webkit-text-fill-color: var(--ios-text-primary) !important;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 150ms ease, transform 120ms ease;
+}
+:root body #tripsSheetsHost .trips-date-range-trigger:active {
+  transform: scale(0.988);
+}
+.trips-drp-trigger-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.trips-drp-trigger-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-text-secondary);
+  -webkit-text-fill-color: var(--ios-text-secondary);
+  line-height: 1.2;
+}
+.trips-drp-trigger-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+  -webkit-text-fill-color: var(--ios-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.trips-drp-trigger-value.is-empty {
+  font-weight: 500;
+  color: var(--ios-text-secondary);
+  -webkit-text-fill-color: var(--ios-text-secondary);
+  opacity: 0.72;
+}
+.trips-drp-trigger-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 24px;
+  flex-shrink: 0;
+}
+.trips-drp-trigger-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--ios-border-strong);
+  display: block;
+}
+.trips-drp-trigger-badge:not([hidden]) + .trips-drp-trigger-divider {
+  display: none;
+}
+.trips-drp-trigger-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(53, 92, 80, 0.13);
+  color: #355c50;
+  -webkit-text-fill-color: #355c50;
+  white-space: nowrap;
+}
+
+/* Sheet 容器 */
+.trips-drp-backdrop {
+  z-index: 12050;
+}
+:root body #tripsSheetsHost .trips-drp-sheet {
+  padding: 10px 0 0 !important;
+  max-height: min(90vh, calc(var(--android-viewport-height, 100dvh) - var(--safe-top, 0px) - 8px));
+  height: min(86vh, 690px);
+  overflow: hidden;
+  gap: 0;
+  border-radius: 28px 28px 0 0 !important;
+}
+.trips-drp-header {
+  padding: 4px 18px 10px;
+  flex-shrink: 0;
+}
+
+/* Agoda / 高鐵式頂部雙欄 Tab（去程 / 回程底線焦點） */
+.trips-drp-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--ios-border-strong);
+  flex-shrink: 0;
+}
+.trips-drp-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 6px 12px;
+  min-width: 0;
+}
+.trips-drp-tab::after {
+  content: '';
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 0;
+  height: 3px;
+  border-radius: 999px 999px 0 0;
+  background: transparent;
+  transition: background-color 160ms ease;
+}
+.trips-drp-tab.is-active::after {
+  background: #355c50;
+}
+.trips-drp-tab-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-text-secondary);
+}
+.trips-drp-tab.is-active .trips-drp-tab-label {
+  color: #355c50;
+}
+.trips-drp-tab-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+.trips-drp-tab-val.is-placeholder {
+  font-weight: 500;
+  color: var(--ios-text-secondary);
+  opacity: 0.72;
+}
+.trips-drp-tab-sep {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 6px 6px;
+}
+.trips-drp-tab-nights {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(53, 92, 80, 0.13);
+  color: #355c50;
+  white-space: nowrap;
+}
+.trips-drp-tab-arrow {
+  font-size: 13px;
+  color: var(--ios-text-secondary);
+  line-height: 1;
+}
+.trips-drp-tab-nights:not([hidden]) + .trips-drp-tab-arrow {
+  display: none;
+}
+
+/* 星期列 */
+.trips-drp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ios-text-secondary);
+  padding: 10px 14px 8px;
+  flex-shrink: 0;
+}
+.trips-drp-weekdays span:first-child,
+.trips-drp-weekdays span:last-child {
+  color: #c26b57;
+}
+
+/* 垂直多月份捲動區 */
+.trips-drp-months {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  position: relative;
+}
+.trips-drp-month-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ios-text-primary);
+  padding: 4px 6px 10px;
+  letter-spacing: 0.01em;
+}
+.trips-drp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 6px;
+}
+
+/* 壓過 theme-overrides.css 的全域 button 灰底與大圓角，維持純淨透明網格 */
+:root body #tripsSheetsHost .trips-drp-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 54px;
+  padding: 2px 0 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--ios-text-primary) !important;
+  -webkit-text-fill-color: currentColor !important;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-pad {
+  pointer-events: none;
+  cursor: default;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-weekend:not(.is-start):not(.is-end) {
+  color: #c26b57 !important;
+}
+
+/* 日期正圓容器（對齊色帶高度 38px） */
+.trips-drp-day-pill {
+  position: relative;
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease, transform 110ms ease;
+}
+:root body #tripsSheetsHost .trips-drp-cell:active .trips-drp-day-pill {
+  transform: scale(0.92);
+}
+.trips-drp-day-num {
+  font-size: 15.2px;
+  font-weight: 700;
+  line-height: 1;
+}
+.trips-drp-day-sub {
+  position: relative;
+  z-index: 2;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  height: 13px;
+  margin-top: 2px;
+  color: var(--ios-text-secondary);
+  -webkit-text-fill-color: currentColor;
+}
+
+/* 今天標記 */
+:root body #tripsSheetsHost .trips-drp-cell.is-today:not(.is-start):not(.is-end) .trips-drp-day-pill {
+  border: 1.5px solid #355c50;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-today:not(.is-start):not(.is-end) .trips-drp-day-sub {
+  color: #355c50;
+}
+
+/* 連續區間淡色絲帶（與 38px 正圓等高、無縫銜接） */
+:root body #tripsSheetsHost .trips-drp-cell.is-in-range::before,
+:root body #tripsSheetsHost .trips-drp-cell.is-range-start::before,
+:root body #tripsSheetsHost .trips-drp-cell.is-range-end::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  height: 38px;
+  background: rgba(53, 92, 80, 0.14);
+  z-index: 0;
+  pointer-events: none;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-in-range::before {
+  left: 0;
+  right: 0;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-in-range.is-row-start::before {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-in-range.is-row-end::before {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-range-start::before {
+  left: 50%;
+  right: 0;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-range-start.is-row-end::before {
+  display: none;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-range-end::before {
+  left: 0;
+  right: 50%;
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-range-end.is-row-start::before {
+  display: none;
+}
+
+/* 選中出發日／結束日：俐落實心主題綠正圓 */
+:root body #tripsSheetsHost .trips-drp-cell.is-start .trips-drp-day-pill,
+:root body #tripsSheetsHost .trips-drp-cell.is-end .trips-drp-day-pill {
+  background: #355c50;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  box-shadow: 0 3px 10px rgba(53, 92, 80, 0.28);
+}
+:root body #tripsSheetsHost .trips-drp-cell.is-start .trips-drp-day-sub,
+:root body #tripsSheetsHost .trips-drp-cell.is-end .trips-drp-day-sub {
+  color: #355c50;
+  -webkit-text-fill-color: #355c50;
+}
+
+/* 顯示更多月份 */
+.trips-drp-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 6px;
+}
+:root body #tripsSheetsHost .trips-drp-more-btn {
+  padding: 8px 18px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--ios-border-strong) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: var(--ios-text-secondary) !important;
+  -webkit-text-fill-color: var(--ios-text-secondary) !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 底部浮動確認列（含三星／安卓導覽列安全區） */
+.trips-drp-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--ios-border-strong);
+  padding: 12px 18px max(16px, calc(var(--safe-bottom, 0px) + env(safe-area-inset-bottom, 0px) + 12px));
+  background: inherit;
+}
+:root body #tripsSheetsHost .trips-drp-clear-btn {
+  padding: 10px 14px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: var(--ios-text-secondary) !important;
+  -webkit-text-fill-color: var(--ios-text-secondary) !important;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:root body #tripsSheetsHost .trips-drp-clear-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.trips-drp-confirm-btn {
+  flex: 1 1 auto;
+  height: 46px;
+  font-size: 15.5px;
+}
+
+/* Light 主題微調（暖紙白底 + 潔白卡片 + 森綠強調） */
+:root[data-theme="light"] body #tripsSheetsHost .trips-date-range-trigger {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  border-color: #ddd8cf !important;
+}
+:root[data-theme="light"] body #tripsSheetsHost .trips-drp-sheet {
+  background: #f7f3eb !important;
+}
+:root[data-theme="light"] body #tripsSheetsHost .trips-drp-tabs,
+:root[data-theme="light"] body #tripsSheetsHost .trips-drp-footer {
+  border-color: rgba(85, 72, 56, 0.14);
+}
+:root[data-theme="light"] body #tripsSheetsHost .trips-drp-cell {
+  color: #38332f !important;
+}
+:root[data-theme="light"] body #tripsSheetsHost .trips-drp-cell.is-in-range:not(.is-weekend) {
+  color: #24453b !important;
+}
+
+/* Dark / AMOLED 高對比適配 */
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-date-range-trigger {
+  background: var(--trips-card-elevated) !important;
+  background-color: var(--trips-card-elevated) !important;
+  border-color: var(--trips-border-strong) !important;
+  color: var(--trips-text-main) !important;
+  -webkit-text-fill-color: var(--trips-text-main) !important;
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-trigger-badge,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-tab-nights {
+  background: rgba(143, 218, 180, 0.18);
+  color: var(--trips-accent-ink);
+  -webkit-text-fill-color: var(--trips-accent-ink);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-tab.is-active::after {
+  background: var(--trips-accent-ink);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-tab.is-active .trips-drp-tab-label {
+  color: var(--trips-accent-ink);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-weekdays span:first-child,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-weekdays span:last-child,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-weekend:not(.is-start):not(.is-end) {
+  color: #f09582 !important;
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-today:not(.is-start):not(.is-end) .trips-drp-day-pill {
+  border-color: var(--trips-accent-ink);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-today:not(.is-start):not(.is-end) .trips-drp-day-sub,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-start .trips-drp-day-sub,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-end .trips-drp-day-sub {
+  color: var(--trips-accent-ink);
+  -webkit-text-fill-color: var(--trips-accent-ink);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-in-range::before,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-range-start::before,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-range-end::before {
+  background: rgba(143, 218, 180, 0.20);
+}
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-start .trips-drp-day-pill,
+:root:not([data-theme="light"]) body #tripsSheetsHost .trips-drp-cell.is-end .trips-drp-day-pill {
+  background: var(--trips-accent-btn, #2b6b4f);
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  box-shadow: 0 3px 12px rgba(43, 107, 79, 0.42);
+}
+
+@media (max-width: 380px) {
+  .trips-drp-trigger-value {
+    font-size: 14px;
+  }
+  .trips-drp-tab-val {
+    font-size: 14.8px;
+  }
+  .trips-drp-day-pill {
+    width: 36px;
+    height: 36px;
+  }
+  :root body #tripsSheetsHost .trips-drp-cell.is-in-range::before,
+  :root body #tripsSheetsHost .trips-drp-cell.is-range-start::before,
+  :root body #tripsSheetsHost .trips-drp-cell.is-range-end::before {
+    height: 36px;
+  }
+}
