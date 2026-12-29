@@ -133,7 +133,7 @@
 #featuresDialog:is([data-purpose="sharedSettings"],[data-purpose="sharedRecords"],[data-purpose="sharedRecord"]) .ios-modal-scroll{flex:0 1 auto;gap:0;padding-top:14px!important}
 #featuresDialog:is([data-purpose="sharedSettings"],[data-purpose="sharedRecords"],[data-purpose="sharedRecord"]) #featureDialogError:empty{display:none}
 #sharedRecordList{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
-:root body .shared-record-row{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;margin:0;padding:14px;border:1px solid var(--ios-border,#ddd);border-radius:16px;background:var(--ios-surface-elevated,#f7f3eb);color:var(--ios-text-primary,#333);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+:root body .shared-record-row{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;margin:0;padding:14px;border:1px solid var(--ios-border,#ddd);border-radius:16px;background:var(--ios-surface-elevated,#f7f3eb);color:var(--ios-text-primary,#333);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;contain:layout style;content-visibility:auto;contain-intrinsic-size:auto 76px}
 .shared-record-icon{display:flex;align-items:center;justify-content:center;width:40px;height:40px;flex-shrink:0;color:var(--ios-text-secondary)}
 .shared-record-icon svg,.shared-record-icon img{width:36px;height:36px;object-fit:cover;border-radius:8px}
 .shared-record-copy{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
@@ -232,7 +232,10 @@
 .journal-botanical-bg.watering-pulse .sway-branch{animation:branchElasticSway 2.9s cubic-bezier(.28,.65,.32,1) var(--sway-d,0s) both}
 .journal-botanical-bg.watering-pulse .sway-leaf{animation:leafFlutterSway 2.75s cubic-bezier(.25,.7,.35,1) var(--sway-d,0s) both}
 .journal-botanical-bg.watering-pulse .sway-bloom{animation:bloomBobSway 2.85s cubic-bezier(.22,.72,.32,1) var(--sway-d,0s) both}
-.journal-botanical-bg.is-watered:not(.watering-pulse) .sway-branch:not(.sway-sub){animation:gentleLivingBranch 6.8s ease-in-out var(--sway-d,0s) infinite}
+/* 花朵在未點擊時保持靜止，不持續晃動 */
+.journal-botanical-bg:not(.watering-pulse) .sway-branch,
+.journal-botanical-bg:not(.watering-pulse) .sway-leaf,
+.journal-botanical-bg:not(.watering-pulse) .sway-bloom{animation:none!important}
 
 @keyframes branchElasticSway{
   0%{transform:rotate(0deg)}
@@ -930,30 +933,40 @@ html.is-android .botanical-specimen-portrait.visitor-portrait.visitor-anim-golde
   overflow: hidden;
 }
 #globalImageViewer.image-viewer-dialog::backdrop {
-  background: rgba(10, 12, 15, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: transparent;
+}
+#globalImageViewer.image-viewer-dialog .image-viewer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: rgba(10, 12, 15, 0.84);
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
   opacity: var(--viewer-backdrop-alpha, 0);
   transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
 }
-html.is-android #globalImageViewer.image-viewer-dialog::backdrop {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+html.is-android #globalImageViewer.image-viewer-dialog .image-viewer-scrim {
   background: rgba(10, 12, 15, 0.92);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
-#globalImageViewer.image-viewer-dialog.is-dragging::backdrop,
+#globalImageViewer.image-viewer-dialog.is-dragging .image-viewer-scrim,
 #globalImageViewer.image-viewer-dialog.is-dragging .image-viewer-bar,
 #globalImageViewer.image-viewer-dialog.is-dragging .image-viewer-hint {
   transition: none;
 }
-#globalImageViewer.image-viewer-dialog.is-open {
+:root body #globalImageViewer.image-viewer-dialog.is-open {
   --viewer-backdrop-alpha: 1;
   --viewer-chrome-alpha: 1;
 }
-#globalImageViewer.image-viewer-dialog.is-closing::backdrop {
+#globalImageViewer.image-viewer-dialog.is-closing .image-viewer-scrim {
   transition: opacity 240ms cubic-bezier(0.32, 0, 0.67, 0);
 }
 .image-viewer-shell {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: flex;
@@ -1070,8 +1083,8 @@ html.is-android #globalImageViewer.image-viewer-dialog::backdrop {
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 @media (prefers-reduced-motion: reduce) {
-  #globalImageViewer.image-viewer-dialog::backdrop,
-  #globalImageViewer.image-viewer-dialog.is-closing::backdrop,
+  #globalImageViewer.image-viewer-dialog .image-viewer-scrim,
+  #globalImageViewer.image-viewer-dialog.is-closing .image-viewer-scrim,
   .image-viewer-bar,
   .image-viewer-hint,
   .image-viewer-img,
@@ -1156,6 +1169,7 @@ body.has-holiday-ambient {
   z-index: -1;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 .holiday-ambient-layer::before {
   content: "";

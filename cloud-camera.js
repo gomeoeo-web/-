@@ -94,6 +94,9 @@ export function cancelCurrentRecognition() {
     if (typeof window !== 'undefined' && typeof window.unlockBodyScroll === 'function') {
       window.unlockBodyScroll();
     }
+    if (typeof window !== 'undefined') {
+      try { window.__onRecognitionCancelled?.(); } catch {}
+    }
   }
 }
 
@@ -206,14 +209,20 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
       if (!navigator.onLine) throw new Error('目前沒有網路，請手動填寫或連線後重新拍照。');
       if (window.getSmartLensQuotaInfo?.().remaining <= 0) throw new Error('今日智慧鏡頭辨識額度已達上限，請明天再試或手動填寫。');
       window.consumeSmartLensQuota?.();
-      const response = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, signal: controller.signal, credentials: 'omit' });
+      let response;
+      try {
+        response = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, signal: controller.signal, credentials: 'omit' });
+      } catch (fetchErr) {
+        if (fetchErr?.name === 'AbortError' || controller.signal.aborted) throw fetchErr;
+        throw new Error('無法連線至辨識服務，請確認網路或稍後重試。');
+      }
       try {
         payload = await response.json();
       } catch {
         if (controller.signal.aborted) throw new DOMException('辨識已取消', 'AbortError');
         throw new Error('辨識服務尚未就緒，請先手動填寫。');
       }
-      if (!response.ok || !payload.success) throw new Error(payload.message || '辨識暫時無法完成，請手動填寫。');
+      if (!response.ok || !payload?.success) throw new Error(payload?.message || '辨識暫時無法完成，請手動填寫。');
     }
     if (controller.signal.aborted) throw new DOMException('辨識已取消', 'AbortError');
     const result = payload.result;
@@ -281,7 +290,7 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
       estimate.expiryDate = new Date(Date.UTC(today.getFullYear(),today.getMonth(),today.getDate()+estimate.days)).toISOString().slice(0,10);
     }
     const expiryDate = printedDate || estimate?.expiryDate || null;
-    const notes = printedDate ? '日期原文：' + result.expiryEvidence.slice(0,300) : '';
+    const notes = printedDate && typeof result.expiryEvidence === 'string' ? '日期原文：' + result.expiryEvidence.slice(0,300) : '';
     return { success: true, source: cached ? 'cloud-cache' : 'cloud', name, category, subCategory, autoInferred, identification, identityNotice,
       isEstimated:!!estimate,expirySource:printedDate ? 'package' : estimate ? (estimate.sourceType === 'web' ? 'web' : estimate.sourceType === 'reasoning' ? 'reasoning' : 'local') : null,
       shelfLife:estimate,startDate:estimate?.startDate,

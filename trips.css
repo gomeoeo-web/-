@@ -1,4 +1,4 @@
-/* 旅遊行程模組（第 5 分頁）：行程總覽列表 → 點進編輯詳細行程，沿用期效管家設計語彙 */
+/* 旅遊行程模組（第 5 分頁）：行程總覽列表 → 點進編輯詳細行程，沿用花間時光設計語彙 */
 .trips-page-root {
   display: flex;
   flex-direction: column;
@@ -271,19 +271,19 @@
   background: var(--ios-surface);
   border: 1px solid var(--ios-border);
   border-radius: var(--radius-card, 26px);
-  padding: 15px 16px;
+  padding: 10px 15px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: 12px;
 }
 [data-theme="light"] .trips-heading {
   box-shadow: 0 6px 18px rgba(85, 72, 56, 0.08);
 }
 
 .trips-heading .trips-cover-circle {
-  width: 58px;
-  height: 58px;
+  width: 52px;
+  height: 52px;
 }
 
 .trips-heading-info {
@@ -291,14 +291,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .trips-heading-title {
   margin: 0;
-  font-size: 20.7px;
+  font-size: 19.6px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.22;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -306,7 +306,7 @@
 
 .trips-heading-copy {
   margin: 0;
-  font-size: 15.2px;
+  font-size: 14.6px;
   color: var(--ios-text-secondary);
 }
 
@@ -316,7 +316,14 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 2px;
+  margin-top: 1px;
+}
+.trips-heading .trips-list-avatars-row {
+  margin-top: 1px;
+}
+.trips-heading .trips-avatar-circle {
+  width: 25px;
+  height: 25px;
 }
 
 :root body .trips-page-root .trips-invite-btn {
@@ -603,8 +610,8 @@
   }
 }
 
-/* 行程景點往上滑進地圖下方時的收合景深特效 */
-#tripsPanelSchedule :is(.trips-route-bar, .trips-stop-card, .trips-leg-row, .trips-add-next-btn)[data-dock-tuck="1"] {
+/* 行程與活動卡片往上滑進地圖下方時的收合景深特效 */
+:is(#tripsPanelSchedule, #tripsPanelEvents) :is(.trips-route-bar, .trips-stop-card, .trips-leg-row, .trips-add-next-btn, .trips-events-toolbar, .trips-events-hint-bar, .trips-events-group-head)[data-dock-tuck="1"] {
   transform-origin: center top;
   transform: translate3d(0, var(--dock-y, 0px), 0) scale(var(--dock-scale, 1));
   opacity: var(--dock-opacity, 1);
@@ -682,7 +689,7 @@
 }
 .trips-map-canvas {
   width: 100%;
-  height: 225px;
+  height: 207px;
   background: #e8f0f7;
   position: relative;
   z-index: 1;
@@ -691,7 +698,7 @@
 /* 手機橫向時地圖高度減半，避免遮擋下方景點卡片 */
 @media (orientation: landscape) and (max-height: 600px) {
   .trips-map-canvas {
-    height: 112.5px;
+    height: 103.5px;
   }
 }
 .trips-map-canvas .leaflet-tile-pane {
@@ -713,16 +720,27 @@
 }
 .trips-map-fab-stack {
   position: absolute;
-  right: 10px;
-  bottom: 24px;
+  right: 14px;
+  bottom: 14px;
   z-index: 450;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  opacity: 0.68;
+  transition: opacity 220ms cubic-bezier(.22, 1, .36, 1);
+}
+.trips-map-fab-stack:hover,
+.trips-map-fab-stack:focus-within {
+  opacity: 1;
+}
+.trips-map-fab-stack.is-map-interacting {
+  opacity: 0.14;
+  pointer-events: none;
 }
 @media (orientation: landscape) and (max-height: 600px) {
   .trips-map-fab-stack {
-    bottom: 14px;
+    right: 12px;
+    bottom: 10px;
     gap: 6px;
   }
 }
@@ -767,6 +785,10 @@
   animation: tripsLiveHalo 2.2s ease-out infinite;
   pointer-events: none;
 }
+.view-panel:not(.active-panel) .trips-user-loc-pulse,
+body.is-scrolling .trips-user-loc-pulse {
+  animation-play-state: paused !important;
+}
 
 /* 全螢幕地圖模式 */
 body.trips-map-fullscreen-open {
@@ -797,7 +819,7 @@ body.trips-map-fullscreen-open {
   box-shadow: none !important;
   display: flex;
   flex-direction: column;
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--safe-top, env(safe-area-inset-top, 0px));
   background: var(--ios-surface, #ffffff);
 }
 .trips-map-card.is-fullscreen .trips-map-canvas {
@@ -806,8 +828,8 @@ body.trips-map-fullscreen-open {
   min-height: 0;
 }
 .trips-map-card.is-fullscreen .trips-map-fab-stack {
-  right: 14px;
-  bottom: max(28px, calc(18px + env(safe-area-inset-bottom, 0px)));
+  right: max(14px, var(--safe-right, 0px));
+  bottom: max(28px, calc(18px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))));
 }
 
 .trips-num-marker {
@@ -827,10 +849,45 @@ body.trips-map-fullscreen-open {
   font-family: 'jf-openhuninn', sans-serif;
   transition: transform 240ms cubic-bezier(.34, 1.56, .64, 1), background-color 180ms ease, box-shadow 220ms ease;
 }
+.trips-num-marker.is-event {
+  background: #c2590e;
+}
+[data-theme="dark"] .trips-num-marker.is-event,
+[data-theme="amoled"] .trips-num-marker.is-event {
+  background: #d9822b;
+}
 .trips-num-marker.active {
   background: #0a84ff;
   transform: scale(1.18);
   box-shadow: 0 0 0 6px rgba(10, 132, 255, 0.24), 0 4px 12px rgba(10, 132, 255, 0.45);
+}
+.trips-event-map-pin {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #c2590e;
+  border: 2.5px solid #ffffff;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(120, 48, 0, 0.34);
+  transition: transform 200ms cubic-bezier(.34, 1.56, .64, 1), box-shadow 200ms ease;
+}
+.trips-event-map-pin svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+[data-theme="dark"] .trips-event-map-pin,
+[data-theme="amoled"] .trips-event-map-pin {
+  background: #d9822b;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.trips-event-map-pin.is-focused {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 6px rgba(194, 89, 14, 0.3), 0 4px 12px rgba(194, 89, 14, 0.52);
 }
 .trips-transit-stop-badge {
   box-sizing: border-box;
@@ -2166,11 +2223,11 @@ body.trips-map-fullscreen-open {
 
 
 /* =========================================================================
-   旅程詳情子分頁（行程表｜行前清單｜預訂資訊）、跨天搬移、刪除天數與期效管家串接
+   旅程詳情子分頁（行程表｜行前清單｜預訂資訊）、跨天搬移、刪除天數與花間時光串接
    ========================================================================= */
 .trips-subtabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 4px;
   background: var(--ios-surface);
@@ -2182,18 +2239,27 @@ body.trips-map-fullscreen-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--ios-text-secondary);
   border-radius: 999px;
-  padding: 8px 7px;
-  font-size: 15.8px;
+  padding: 8px 4px;
+  font-size: 14.8px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
   transition: transform 170ms cubic-bezier(.22, 1, .36, 1), color 160ms ease;
+}
+.trips-shared-map-area {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.trips-shared-map-area[hidden] {
+  display: none !important;
 }
 .trips-subtab-btn:active {
   transform: scale(0.962);
@@ -2377,7 +2443,7 @@ body.trips-map-fullscreen-open {
   padding: 8px 14px;
 }
 
-/* 行前清單與期效管家串接 */
+/* 行前清單與花間時光串接 */
 .trips-checklist-header-card {
   background: var(--ios-surface);
   border: 1px solid var(--ios-border);
@@ -2509,7 +2575,7 @@ body.trips-map-fullscreen-open {
   color: #26648e;
 }
 
-/* 匯入期效管家物品清單 */
+/* 匯入花間時光物品清單 */
 .trips-import-list {
   display: flex;
   flex-direction: column;
@@ -2935,7 +3001,7 @@ body.trips-map-fullscreen-open {
 }
 
 /* =========================================================================
-   旅程日期區間選擇器（高鐵 T-EX / Agoda 結構 × 期效管家主題風格）
+   旅程日期區間選擇器（高鐵 T-EX / Agoda 結構 × 花間時光主題風格）
    ========================================================================= */
 :root body #tripsSheetsHost .trips-date-range-trigger {
   width: 100%;
@@ -3308,7 +3374,7 @@ body.trips-map-fullscreen-open {
   justify-content: space-between;
   gap: 12px;
   border-top: 1px solid var(--ios-border-strong);
-  padding: 12px 18px max(16px, calc(var(--safe-bottom, 0px) + env(safe-area-inset-bottom, 0px) + 12px));
+  padding: 12px 18px max(16px, calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 12px));
   background: inherit;
 }
 :root body #tripsSheetsHost .trips-drp-clear-btn {
@@ -3417,4 +3483,401 @@ body.trips-map-fullscreen-open {
   :root body #tripsSheetsHost .trips-drp-cell.is-range-end::before {
     height: 36px;
   }
+}
+
+
+/* =========================================================================
+   附近活動展覽模組（延續極簡景點卡片語彙，以暖橘色系柔和區隔）
+   ========================================================================= */
+:root body .trips-page-root .trips-chip-btn.trips-event-pins-btn.active {
+  background: #c2590e !important;
+  border-color: #c2590e !important;
+  color: #ffffff !important;
+}
+[data-theme="dark"] .trips-page-root .trips-chip-btn.trips-event-pins-btn.active,
+[data-theme="amoled"] .trips-page-root .trips-chip-btn.trips-event-pins-btn.active {
+  background: #d9822b !important;
+  border-color: #d9822b !important;
+  color: #ffffff !important;
+}
+
+/* 行程表中的活動卡片（與 .trips-stop-card 同版型，以顯眼柔和的暖杏橘色區隔） */
+.trips-stop-card.is-event {
+  background: #fff3e2;
+  border-color: rgba(201, 110, 32, 0.5);
+}
+.trips-stop-card.is-event.active {
+  border-color: #c2590e;
+  box-shadow: 0 0 0 2px rgba(194, 89, 14, 0.16);
+}
+.trips-stop-card.is-event .trips-stop-num {
+  background: #c2590e;
+}
+.trips-stop-card.is-event .trips-stop-time {
+  background: rgba(194, 89, 14, 0.16);
+  color: #9e4708;
+}
+
+/* 深色與 AMOLED 模式提高權重，覆寫全域深色卡片預設色（極低調霧面暖棕） */
+:root:not([data-theme="light"]) body .trips-page-root .trips-stop-card.is-event {
+  background: #221f1c !important;
+  border-color: rgba(196, 148, 92, 0.24) !important;
+}
+:root[data-theme="amoled"] body .trips-page-root .trips-stop-card.is-event {
+  background: #141210 !important;
+  border-color: rgba(196, 148, 92, 0.26) !important;
+}
+:root:not([data-theme="light"]) body .trips-page-root .trips-stop-card.is-event.active {
+  border-color: rgba(204, 152, 92, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(196, 148, 92, 0.14), 0 8px 20px rgba(0, 0, 0, 0.36) !important;
+}
+:root:not([data-theme="light"]) body .trips-page-root .trips-stop-card.is-event .trips-stop-num {
+  background: #8f5b28 !important;
+  color: #f7efe6 !important;
+}
+:root:not([data-theme="light"]) body .trips-page-root .trips-stop-card.is-event .trips-stop-time {
+  background: rgba(196, 148, 92, 0.12) !important;
+  color: #c9a476 !important;
+}
+
+.trips-event-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(201, 122, 43, 0.14);
+  color: #b46920;
+  vertical-align: middle;
+}
+[data-theme="dark"] .trips-event-cat-pill,
+[data-theme="amoled"] .trips-event-cat-pill {
+  background: rgba(196, 148, 92, 0.14);
+  color: #c9a476;
+}
+.trips-event-warn-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(216, 120, 112, 0.16);
+  color: #c94a42;
+  vertical-align: middle;
+}
+
+.trips-stop-right-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+:root body .trips-page-root .trips-soft-btn.is-event-detail {
+  background: rgba(201, 122, 43, 0.14) !important;
+  border-color: rgba(201, 122, 43, 0.36) !important;
+  color: #a85e18 !important;
+}
+[data-theme="dark"] .trips-page-root .trips-soft-btn.is-event-detail,
+[data-theme="amoled"] .trips-page-root .trips-soft-btn.is-event-detail {
+  background: rgba(196, 148, 92, 0.13) !important;
+  border-color: rgba(196, 148, 92, 0.28) !important;
+  color: #c9a476 !important;
+}
+:root body .trips-page-root .trips-soft-btn.is-event-add {
+  background: var(--progress-normal, #355c50) !important;
+  border-color: var(--progress-normal, #355c50) !important;
+  color: #ffffff !important;
+}
+:root body .trips-page-root .trips-soft-btn.is-selected {
+  background: var(--progress-normal, #355c50) !important;
+  border-color: var(--progress-normal, #355c50) !important;
+  color: #ffffff !important;
+}
+
+/* 活動分頁排版 */
+.trips-events-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.trips-events-filter-row,
+.trips-events-city-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.trips-events-city-row {
+  margin-bottom: 8px;
+}
+.trips-events-hint-bar {
+  padding: 9px 12px;
+  border-radius: 16px;
+  background: var(--ios-surface-secondary);
+  border: 1px solid var(--ios-border);
+  color: var(--ios-text-secondary);
+  font-size: 13.5px;
+  line-height: 1.45;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.trips-events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.trips-events-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trips-events-group-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ios-text-secondary);
+  padding: 2px 2px 0;
+}
+.trips-events-group-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--progress-normal, #355c50);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.trips-event-browse-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.trips-event-browse-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.trips-event-browse-tags .trips-event-cat-pill {
+  margin-left: 0;
+}
+.trips-event-price-text,
+.trips-event-dist-text {
+  font-size: 13px;
+  color: var(--ios-text-secondary);
+  font-weight: 600;
+}
+.trips-event-added-pill {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--progress-normal, #355c50);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(82, 121, 111, 0.14);
+}
+[data-theme="dark"] .trips-event-added-pill,
+[data-theme="amoled"] .trips-event-added-pill {
+  color: #9de2c2;
+}
+
+/* 無景點時的縣市快選卡片 */
+.trips-events-empty-card {
+  background: var(--ios-surface);
+  border: 1px solid var(--ios-border);
+  border-radius: var(--radius-subcard, 22px);
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.trips-events-empty-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+}
+.trips-events-empty-desc {
+  margin: 0;
+  font-size: 13.8px;
+  color: var(--ios-text-secondary);
+  line-height: 1.45;
+}
+.trips-events-city-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.trips-events-gps-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+/* 活動詳情與加入確認 Sheet */
+.trips-event-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.trips-event-detail-card {
+  background: var(--ios-surface-secondary);
+  border: 1px solid var(--ios-border);
+  border-radius: 18px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trips-event-detail-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.trips-event-detail-key {
+  color: var(--ios-text-secondary);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.trips-event-detail-val {
+  color: var(--ios-text-primary);
+  text-align: right;
+  word-break: break-word;
+}
+.trips-event-disclaimer {
+  margin: 0;
+  font-size: 12.8px;
+  color: var(--ios-text-secondary);
+  line-height: 1.4;
+}
+.trips-event-already-note {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(82, 121, 111, 0.14);
+  color: var(--progress-normal, #355c50);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+[data-theme="dark"] .trips-event-already-note,
+[data-theme="amoled"] .trips-event-already-note {
+  color: #9de2c2;
+}
+.trips-event-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ios-surface-secondary);
+  border: 1px solid var(--ios-border);
+  font-size: 14px;
+  color: var(--ios-text-primary);
+  cursor: pointer;
+}
+.trips-event-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.trips-event-link-btn {
+  flex: 1;
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 非打斷式底部輕量提示條（位於底部導航列上方、低於全螢幕地圖與 Sheet） */
+.trips-event-snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  z-index: 11200;
+  width: min(calc(100% - 24px), 420px);
+  transform: translate(-50%, 16px);
+  opacity: 0;
+  pointer-events: none;
+  background: var(--ios-surface);
+  border: 1px solid rgba(201, 122, 43, 0.42);
+  border-radius: 22px;
+  padding: 10px 12px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease;
+}
+.trips-event-snackbar.is-visible {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.trips-event-snackbar.is-hiding {
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  pointer-events: none;
+}
+.trips-event-snackbar[hidden] {
+  display: none !important;
+}
+.trips-event-snackbar-text {
+  font-size: 13.8px;
+  font-weight: 700;
+  color: var(--ios-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trips-event-snackbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+:root body .trips-event-snackbar-btn {
+  padding: 6px 11px;
+  border-radius: 999px !important;
+  border: 1px solid var(--ios-border-strong) !important;
+  background: var(--ios-surface-elevated) !important;
+  color: var(--ios-text-secondary) !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+:root body .trips-event-snackbar-btn.primary {
+  background: #c97a2b !important;
+  border-color: #c97a2b !important;
+  color: #ffffff !important;
+}
+
+.trips-inline-link {
+  color: #26648e;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+  cursor: pointer;
+}
+[data-theme="dark"] .trips-inline-link,
+[data-theme="amoled"] .trips-inline-link {
+  color: #64b2ff;
 }

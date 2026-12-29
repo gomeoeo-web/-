@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-raQewCPuhvf8WEyY6eWL8If5CgTHXWvrUACwomo6sDY=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-vtmbFJJKxZwijpgwxJffJPBi0jaSGAZ8t9C76tScVSU=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zIOWMasVAFsVNEgjoGoIiofyd68RBulgp9DN8T+LjlI=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-u1shfwjRml05Y5C0VpN9100LJIAP+2TxmcUQCumI7eU=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -19,19 +19,58 @@
       } catch {}
       rootEl.dataset.appBoot = 'loading';
 
+      if (typeof history !== 'undefined' && 'scrollRestoration' in history) {
+        try { history.scrollRestoration = 'manual'; } catch {}
+      }
       const bootStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
       const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-      const minDisplayMs = reducedMotion ? 0 : 420;
-      const maxWaitMs = 2600;
+      const navEntry = typeof performance !== 'undefined' && performance.getEntriesByType
+        ? performance.getEntriesByType('navigation')[0] : null;
+      const isReload = navEntry?.type === 'reload';
+      const minDisplayMs = reducedMotion ? 0 : (isReload ? 220 : 900);
+      const maxWaitMs = isReload ? 1800 : 3000;
+      const hardKillMs = isReload ? 2800 : 4800;
       const state = { dom: false, app: false, modules: false, fonts: false, windowLoad: false };
+      const readyCallbacks = [];
       let progress = 0.14;
       let finished = false;
+      let fadeStarted = false;
+      let revealed = false;
       let revealTimer = 0;
+
+      const finishRevealNow = () => {
+        if (revealed) return;
+        revealed = true;
+        finished = true;
+        fadeStarted = true;
+        clearTimeout(safetyTimer);
+        clearTimeout(revealTimer);
+        clearTimeout(hardKillTimer);
+        rootEl.dataset.appBoot = 'ready';
+        const splash = document.getElementById('appBootSplash');
+        if (splash) {
+          splash.style.pointerEvents = 'none';
+          splash.remove();
+        }
+        while (readyCallbacks.length) {
+          const cb = readyCallbacks.shift();
+          try { cb(); } catch {}
+        }
+      };
 
       const applyProgress = (val) => {
         progress = Math.max(progress, Math.min(1, val));
         const splash = document.getElementById('appBootSplash');
         if (splash) splash.style.setProperty('--boot-progress', progress.toFixed(3));
+      };
+
+      const runFade = () => {
+        if (fadeStarted) return;
+        fadeStarted = true;
+        const splash = document.getElementById('appBootSplash');
+        if (splash) splash.style.pointerEvents = 'none';
+        rootEl.dataset.appBoot = 'revealing';
+        setTimeout(finishRevealNow, reducedMotion ? 40 : 420);
       };
 
       const startReveal = () => {
@@ -41,14 +80,38 @@
         applyProgress(1);
         const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
         const elapsed = now - bootStart;
-        const holdMs = Math.max(0, minDisplayMs - elapsed) + (reducedMotion ? 0 : 150);
+        const holdMs = Math.max(0, minDisplayMs - elapsed) + (reducedMotion ? 0 : 220);
         revealTimer = setTimeout(() => {
-          rootEl.dataset.appBoot = 'revealing';
-          setTimeout(() => {
-            rootEl.dataset.appBoot = 'ready';
-            document.getElementById('appBootSplash')?.remove();
-          }, reducedMotion ? 40 : 480);
+          // Do not rely solely on rAF: Android first-launch permission dialogs or Activity pause can suspend rAF.
+          const rafFallback = setTimeout(runFade, 160);
+          if (typeof requestAnimationFrame === 'function' && !document.hidden) {
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              clearTimeout(rafFallback);
+              runFade();
+            }));
+          } else {
+            clearTimeout(rafFallback);
+            runFade();
+          }
         }, holdMs);
+      };
+
+      const ensureRevealed = () => {
+        if (revealed) return;
+        const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        if (finished || now - bootStart >= maxWaitMs) {
+          if (!fadeStarted) runFade();
+          else finishRevealNow();
+        }
+      };
+
+      const onReady = (cb) => {
+        if (typeof cb !== 'function') return;
+        if (revealed) {
+          setTimeout(() => { try { cb(); } catch {} }, 0);
+        } else {
+          readyCallbacks.push(cb);
+        }
       };
 
       const computeProgress = () => {
@@ -59,7 +122,8 @@
         if (state.windowLoad) p += 0.10;
         if (state.fonts) p += 0.12;
         applyProgress(Math.min(0.96, p));
-        if (state.app && state.modules && state.fonts && (state.windowLoad || document.readyState === 'complete')) {
+        // Do not block splash reveal on window.load (which can hang on slow remote images/tiles on reload).
+        if (state.app && (state.modules || state.dom) && state.fonts) {
           startReveal();
         }
       };
@@ -71,6 +135,13 @@
       };
 
       const safetyTimer = setTimeout(startReveal, maxWaitMs);
+      const hardKillTimer = setTimeout(finishRevealNow, hardKillMs);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) ensureRevealed();
+      });
+      window.addEventListener('focus', ensureRevealed, { passive: true });
+      window.addEventListener('pageshow', ensureRevealed, { passive: true });
 
       if (document.readyState === 'complete') {
         state.dom = true;
@@ -83,13 +154,13 @@
       if (document.fonts && document.fonts.ready) {
         Promise.race([
           document.fonts.ready,
-          new Promise((resolve) => setTimeout(resolve, 1400))
+          new Promise((resolve) => setTimeout(resolve, isReload ? 650 : 1200))
         ]).then(() => mark('fonts')).catch(() => mark('fonts'));
       } else {
         state.fonts = true;
       }
 
-      window.__appBoot = { mark, setProgress: applyProgress, finish: startReveal };
+      window.__appBoot = { mark, setProgress: applyProgress, finish: startReveal, ensureRevealed, onReady };
     })();
 
     if (/Android/i.test(navigator.userAgent)) {
@@ -98,11 +169,31 @@
       rootEl.classList.add('is-android');
       if (/Sony|Xperia|XQ-|SO-\d|SOG\d/i.test(navigator.userAgent)) {
         rootEl.dataset.androidVendor = 'sony';
+      } else if (/Samsung|SM-[A-Z]\d|SC-\d|SCG\d|SHV-|SamsungBrowser/i.test(navigator.userAgent)) {
+        rootEl.dataset.androidVendor = 'samsung';
       }
       let viewportFrame = 0;
       let nativeInsetState = null;
+      let lastKnownWidth = Math.round(window.innerWidth || 0);
       let maxKnownViewportHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0);
+      let lastEffectiveHeight = 0;
+      let lastImeOpenState = false;
+      let lastAppliedImeTotal = -1;
       let scrollRevealTimer = 0;
+
+      const syncAndroidFormFactor = () => {
+        const w = Math.round(window.innerWidth || document.documentElement.clientWidth || 0);
+        const h = Math.round(Math.max(window.innerHeight || 0, maxKnownViewportHeight || 0));
+        const ratio = w > 0 ? h / w : 0;
+        let form = 'standard';
+        if (w > 0 && w <= 344) form = 'fold-cover';
+        else if (w >= 600) form = 'wide';
+        else if (w <= 390 && ratio >= 2.05) form = 'narrow-tall';
+        else if (ratio >= 2.05) form = 'tall';
+        if (rootEl.dataset.androidForm !== form) {
+          rootEl.dataset.androidForm = form;
+        }
+      };
 
       const isTextInputEl = (el) => {
         if (!el || el.disabled || el.readOnly) return false;
@@ -155,8 +246,13 @@
         if (viewportFrame) return;
         viewportFrame = requestAnimationFrame(() => {
           viewportFrame = 0;
+          const curW = Math.round(window.innerWidth || 0);
           const vvHeight = window.visualViewport?.height || window.innerHeight || 0;
           const innerH = window.innerHeight || vvHeight;
+          if (Math.abs(curW - lastKnownWidth) > 20) {
+            lastKnownWidth = curW;
+            maxKnownViewportHeight = Math.max(innerH, vvHeight);
+          }
           const webHeight = Math.round(vvHeight);
           const nativeVisible = nativeInsetState && nativeInsetState.visibleHeight > 0
             ? Math.round(nativeInsetState.visibleHeight) : 0;
@@ -166,10 +262,11 @@
           if (!nativeImeOpen && innerH >= maxKnownViewportHeight) {
             maxKnownViewportHeight = innerH;
           }
+          syncAndroidFormFactor();
           const webImeGap = Math.max(0, Math.round(Math.max(innerH, maxKnownViewportHeight) - vvHeight));
           const webImeOpen = webImeGap > 110 && isTextInputEl(document.activeElement);
           const imeOpen = nativeImeOpen || webImeOpen;
-          const imeTotal = Math.max(nativeImeTotal, webImeOpen ? webImeGap : 0);
+          const imeTotal = imeOpen ? Math.max(nativeImeTotal, webImeOpen ? webImeGap : 0) : 0;
 
           let effectiveHeight = webHeight;
           if (imeOpen && nativeVisible > 0) {
@@ -179,12 +276,20 @@
           }
           effectiveHeight = Math.max(240, effectiveHeight);
 
-          rootEl.dataset.imeOpen = imeOpen ? 'true' : 'false';
-          rootEl.style.setProperty('--android-viewport-height', effectiveHeight + 'px');
-          if (!nativeInsetState || imeTotal > nativeImeTotal) {
+          const imeJustOpened = imeOpen && !lastImeOpenState;
+          lastImeOpenState = imeOpen;
+          if (rootEl.dataset.imeOpen !== (imeOpen ? 'true' : 'false')) {
+            rootEl.dataset.imeOpen = imeOpen ? 'true' : 'false';
+          }
+          if (effectiveHeight !== lastEffectiveHeight) {
+            lastEffectiveHeight = effectiveHeight;
+            rootEl.style.setProperty('--android-viewport-height', effectiveHeight + 'px');
+          }
+          if (imeTotal !== lastAppliedImeTotal && (!nativeInsetState || imeTotal > nativeImeTotal || !imeOpen)) {
+            lastAppliedImeTotal = imeTotal;
             rootEl.style.setProperty('--android-ime-total-bottom', imeTotal + 'px');
           }
-          if (imeOpen) {
+          if (imeJustOpened) {
             scheduleRevealFocusedInput();
           }
         });
@@ -192,15 +297,20 @@
 
       window.__onAndroidInsetsChange = (state) => {
         nativeInsetState = state || null;
-        if (state && state.vendor === 'sony') {
-          rootEl.dataset.androidVendor = 'sony';
+        if (state && (state.vendor === 'sony' || state.vendor === 'samsung')) {
+          rootEl.dataset.androidVendor = state.vendor;
+        }
+        if (state && state.navMode) {
+          rootEl.dataset.androidNav = state.navMode;
+        }
+        if (state && typeof state.hasCutout === 'boolean') {
+          rootEl.dataset.androidCutout = state.hasCutout ? 'true' : 'false';
         }
         updateAndroidViewport();
       };
       window.__revealFocusedInput = scheduleRevealFocusedInput;
 
       window.visualViewport?.addEventListener('resize', updateAndroidViewport, { passive: true });
-      window.visualViewport?.addEventListener('scroll', updateAndroidViewport, { passive: true });
       window.addEventListener('resize', updateAndroidViewport, { passive: true });
       document.addEventListener('focusin', (e) => {
         if (isTextInputEl(e.target)) {
@@ -217,7 +327,10 @@
       try { screen.orientation?.lock?.('portrait')?.catch?.(() => {}); } catch {}
     }
   </script>
-  <title>期效管家</title>
+  <title>花間時光</title>
+  <link rel="icon" type="image/png" media="(prefers-color-scheme: light)" href="icon-light.png">
+  <link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icon-dark.png">
+  <link rel="apple-touch-icon" href="icon-light.png">
   <meta name="description" content="極簡物品生命週期與保固管家：更換濾網耗材、食品效期、保固時間、日化開封天數。">
   <meta name="theme-color" content="#e3ebdc" id="metaThemeColor">
   <meta name="color-scheme" content="dark light">
@@ -225,12 +338,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="./jf-openhuninn-2.1.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="style.css?v=2.2.1" as="style">
-  <link rel="preload" href="theme-overrides.css?v=2.2.1" as="style">
-  <link rel="preload" href="features-110.css?v=2.2.1" as="style">
-  <link rel="preload" href="features-110.js?v=2.2.1" as="script">
-  <link rel="preload" href="botanical.js?v=2.2.1" as="script">
-  <link rel="preload" href="trips.js?v=2.2.1" as="script">
+  <link rel="preload" href="style.css?v=2.3" as="style">
+  <link rel="preload" href="theme-overrides.css?v=2.3" as="style">
+  <link rel="preload" href="features-110.css?v=2.3" as="style">
+  <link rel="preload" href="features-110.js?v=2.3" as="script">
+  <link rel="preload" href="botanical.js?v=2.3" as="script">
+  <link rel="preload" href="trips.js?v=2.3" as="script">
   <style id="bootSplashStyle">
     .boot-splash {
       --boot-progress: 0.14;
@@ -360,30 +473,18 @@
     }
 
     html[data-app-boot="loading"] .ios-app-container {
-      opacity: 0;
-    }
-
-    html[data-app-boot="loading"] .ios-header,
-    html[data-app-boot="loading"] .ios-main {
-      transform: translateY(10px);
-    }
-
-    html[data-app-boot="revealing"] .ios-app-container {
       opacity: 1;
-      transition: opacity 0.44s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    html[data-app-boot="revealing"] .ios-header,
-    html[data-app-boot="revealing"] .ios-main {
-      transform: translateY(0);
-      transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     html[data-app-boot="revealing"] #appBootSplash {
       opacity: 0;
-      transform: scale(1.028);
       pointer-events: none;
-      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-app-boot="ready"] #appBootSplash {
+      display: none !important;
+      pointer-events: none !important;
     }
 
     @keyframes bootHaloPulse {
@@ -419,8 +520,8 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="style.css?v=2.2.1">
-    <script src="icons.js?v=2.2.1"></script>
+  <link rel="stylesheet" href="style.css?v=2.3">
+    <script src="icons.js?v=2.3"></script>
   <style>
     /* Flat icon system: consistent silhouettes, no gradients, highlights or shadows. */
     .flat-item-icon {
@@ -1398,7 +1499,7 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="theme-overrides.css?v=2.2.1">
+  <link rel="stylesheet" href="theme-overrides.css?v=2.3">
   <style>
     [data-theme="light"] body {
       background-color: #f3efe6;
@@ -1410,7 +1511,7 @@
 </head>
 
 <body>
-  <div id="appBootSplash" class="boot-splash" role="status" aria-live="polite" aria-label="期效管家載入中">
+  <div id="appBootSplash" class="boot-splash" role="status" aria-live="polite" aria-label="花間時光載入中">
     <div class="boot-splash-inner">
       <div class="boot-plant-stage" aria-hidden="true">
         <div class="boot-plant-halo"></div>
@@ -1422,7 +1523,7 @@
           <circle cx="40" cy="21" r="2.1" fill="currentColor" opacity="0.55" />
         </svg>
       </div>
-      <div class="boot-brand-title">期效管家</div>
+      <div class="boot-brand-title">花間時光</div>
       <div class="boot-brand-subtitle">把日子，照顧好。</div>
       <div class="boot-progress-track" aria-hidden="true">
         <div class="boot-progress-fill" id="bootProgressFill"></div>
@@ -1486,7 +1587,7 @@
                 title="點擊與花間小訪客打招呼"></button>
               <div class="journal-heading-copy">
                 <h1>把日子，照顧好。</h1>
-                <p id="homeJournalCopy">記下物品的期限，留住生活的餘裕。</p>
+                <p id="homeJournalCopy" class="home-weather-copy"><span class="hw-loading">天氣載入中…</span></p>
                 <div class="botanical-action-row">
                   <button type="button" id="btnWaterPlant" class="botanical-water-pill botanical-name-btn"
                     aria-label="查看植物詳情">
@@ -2484,16 +2585,30 @@
         </div>
 
         <div class="settings-group" id="groupHolidayAmbient">
+          <div class="settings-row" id="rowWeatherLocation">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10z" />
+                <circle cx="12" cy="11" r="2.2" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title">首頁天氣位置</span>
+              <span class="settings-desc" id="settingsWeatherLocationDesc">預設台北市，可切換其他縣市或自動定位</span>
+            </div>
+            <select id="selectWeatherLocation" class="settings-select" aria-label="首頁天氣位置">
+              <option value="taipei" selected>台北市</option>
+            </select>
+          </div>
           <div class="settings-row" id="rowHolidayAmbient">
             <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 2l2.4 7.4H22l-6 4.4 2.3 7.2L12 16.6 5.7 21l2.3-7.2-6-4.4h7.6z" />
               </svg></div>
             <div class="settings-info">
-              <span class="settings-title">節日背景特效</span>
-              <span class="settings-desc" id="settingsHolidayAmbientDesc">依節日在背景顯示緩慢光暈與飄落粒子</span>
+              <span class="settings-title">背景動畫</span>
+              <span class="settings-desc" id="settingsHolidayAmbientDesc">關閉後，節日與天氣背景皆保持靜止不動</span>
             </div>
-            <label class="ios-switch" for="toggleHolidayAmbient" aria-label="節日背景特效開關">
+            <label class="ios-switch" for="toggleHolidayAmbient" aria-label="背景動畫開關">
               <input type="checkbox" id="toggleHolidayAmbient" checked>
               <span class="ios-switch-slider"></span>
             </label>
@@ -2565,6 +2680,40 @@
             </div>
             <button type="button" id="btnDevResetFlowers" class="btn-test-notification">重置花朵</button>
           </div>
+          <div class="settings-row" id="rowDevDisableHoliday">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title">關閉節日</span>
+              <span class="settings-desc" id="settingsDevDisableHolidayDesc">開啟後隱藏節日背景，改顯示首頁天氣背景</span>
+            </div>
+            <label class="ios-switch" for="toggleDevDisableHoliday" aria-label="開發者關閉節日開關">
+              <input type="checkbox" id="toggleDevDisableHoliday">
+              <span class="ios-switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row" id="rowDevWeatherPreview">
+            <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+              </svg></div>
+            <div class="settings-info">
+              <span class="settings-title">預覽天氣背景</span>
+              <span class="settings-desc">手動切換首頁天氣狀態與背景視覺</span>
+            </div>
+            <select id="selectDevWeather" class="settings-select" aria-label="預覽天氣背景">
+              <option value="">自動（依即時天氣）</option>
+              <option value="sunny">晴朗白天</option>
+              <option value="cloudy">多雲時晴</option>
+              <option value="fog">陰天起霧</option>
+              <option value="rain">午後陣雨</option>
+              <option value="storm">雷陣雨</option>
+              <option value="night">晴朗夜晚</option>
+            </select>
+          </div>
           <div class="settings-row" id="rowDevHolidayPreview">
             <div class="settings-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -2594,7 +2743,7 @@
 
         <!-- Bottom Left Version Badge (設置裡的左下角版本號碼) -->
         <div class="settings-version-wrap">
-          <span class="app-version-badge settings-version-badge" id="appVersionBadge">v2.2.1</span>
+          <span class="app-version-badge settings-version-badge" id="appVersionBadge">v2.3</span>
         </div>
 
         <!-- Extra bottom clearance to prevent bottom card frame from clipping text -->
@@ -4135,19 +4284,21 @@
     */
 
   </script>
-  <link rel="stylesheet" href="features-110.css?v=2.2.1">
-  <link rel="stylesheet" href="multi-select.css?v=2.2.1">
-  <link rel="stylesheet" href="leaflet.min.css?v=2.2.1">
-  <link rel="stylesheet" href="trips.css?v=2.2.1">
-  <script src="lifecycle.js?v=2.2.1"></script>
-  <script src="botanical.js?v=2.2.1"></script>
-  <script src="features-110.js?v=2.2.1"></script>
-  <script src="image-viewer.js?v=2.2.1"></script>
-  <script src="multi-select.js?v=2.2.1"></script>
-  <script src="leaflet.min.js?v=2.2.1"></script>
-  <script src="trips.js?v=2.2.1"></script>
-  <script src="google-auth.js?v=2.2.1"></script>
-  <script src="sheet-gestures.js?v=2.2.1"></script>
+  <link rel="stylesheet" href="features-110.css?v=2.3">
+  <link rel="stylesheet" href="weather.css?v=2.3">
+  <link rel="stylesheet" href="multi-select.css?v=2.3">
+  <link rel="stylesheet" href="leaflet.min.css?v=2.3">
+  <link rel="stylesheet" href="trips.css?v=2.3">
+  <script src="lifecycle.js?v=2.3"></script>
+  <script src="botanical.js?v=2.3"></script>
+  <script src="weather.js?v=2.3"></script>
+  <script src="features-110.js?v=2.3"></script>
+  <script src="image-viewer.js?v=2.3"></script>
+  <script src="multi-select.js?v=2.3"></script>
+  <script src="leaflet.min.js?v=2.3"></script>
+  <script src="trips.js?v=2.3"></script>
+  <script src="google-auth.js?v=2.3"></script>
+  <script src="sheet-gestures.js?v=2.3"></script>
   <script id="appLogicInline">
     const { bindSheetDrag, animateModalClose, containModalScroll } = window.SheetGestures || {
       bindSheetDrag() { },
@@ -4158,7 +4309,7 @@
       containModalScroll() { }
     };
     /**
-     * 期效管家 (LifeSpan Tracker) - 極簡 iOS 邏輯控制器
+     * 花間時光 (LifeSpan Tracker) - 極簡 iOS 邏輯控制器
      * 支援：
      * 1. 智慧輸入物品自動匹配圖標 (Smart Icon Matcher)
      * 2. 使用者自訂相片上傳與輕量壓縮儲存 (Custom Photo Upload)
@@ -5658,13 +5809,22 @@
               req.onupgradeneeded = () => {
                 if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
               };
-              req.onsuccess = () => resolve(req.result);
+              req.onsuccess = () => {
+                const db = req.result;
+                db.onversionchange = () => { try { db.close(); } catch {} dbPromise = null; };
+                resolve(db);
+              };
               req.onerror = () => { dbPromise = null; resolve(null); };
               req.onblocked = () => { dbPromise = null; resolve(null); };
             } catch { dbPromise = null; resolve(null); }
           }), 3000, null);
           return dbPromise;
         }
+        window.addEventListener('pagehide', () => {
+          const p = dbPromise;
+          dbPromise = null;
+          if (p) p.then(db => { try { db?.close?.(); } catch {} }).catch(() => {});
+        });
         async function get(key) {
           const db = await openDb();
           if (!db) return null;
@@ -6822,13 +6982,23 @@
 
         const isLight = typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-theme') === 'light';
         const inkGreen = getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#355c50';
-        const dueAmber = getComputedStyle(document.documentElement).getPropertyValue('--due-amber').trim() || '#a65b10';
+        const _themePalette = (() => {
+          const t = document.documentElement.getAttribute('data-theme') || 'dark';
+          if (renderProgressBar._cacheTheme !== t) {
+            const cs = getComputedStyle(document.documentElement);
+            renderProgressBar._cacheTheme = t;
+            renderProgressBar._cacheInkGreen = cs.getPropertyValue('--ink-green').trim() || '#355c50';
+            renderProgressBar._cacheDueAmber = cs.getPropertyValue('--due-amber').trim() || '#a65b10';
+          }
+          return { inkGreen: renderProgressBar._cacheInkGreen, dueAmber: renderProgressBar._cacheDueAmber };
+        })();
+        const dueAmber = _themePalette.dueAmber;
         const expDateStr = item.expiryDate || item.endDate;
         const isCountUp = item.trackingType === 'count_up' || !expDateStr || item.hasEndDate === false;
 
         // 1. 排除無到期日／僅記使用天數的項目
         if (isCountUp) {
-          const defaultColor = inkGreen;
+          const defaultColor = _themePalette.inkGreen;
           if (progressBarFill && progressBarFill.style) {
             progressBarFill.style.backgroundColor = defaultColor;
             progressBarFill.style.setProperty('background-color', defaultColor, 'important');
@@ -6842,12 +7012,12 @@
           };
         }
 
-        // 2. 有到期日項目的嚴格三段天數判定（以毫秒相除轉為整數天數）
+        // 2. 有到期日項目的嚴格三段天數判定（本地日曆天數，避免 UTC/DST 誤差）
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        const exp = new Date(expDateStr);
+        const exp = typeof parseDateSafe === 'function' ? parseDateSafe(expDateStr) : new Date(expDateStr);
         exp.setHours(0, 0, 0, 0);
-        const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+        const diffDays = Math.round((exp - today) / (1000 * 60 * 60 * 24));
 
         let bgColor = isLight ? 'rgba(140, 125, 110, 0.28)' : 'rgba(255, 255, 255, 0.25)';
         let fillWidth = '100%';
@@ -6856,11 +7026,11 @@
         let percent = 100;
         let hasValidStart = false;
         if (item.startDate) {
-          const start = new Date(item.startDate);
+          const start = typeof parseDateSafe === 'function' ? parseDateSafe(item.startDate) : new Date(item.startDate);
           if (!isNaN(start.getTime())) {
             start.setHours(0, 0, 0, 0);
-            const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-            const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+            const total = Math.max(1, Math.round((exp - start) / (1000 * 60 * 60 * 24)));
+            const elapsed = Math.max(0, Math.round((today - start) / (1000 * 60 * 60 * 24)));
             percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
             hasValidStart = true;
           }
@@ -6919,27 +7089,36 @@
           const expDateStr = item.expiryDate || item.endDate;
           const isCountUp = item.trackingType === 'count_up' || !expDateStr || item.hasEndDate === false;
 
-          const isLight = typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-theme') === 'light';
+          const curTheme = typeof document !== 'undefined' && document.documentElement ? (document.documentElement.getAttribute('data-theme') || 'dark') : 'dark';
+          const isLight = curTheme === 'light';
+          if (createCardElement._cacheTheme !== curTheme && typeof document !== 'undefined' && document.documentElement) {
+            const cs = getComputedStyle(document.documentElement);
+            createCardElement._cacheTheme = curTheme;
+            createCardElement._inkGreen = cs.getPropertyValue('--ink-green').trim() || '#355c50';
+            createCardElement._dueAmber = cs.getPropertyValue('--due-amber').trim() || '#a65b10';
+          }
+          const cachedInkGreen = createCardElement._inkGreen || '#355c50';
+          const cachedDueAmber = createCardElement._dueAmber || '#a65b10';
           let subMetricText = '';
           let subMetricClass = '';
           let statusClass = 'status-normal';
-          let progressBgColor = getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#355c50';
+          let progressBgColor = cachedInkGreen;
           let progressWidth = '100%';
           let metricTextColor = isLight ? '#7d756d' : 'rgba(255, 255, 255, 0.7)';
 
           if (isCountUp) {
-            subMetricText = '持續使用中 ⏳';
+            subMetricText = '持續使用中';
             subMetricClass = 'ongoing status-normal';
             statusClass = 'status-normal';
-            progressBgColor = getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#355c50';
+            progressBgColor = cachedInkGreen;
             progressWidth = '100%';
             metricTextColor = isLight ? '#7d756d' : 'rgba(255, 255, 255, 0.7)';
           } else {
             const today = new Date();
             today.setHours(0, 0, 0, 0);
-            const exp = new Date(expDateStr);
+            const exp = typeof parseDateSafe === 'function' ? parseDateSafe(expDateStr) : new Date(expDateStr);
             exp.setHours(0, 0, 0, 0);
-            const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+            const diffDays = Math.round((exp - today) / (1000 * 60 * 60 * 24));
 
             if (m.status === 'expired') {
               // 【情況 A：已過期】diffDays < 0
@@ -6954,17 +7133,17 @@
               subMetricText = diffDays === 0 ? '今天到期' : `還有 ${formatNumber(diffDays)} 天`;
               subMetricClass = 'urgent status-warning';
               statusClass = 'status-warning';
-              progressBgColor = getComputedStyle(document.documentElement).getPropertyValue('--due-amber').trim() || '#a65b10';
+              progressBgColor = cachedDueAmber;
               progressWidth = `${m.percent > 0 ? m.percent : 20}%`;
-              metricTextColor = getComputedStyle(document.documentElement).getPropertyValue('--due-amber').trim() || '#a65b10';
+              metricTextColor = cachedDueAmber;
             } else {
               // 【情況 C：安全正常】未達 70%
               subMetricText = `還有 ${formatNumber(diffDays)} 天`;
               subMetricClass = 'status-normal';
               statusClass = 'status-normal';
-              progressBgColor = getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#355c50';
+              progressBgColor = cachedInkGreen;
               progressWidth = `${m.percent > 0 ? m.percent : 15}%`;
-              metricTextColor = getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#49c775';
+              metricTextColor = cachedInkGreen;
             }
           }
 
@@ -7145,14 +7324,16 @@
           } else {
             emptyState.style.display = 'none';
             if (btnAddPendingEmpty) btnAddPendingEmpty.hidden = true;
+            const frag = document.createDocumentFragment();
             todayList.forEach(item => {
               try {
                 const cardEl = isPendingFilter ? createPendingCardElement(item) : createCardElement(item);
-                if (cardEl) itemsGrid.appendChild(cardEl);
+                if (cardEl) frag.appendChild(cardEl);
               } catch (cardErr) {
                 console.error('[renderCards] Failed to create card for item:', item, cardErr);
               }
             });
+            itemsGrid.appendChild(frag);
           }
         }
 
@@ -9531,7 +9712,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `期效管家備份_${getTodayString()}.json`;
+        a.download = `花間時光備份_${getTodayString()}.json`;
         a.click();
         URL.revokeObjectURL(url);
         showToast('備份檔案已匯出');
@@ -9989,7 +10170,7 @@
 
       function updateNavigationLabels(tab) {
         if (headerSublabel) headerSublabel.textContent = { today: '主頁', shared: '共享空間', trips: '旅遊行程' }[tab] || '主頁';
-        if (headerMainTitle) headerMainTitle.textContent = { today: '期效管家', shared: '共享空間', trips: '旅遊行程' }[tab] || '期效管家';
+        if (headerMainTitle) headerMainTitle.textContent = { today: '花間時光', shared: '共享空間', trips: '旅遊行程' }[tab] || '花間時光';
         document.body.classList.toggle('shared-page-active', tab === 'shared');
         document.body.classList.toggle('trips-page-active', tab === 'trips');
         const entry = document.getElementById('smartQuickAddInput');
@@ -11162,8 +11343,8 @@
       // ==========================================
       function isAnyModalOpen() {
         // Closing overlays still cover the page and must keep the background locked.
-        return !!document.querySelector('#featuresDialog[open], .trips-sheet-backdrop.open') || Array.from(document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop'))
-          .some(el => el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('active'));
+        return !!document.querySelector('#featuresDialog[open], .trips-sheet-backdrop.open, #globalImageViewer[open]') || Array.from(document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop'))
+          .some(el => el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('active') || el.classList.contains('is-open'));
       }
 
       let bodyScrollLock = null;
@@ -11229,6 +11410,16 @@
 
       // Android system back gesture / hardware back handler (One UI 8 / Android 16)
       window.__handleAndroidBack = function () {
+        if (window.expiryMultiSelect?.isActive?.()) {
+          window.expiryMultiSelect.exit();
+          return true;
+        }
+        const imageViewer = document.querySelector('#globalImageViewer[open]');
+        if (imageViewer) {
+          if (typeof imageViewer.close === 'function') imageViewer.close();
+          else imageViewer.removeAttribute('open');
+          return true;
+        }
         if (actionSheet && (actionSheet.style.display === 'flex' || actionSheet.style.display === 'block') && !actionSheet.classList.contains('modal-closing')) {
           closeActionSheet();
           return true;
@@ -11248,15 +11439,15 @@
         }
         const consentOverlay = document.querySelector('.cloud-consent-overlay:not(.is-closing)');
         if (consentOverlay && getComputedStyle(consentOverlay).display !== 'none') {
-          const cancelBtn = consentOverlay.querySelector('button[data-action="cancel"], .btn-cancel, button');
+          const cancelBtn = consentOverlay.querySelector('button[data-cancel], button[data-action="cancel"], .btn-cancel');
           if (cancelBtn) cancelBtn.click();
           return true;
         }
         const openModals = Array.from(document.querySelectorAll('.ios-modal-backdrop'))
-          .filter(el => (el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('active')) && !el.classList.contains('modal-closing'));
+          .filter(el => (el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('active') || el.classList.contains('is-open')) && !el.classList.contains('modal-closing'));
         if (openModals.length) {
           const topModal = openModals[openModals.length - 1];
-          const closeBtn = topModal.querySelector('[id^="btnClose"], .btn-modal-close, [data-close-modal]');
+          const closeBtn = topModal.querySelector('[id^="btnClose"], #gAuthModalClose, #friendsModalClose, .btn-modal-close, [data-close-modal]');
           if (closeBtn) closeBtn.click();
           else if (window.SheetGestures?.animateModalClose) window.SheetGestures.animateModalClose(topModal);
           else topModal.style.display = 'none';
@@ -13031,6 +13222,7 @@
           form.addEventListener('submit', handleQuickAddSubmit);
         }
         input.addEventListener('keydown', function (e) {
+          if (e.isComposing || e.keyCode === 229) return;
           if (e.key === 'Enter') {
             handleQuickAddSubmit(e);
           }
@@ -13586,7 +13778,7 @@
           ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
           closeCameraScanModal();
           showAiScanLoading(photoDataUrl);
-          if (typeof window.recognizeCloudCamera !== 'function') throw new Error(location.protocol === 'file:' ? '目前是直接開啟 HTML 檔案，無法載入辨識功能。請關閉此頁，雙擊「啟動期效管家.bat」，從 http://localhost:8080/ 使用 APP。' : '辨識程式未載入。請重新整理；若仍失敗，請確認網站包含 cloud-camera.js。');
+          if (typeof window.recognizeCloudCamera !== 'function') throw new Error(location.protocol === 'file:' ? '目前是直接開啟 HTML 檔案，無法載入辨識功能。請關閉此頁，雙擊「啟動花間時光.bat」，從 http://localhost:8080/ 使用 APP。' : '辨識程式未載入。請重新整理；若仍失敗，請確認網站包含 cloud-camera.js。');
           parsed = await window.recognizeCloudCamera(canvas, photoDataUrl);
         } catch (error) {
           if (error?.name === 'AbortError' || error?.message === '辨識已取消') {
@@ -13616,11 +13808,14 @@
       window.getLastCreatedItem = () => lastCreatedItem;
       window.setLastCreatedItem = (item) => { lastCreatedItem = item; };
 
-      // 強化全域中斷函式，同步重設 isCameraProcessing 並隱藏遮罩
-      const origCancelRecognition = window.cancelCurrentRecognition;
-      window.cancelCurrentRecognition = function () {
+      // 強化全域中斷函式，同步重設 isCameraProcessing 並隱藏遮罩（並註冊回呼避免被延遲載入的 cloud-camera.js 覆蓋）
+      window.__onRecognitionCancelled = function () {
         isCameraProcessing = false;
         hideAiScanLoading();
+      };
+      const origCancelRecognition = window.cancelCurrentRecognition;
+      window.cancelCurrentRecognition = function () {
+        window.__onRecognitionCancelled();
         if (typeof origCancelRecognition === 'function') {
           origCancelRecognition();
         } else if (typeof window.setCloudCameraBusy === 'function') {
@@ -13651,7 +13846,8 @@
       loadCustomCategories();
       currentCategoryChip = getFirstPageCategory();
 
-      features110 = window.installExpiry110({
+      try {
+        features110 = window.installExpiry110({
         page: () => pendingNavTab || currentNavTab,
         resizePage: () => { if (!navigationInProgress) syncContainerHeight(currentNavTab); else pendingContainerHeightSync = true; },
         lockOverlay: lockBodyScroll, unlockOverlay: unlockBodyScroll,
@@ -13703,6 +13899,8 @@
         }
       });
       window.expiry110 = features110;
+      } catch (e) { console.error('[installExpiry110] init error:', e); }
+      try {
       if (window.expiryMultiSelect && typeof window.expiryMultiSelect.init === 'function') {
         window.expiryMultiSelect.init({
           currentTab: () => pendingNavTab || currentNavTab,
@@ -13723,6 +13921,8 @@
           features110: () => features110
         });
       }
+      } catch (e) { console.error('[expiryMultiSelect] init error:', e); }
+      try {
       if (typeof window.installExpiryTrips === 'function') {
         window.expiryTrips = window.installExpiryTrips({
           page: () => pendingNavTab || currentNavTab,
@@ -13752,6 +13952,8 @@
           }
         });
       }
+      } catch (e) { console.error('[installExpiryTrips] init error:', e); }
+      try {
       if (typeof window.installExpiryGoogleAuth === 'function') {
         window.ExpiryGoogleAuth = window.installExpiryGoogleAuth({
           features110: () => features110,
@@ -13779,6 +13981,7 @@
           }
         });
       }
+      } catch (e) { console.error('[installExpiryGoogleAuth] init error:', e); }
 
       if (urlParams.get('sort')) {
         currentSortMode = urlParams.get('sort');
@@ -13838,7 +14041,10 @@
       // ==========================================
       // Use native clicks; manipulation removes tap delay without global click suppression.
 
+      let appInitialized = false;
       function initApp() {
+        if (appInitialized) return;
+        appInitialized = true;
         try { renderCategoryChips(); } catch (e) { console.error(e); }
         try { populateCategorySelect(); } catch (e) { console.error(e); }
         try { populateFirstPageCategorySelect(); } catch (e) { console.error(e); }
@@ -13862,14 +14068,25 @@
       }
       window.__appBoot?.mark?.('app');
 
-      if (document.readyState === 'loading') {
+      if (!appInitialized && document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
           try { initApp(); } catch (e) { console.error(e); }
-        });
+        }, { once: true });
       }
 
-      // 初始化 Android 通知權限、通知頻道與排程。
-      initializeNotificationPermission();
+      // 待啟動畫面完整退場後再初始化 Android 通知權限，避免首次開啟時系統權限視窗遮擋並卡住啟動畫面
+      const runDeferredNotificationInit = () => {
+        setTimeout(() => {
+          Promise.resolve(initializeNotificationPermission()).catch(e => {
+            console.warn('[Notification] init failed:', e);
+          });
+        }, 450);
+      };
+      if (window.__appBoot && typeof window.__appBoot.onReady === 'function') {
+        window.__appBoot.onReady(runDeferredNotificationInit);
+      } else {
+        runDeferredNotificationInit();
+      }
 
       // 首次開起的頁面預設為首頁
       if (urlParams.get('tab') === 'inventory') {
@@ -14013,8 +14230,8 @@
 
   </script>
 
-  <script type="module" src="app.js?v=2.2.1"></script>
-  <script type="module" src="cloud-camera.js?v=2.2.1"></script>
+  <script type="module" src="app.js?v=2.3"></script>
+  <script type="module" src="cloud-camera.js?v=2.3"></script>
 
   <script>
     // Native selects retain mobile accessibility; a shared SVG identifies the selection.
@@ -14051,7 +14268,7 @@
   </script>
 
 
-  <script src="pill-motion.js?v=2.2.1"></script>
+  <script src="pill-motion.js?v=2.3"></script>
   <script type="module">
     window.__appBoot?.mark?.('modules');
   </script>

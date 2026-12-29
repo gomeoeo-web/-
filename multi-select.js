@@ -386,12 +386,30 @@
     autoScrollRaf = requestAnimationFrame(tick);
   }
 
+  function clearExitAnimationClasses() {
+    document.querySelectorAll('.ms-card-exit-move, .ms-card-exit-delete, .ms-card-pulse-copy').forEach(el => {
+      el.classList.remove('ms-card-exit-move', 'ms-card-exit-delete', 'ms-card-pulse-copy');
+    });
+  }
+
+  let pointerMoveAttached = false;
+  function setPointerMoveAttached(attach) {
+    if (attach && !pointerMoveAttached) {
+      document.addEventListener('pointermove', onPointerMove, { passive: false });
+      pointerMoveAttached = true;
+    } else if (!attach && pointerMoveAttached) {
+      document.removeEventListener('pointermove', onPointerMove, { passive: false });
+      pointerMoveAttached = false;
+    }
+  }
+
   function onPointerDown(event) {
     if (!host || busy || sheetOpen) return;
     if (host.isModalOpen?.()) return;
     if (event.button !== undefined && event.button !== 0) return;
     if (!event.isPrimary) {
       clearPressTimer();
+      setPointerMoveAttached(false);
       return;
     }
     const found = findSelectableCardFromTarget(event.target);
@@ -406,9 +424,13 @@
     pressCardId = found.id;
 
     clearPressTimer();
+    setPointerMoveAttached(true);
     pressTimer = setTimeout(() => {
       pressTimer = 0;
-      if (!pressCard || !pressCardId) return;
+      if (!pressCard || !pressCardId) {
+        setPointerMoveAttached(false);
+        return;
+      }
       suppressClickUntil = Date.now() + 500;
       if (!active) {
         scrubMode = 'select';
@@ -433,8 +455,10 @@
     if (pressTimer) {
       if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) > MOVE_CANCEL_PX) {
         clearPressTimer();
+        pressPointerId = null;
         pressCard = null;
         pressCardId = null;
+        setPointerMoveAttached(false);
       }
       return;
     }
@@ -446,8 +470,9 @@
   }
 
   function onPointerEnd(event) {
-    if (pressPointerId !== null && event.pointerId !== pressPointerId) return;
+    if (event && pressPointerId !== null && event.pointerId !== pressPointerId) return;
     clearPressTimer();
+    setPointerMoveAttached(false);
     pressPointerId = null;
     pressCard = null;
     pressCardId = null;
@@ -953,6 +978,7 @@
       haptic('medium');
     } catch (err) {
       host.toast?.(err?.message || '批次操作失敗');
+      clearExitAnimationClasses();
       syncCardStates();
     } finally {
       busy = false;
@@ -1020,6 +1046,7 @@
       haptic('medium');
     } catch (err) {
       host.toast?.(err?.message || '刪除失敗');
+      clearExitAnimationClasses();
       syncCardStates();
     } finally {
       busy = false;
@@ -1041,9 +1068,9 @@
   function init(hostApi) {
     host = hostApi;
     document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('pointermove', onPointerMove, { passive: false });
     document.addEventListener('pointerup', onPointerEnd, true);
     document.addEventListener('pointercancel', onPointerEnd, true);
+    window.addEventListener('blur', () => onPointerEnd(null));
     document.addEventListener('keydown', onKeyDown);
   }
 

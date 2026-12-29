@@ -1,4 +1,4 @@
-/* 期效管家 2.0.1: shared, DOM-independent data rules. */
+/* 花間時光 2.0.1: shared, DOM-independent data rules. */
 (function (root) {
   'use strict';
   const SETTINGS = ['lifespan_tracker_custom_categories_v1','lifespan_preset_category_overrides',

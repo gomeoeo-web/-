@@ -1,5 +1,5 @@
 /**
- * 期效管家 - 純本機智慧自然語言速記與 RoBERTa-Tiny / BERT-Tiny 命名實體識別引擎
+ * 花間時光 - 純本機智慧自然語言速記與 RoBERTa-Tiny / BERT-Tiny 命名實體識別引擎
  * Smart Quick Add & On-Device NER Parser v1.10.0
  *
  * 特性：
@@ -1684,9 +1684,8 @@ function renderProgressBar(progressBarFill, item) {
   if (!item) return null;
 
   const theme = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-theme') : 'dark';
-  const inkGreen = typeof document !== 'undefined' ? getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#355c50' : '#355c50';
-  const dueAmber = typeof document !== 'undefined' ? getComputedStyle(document.documentElement).getPropertyValue('--due-amber').trim() || '#a65b10' : '#a65b10';
-  const colors = { normal: inkGreen, warning: dueAmber, expired: '#ff453a', muted: inkGreen };
+  const palette = getThemeStatusPalette(theme);
+  const colors = { normal: palette.inkGreen, warning: palette.dueAmber, expired: '#ff453a', muted: palette.inkGreen };
   const expDateStr = item.expiryDate || item.endDate;
   const isCountUp = item.trackingType === 'count_up' || !expDateStr || item.hasEndDate === false;
 
@@ -1706,12 +1705,11 @@ function renderProgressBar(progressBarFill, item) {
     };
   }
 
-  // 2. 有到期日項目的嚴格三段天數判定（以毫秒相除轉為整數天數）
+  // 2. 有到期日項目的嚴格三段天數判定（本地日曆天數，避免 UTC/DST 誤差）
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const exp = new Date(expDateStr);
-  exp.setHours(0, 0, 0, 0);
-  const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+  const exp = parseLocalCalendarDate(expDateStr);
+  const diffDays = Math.round((exp - today) / (1000 * 60 * 60 * 24));
 
   let bgColor = colors.normal;
   let fillWidth = '100%';
@@ -1720,11 +1718,10 @@ function renderProgressBar(progressBarFill, item) {
   let percent = 100;
   let hasValidStart = false;
   if (item.startDate) {
-    const start = new Date(item.startDate);
+    const start = parseLocalCalendarDate(item.startDate);
     if (!isNaN(start.getTime())) {
-      start.setHours(0, 0, 0, 0);
-      const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-      const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+      const total = Math.max(1, Math.round((exp - start) / (1000 * 60 * 60 * 24)));
+      const elapsed = Math.max(0, Math.round((today - start) / (1000 * 60 * 60 * 24)));
       percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
       hasValidStart = true;
     }
@@ -1761,15 +1758,40 @@ function renderProgressBar(progressBarFill, item) {
   };
 }
 
+let _cachedThemePaletteKey = null;
+let _cachedThemePaletteVal = { inkGreen: '#355c50', dueAmber: '#a65b10' };
+function getThemeStatusPalette(theme) {
+  if (typeof document === 'undefined') return _cachedThemePaletteVal;
+  const key = theme || 'dark';
+  if (_cachedThemePaletteKey !== key) {
+    const cs = getComputedStyle(document.documentElement);
+    _cachedThemePaletteVal = {
+      inkGreen: cs.getPropertyValue('--ink-green').trim() || '#355c50',
+      dueAmber: cs.getPropertyValue('--due-amber').trim() || '#a65b10'
+    };
+    _cachedThemePaletteKey = key;
+  }
+  return _cachedThemePaletteVal;
+}
+
+function parseLocalCalendarDate(dateStr) {
+  if (typeof dateStr === 'string') {
+    const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  const d = new Date(dateStr);
+  if (!isNaN(d.getTime())) d.setHours(0, 0, 0, 0);
+  return d;
+}
+
 function getItemStatusConfig(item, todayStr) {
   const theme = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-theme') : 'dark';
-  const inkGreen = typeof document !== 'undefined' ? getComputedStyle(document.documentElement).getPropertyValue('--ink-green').trim() || '#355c50' : '#355c50';
-  const dueAmber = typeof document !== 'undefined' ? getComputedStyle(document.documentElement).getPropertyValue('--due-amber').trim() || '#a65b10' : '#a65b10';
+  const palette = getThemeStatusPalette(theme);
   const colors = {
-    normal: inkGreen,
-    warning: dueAmber,
+    normal: palette.inkGreen,
+    warning: palette.dueAmber,
     expired: '#ff453a',
-    muted: inkGreen,
+    muted: palette.inkGreen,
     text: theme === 'light' ? '#7d756d' : theme === 'amoled' ? '#b6c5bd' : 'rgba(255,255,255,.72)'
   };
   const expDateStr = item ? (item.expiryDate || item.endDate) : null;
@@ -1780,7 +1802,7 @@ function getItemStatusConfig(item, todayStr) {
       statusMark: 'status-normal',
       color: colors.muted,
       textColor: colors.text,
-      text: '持續使用中 ⏳',
+      text: '持續使用中',
       subMetricClass: 'ongoing status-normal',
       progressClass: 'progress-bar-fill status-normal',
       diffDays: null,
@@ -1789,20 +1811,18 @@ function getItemStatusConfig(item, todayStr) {
     };
   }
 
-  const today = todayStr ? new Date(todayStr) : new Date();
+  const today = todayStr ? parseLocalCalendarDate(todayStr) : new Date();
   today.setHours(0, 0, 0, 0);
-  const exp = new Date(expDateStr);
-  exp.setHours(0, 0, 0, 0);
-  const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+  const exp = parseLocalCalendarDate(expDateStr);
+  const diffDays = Math.round((exp - today) / (1000 * 60 * 60 * 24));
 
   let percent = 100;
   let hasValidStart = false;
   if (item.startDate) {
-    const start = new Date(item.startDate);
+    const start = parseLocalCalendarDate(item.startDate);
     if (!isNaN(start.getTime())) {
-      start.setHours(0, 0, 0, 0);
-      const total = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
-      const elapsed = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+      const total = Math.max(1, Math.round((exp - start) / (1000 * 60 * 60 * 24)));
+      const elapsed = Math.max(0, Math.round((today - start) / (1000 * 60 * 60 * 24)));
       percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
       hasValidStart = true;
     }

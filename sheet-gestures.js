@@ -24,9 +24,38 @@ function bindSheetDrag(modal, onDismiss, scrollArea) {
     return card.style.transform;
   }
 
+  function onPointerMove(event) {
+    if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) move(event, event);
+  }
+  function onPointerUp(event) {
+    if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) {
+      if (event.clientY !== gesture.lastY) move(event, event);
+      end(event);
+    }
+  }
+  function onPointerCancel(event) {
+    if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) end(event, true);
+  }
+  function onWindowBlur(event) {
+    end(event, true);
+  }
+  function attachWindowPointer(active) {
+    window.removeEventListener('pointermove', onPointerMove, { passive: false });
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    window.removeEventListener('blur', onWindowBlur);
+    if (active) {
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+      window.addEventListener('blur', onWindowBlur);
+    }
+  }
+
   function releasePointer() {
     const previous = gesture;
     gesture = null;
+    attachWindowPointer(false);
     if (previous?.kind === 'pointer' && card.hasPointerCapture(previous.id)) {
       card.releasePointerCapture(previous.id);
     }
@@ -145,37 +174,34 @@ function bindSheetDrag(modal, onDismiss, scrollArea) {
 
   // Touch has one owner above; pointer events add mouse/pen support without double handling it.
   modal.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'touch' && event.isPrimary && event.button === 0 && !gesture) start(event, event, 'pointer');
-  });
-  window.addEventListener('pointermove', event => {
-    if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) move(event, event);
-  }, { passive: false });
-  window.addEventListener('pointerup', event => {
-    if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) {
-      if (event.clientY !== gesture.lastY) move(event, event);
-      end(event);
+    if (event.pointerType !== 'touch' && event.isPrimary && event.button === 0 && !gesture) {
+      start(event, event, 'pointer');
+      if (gesture?.kind === 'pointer') attachWindowPointer(true);
     }
   });
   card.addEventListener('lostpointercapture', event => {
     if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) end(event, true);
   });
-  window.addEventListener('pointercancel', event => {
-    if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) end(event, true);
-  });
-  window.addEventListener('blur', event => end(event, true));
   modal.addEventListener('click', event => {
     if (suppressClick && event.detail !== 0) { event.preventDefault(); event.stopImmediatePropagation(); suppressClick = false; }
   }, true);
 
+  const styleObserver = new MutationObserver(() => { if (modal.style.display === 'none') reset(); });
+  styleObserver.observe(modal, { attributes: true, attributeFilter: ['style'] });
+
   controllers.set(modal, {
     reset,
+    destroy() {
+      attachTouchMove(false);
+      reset();
+      styleObserver.disconnect();
+      controllers.delete(modal);
+    },
     prepareClose() {
       releasePointer();
       return card.classList.contains('sheet-gesture-controlled') || card.getAnimations().some(a => a.playState === 'running') ? freeze() : null;
     }
   });
-  new MutationObserver(() => { if (modal.style.display === 'none') reset(); })
-    .observe(modal, { attributes: true, attributeFilter: ['style'] });
 }
 
 function animateModalClose(modal, onClosed) {
@@ -257,7 +283,11 @@ function containModalScroll(backdrop) {
   }, { passive: false });
 }
 
-window.SheetGestures = { bindSheetDrag, animateModalClose, containModalScroll };
+function destroy(modal) {
+  controllers.get(modal)?.destroy?.();
+}
+
+window.SheetGestures = { bindSheetDrag, animateModalClose, containModalScroll, destroy };
 
 // Safari's browser chrome must follow the same dimmed field as the safe area.
 // Avoid per-frame :root custom-property mutations during modal entry animations,
@@ -307,14 +337,17 @@ function syncStatusBar(deferVar = false) {
   }
 }
 function observeStatusBar() {
-  const observer = new MutationObserver(() => syncStatusBar(true));
+  const observer = new MutationObserver((records) => {
+    if (records.length === 1 && records[0].target.id === 'metaThemeColor' && syncingStatusBar) return;
+    syncStatusBar(true);
+  });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const meta = document.getElementById('metaThemeColor');
   if (meta) observer.observe(meta, { attributes: true, attributeFilter: ['content'] });
   const watchOverlay = modal => {
     observer.observe(modal, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
-    modal.addEventListener('animationend', () => syncStatusBar(false));
-    modal.addEventListener('transitionend', () => syncStatusBar(false));
+    modal.addEventListener('animationend', e => { if (e.target === modal) syncStatusBar(false); });
+    modal.addEventListener('transitionend', e => { if (e.target === modal) syncStatusBar(false); });
   };
   document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop, .cloud-consent-overlay').forEach(watchOverlay);
   new MutationObserver(records => {

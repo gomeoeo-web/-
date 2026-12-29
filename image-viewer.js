@@ -12,6 +12,9 @@
       dialog.id = 'globalImageViewer';
       dialog.className = 'image-viewer-dialog';
       dialog.setAttribute('aria-label', '檢視圖片');
+      const scrim = document.createElement('div');
+      scrim.className = 'image-viewer-scrim';
+      scrim.setAttribute('aria-hidden', 'true');
       const shell = document.createElement('div');
       shell.className = 'image-viewer-shell';
       const bar = document.createElement('div');
@@ -34,7 +37,7 @@
       hint.className = 'image-viewer-hint';
       hint.textContent = '雙擊或兩指縮放，下滑或點擊空白處關閉';
       shell.append(bar, stage, hint);
-      dialog.append(shell);
+      dialog.append(scrim, shell);
       document.body.append(dialog);
 
       const MIN_SCALE = 1;
@@ -451,8 +454,22 @@
           endDismissGesture();
         }
       };
+      const onTouchCancel = () => {
+        if (gestureMode === 'swipe-dismiss') {
+          gestureMode = 'none';
+          dismissDy = 0;
+          img.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+          img.style.transform = '';
+          backdrop.style.opacity = '';
+          return;
+        }
+        if (gestureMode !== 'none') {
+          gestureMode = 'none';
+          settleZoom();
+        }
+      };
       stage.addEventListener('touchend', onTouchEnd, { passive: true });
-      stage.addEventListener('touchcancel', onTouchEnd, { passive: true });
+      stage.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
       stage.addEventListener('wheel', (e) => {
         if (isClosing) return;

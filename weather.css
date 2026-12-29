@@ -1,0 +1,640 @@
+/* ==========================================================================
+   天氣背景動態視覺、首頁花朵卡片天氣資訊、旅遊行程卡片天氣樣式
+   ========================================================================== */
+
+/* ---- 共用天氣配色變數（淺色 / 深色 / AMOLED） ---- */
+:root {
+  --wx-sun-core: #f5b73b;
+  --wx-sun-mid: #f59e0b;
+  --wx-cloud-soft: rgba(255, 255, 255, 0.84);
+  --wx-cloud-main: rgba(255, 255, 255, 0.88);
+  --wx-cloud-sub: rgba(225, 236, 248, 0.86);
+  --wx-mist-1: rgba(255, 255, 255, 0.78);
+  --wx-mist-2: rgba(220, 229, 238, 0.76);
+  --wx-rain-cloud: rgba(132, 168, 206, 0.36);
+  --wx-raindrop: rgba(66, 128, 190, 0.50);
+  --wx-bolt: #eab308;
+  --wx-moon: #7a8ec9;
+  --wx-star: #6b7eb8;
+  --wx-night-cloud: rgba(150, 168, 218, 0.24);
+}
+
+[data-theme="dark"],
+[data-theme="amoled"] {
+  --wx-sun-core: #ffd66b;
+  --wx-sun-mid: #f5a623;
+  --wx-cloud-soft: rgba(255, 244, 218, 0.16);
+  --wx-cloud-main: rgba(216, 230, 248, 0.20);
+  --wx-cloud-sub: rgba(176, 196, 222, 0.15);
+  --wx-mist-1: rgba(210, 222, 236, 0.18);
+  --wx-mist-2: rgba(180, 196, 212, 0.14);
+  --wx-rain-cloud: rgba(144, 182, 222, 0.24);
+  --wx-raindrop: rgba(165, 216, 255, 0.62);
+  --wx-bolt: #ffe27a;
+  --wx-moon: #f3e5a8;
+  --wx-star: #eef3ff;
+  --wx-night-cloud: rgba(134, 156, 214, 0.13);
+}
+
+/* ---- 天氣微動畫 Keyframes ---- */
+@keyframes wxDriftR {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(12px, -2px, 0); }
+}
+@keyframes wxDriftL {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-12px, 2px, 0); }
+}
+@keyframes wxMistWave {
+  0%, 100% { transform: translate3d(-8px, 0, 0); opacity: 0.45; }
+  50% { transform: translate3d(10px, -2px, 0); opacity: 0.72; }
+}
+@keyframes wxSunBreathe {
+  0%, 100% { transform: scale(1); opacity: 0.90; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+@keyframes wxSunRaysSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes wxRainDrop {
+  0% { transform: translate3d(3px, -14px, 0); opacity: 0; }
+  20% { opacity: 0.72; }
+  85% { opacity: 0.50; }
+  100% { transform: translate3d(-9px, 66px, 0); opacity: 0; }
+}
+@keyframes wxBoltBlink {
+  0%, 82%, 100% { opacity: 0.22; }
+  85% { opacity: 1; }
+  88% { opacity: 0.28; }
+  91% { opacity: 0.95; }
+  95% { opacity: 0.22; }
+}
+@keyframes wxStarGlow {
+  0%, 100% { opacity: 0.30; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1.16); }
+}
+
+.wx-anim-drift-r { animation: wxDriftR 10s ease-in-out infinite; }
+.wx-anim-drift-l { animation: wxDriftL 13s ease-in-out infinite; }
+.wx-anim-mist { animation: wxMistWave 11s ease-in-out infinite; }
+.wx-anim-sun { animation: wxSunBreathe 6.5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.wx-anim-rays { animation: wxSunRaysSpin 42s linear infinite; transform-box: fill-box; transform-origin: center; }
+.wx-anim-rain { animation: wxRainDrop 1.25s linear infinite; }
+.wx-anim-bolt { animation: wxBoltBlink 5.2s ease-in-out infinite; }
+.wx-anim-star { animation: wxStarGlow 3.2s ease-in-out infinite; }
+
+/* ---- 啟動開機畫面期間與滾動滑動期間暫停背景動畫，避免與過場搶佔 GPU/主執行緒 ---- */
+html:not([data-app-boot="ready"]) .wx-anim-drift-r,
+html:not([data-app-boot="ready"]) .wx-anim-drift-l,
+html:not([data-app-boot="ready"]) .wx-anim-mist,
+html:not([data-app-boot="ready"]) .wx-anim-sun,
+html:not([data-app-boot="ready"]) .wx-anim-rays,
+html:not([data-app-boot="ready"]) .wx-anim-rain,
+html:not([data-app-boot="ready"]) .wx-anim-bolt,
+html:not([data-app-boot="ready"]) .wx-anim-star,
+body.is-scrolling .wx-anim-drift-r,
+body.is-scrolling .wx-anim-drift-l,
+body.is-scrolling .wx-anim-mist,
+body.is-scrolling .wx-anim-sun,
+body.is-scrolling .wx-anim-rays,
+body.is-scrolling .wx-anim-rain,
+body.is-scrolling .wx-anim-bolt,
+body.is-scrolling .wx-anim-star,
+.views-slider-viewport.is-swiping .wx-anim-drift-r,
+.views-slider-viewport.is-swiping .wx-anim-drift-l,
+.views-slider-viewport.is-swiping .wx-anim-mist,
+.views-slider-viewport.is-swiping .wx-anim-sun,
+.views-slider-viewport.is-swiping .wx-anim-rays,
+.views-slider-viewport.is-swiping .wx-anim-rain,
+.views-slider-viewport.is-swiping .wx-anim-bolt,
+.views-slider-viewport.is-swiping .wx-anim-star,
+.view-panel:not(.active-panel) .wx-anim-drift-r,
+.view-panel:not(.active-panel) .wx-anim-drift-l,
+.view-panel:not(.active-panel) .wx-anim-mist,
+.view-panel:not(.active-panel) .wx-anim-sun,
+.view-panel:not(.active-panel) .wx-anim-rays,
+.view-panel:not(.active-panel) .wx-anim-rain,
+.view-panel:not(.active-panel) .wx-anim-bolt,
+.view-panel:not(.active-panel) .wx-anim-star {
+  animation-play-state: paused !important;
+}
+
+/* ---- 設定「關閉背景動畫」或減少動態偏好：節日與天氣動畫全部靜止 ---- */
+body.bg-anim-off .wx-anim-drift-r,
+body.bg-anim-off .wx-anim-drift-l,
+body.bg-anim-off .wx-anim-mist,
+body.bg-anim-off .wx-anim-sun,
+body.bg-anim-off .wx-anim-rays,
+body.bg-anim-off .wx-anim-rain,
+body.bg-anim-off .wx-anim-bolt,
+body.bg-anim-off .wx-anim-star,
+body.bg-anim-off .holiday-ambient-layer *,
+body.bg-anim-off .holiday-ambient-layer::before {
+  animation: none !important;
+  transition: none !important;
+}
+
+body.bg-anim-off .wx-raindrop {
+  opacity: 0.38;
+  transform: translate3d(-2px, 18px, 0);
+}
+
+body.bg-anim-off .holiday-ambient-canvas {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-anim-drift-r, .wx-anim-drift-l, .wx-anim-mist,
+  .wx-anim-sun, .wx-anim-rays, .wx-anim-rain,
+  .wx-anim-bolt, .wx-anim-star {
+    animation: none !important;
+  }
+}
+
+/* ---- 天氣 SVG 元素定位（花朵模式避開右下花朵；旅遊模式適配膠囊卡） ---- */
+.wx-sun, .wx-sun-peek, .wx-cloud, .wx-mist-band, .wx-raindrop, .wx-bolt, .wx-moon, .wx-star {
+  position: absolute;
+  pointer-events: none;
+}
+.wx-sun-flower { top: -28px; left: 46%; width: 108px; height: 108px; }
+.wx-sun-trip { top: -24px; right: 20px; width: 92px; height: 92px; }
+.wx-sun-peek-flower { top: -4px; left: 50%; width: 54px; height: 54px; }
+.wx-sun-peek-trip { top: -6px; right: 48px; width: 52px; height: 52px; }
+.wx-cloud-flower-sm { top: 8px; left: 22%; width: 88px; }
+.wx-cloud-trip-sm { top: 18px; right: 72px; width: 78px; }
+.wx-cloud-flower-main { top: -4px; left: 32%; width: 138px; }
+.wx-cloud-trip-main { top: -4px; right: 12px; width: 128px; }
+.wx-cloud-flower-sub { top: 24px; left: 10%; width: 106px; }
+.wx-cloud-trip-sub { bottom: 4px; right: 70px; width: 106px; }
+.wx-cloud-flower-rain { top: -8px; left: 22%; width: 162px; }
+.wx-mist-band { bottom: 0; left: 0; right: 0; width: 100%; height: 52px; }
+.wx-raindrop { top: 14px; width: 1.8px; height: 18px; border-radius: 999px; background: var(--wx-raindrop); }
+.wx-bolt-flower { top: 30px; left: 45%; width: 26px; height: 40px; }
+.wx-bolt-trip { top: 26px; right: 60px; width: 22px; height: 34px; }
+.wx-moon-flower { top: 8px; left: 50%; width: 46px; height: 46px; }
+.wx-moon-trip { top: 8px; right: 36px; width: 42px; height: 42px; }
+.wx-star { border-radius: 999px; background: var(--wx-star); }
+
+/* ==========================================================================
+   首頁花朵卡片（#homeJournalHeading）天氣背景與單行指標
+   ========================================================================== */
+#homeJournalHeading.has-botanical-bg.has-weather-bg {
+  overflow: visible;
+  border-radius: 22px;
+  padding: 14px 14px 14px 14px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(31, 36, 33, 0.08) !important;
+  transition: background 0.55s ease, border-color 0.4s ease;
+}
+
+#homeJournalHeading.has-weather-bg::before {
+  opacity: 0 !important;
+}
+
+/* 淺色模式天氣卡片漸層 */
+#homeJournalHeading.has-weather-bg[data-weather-theme="sunny"] {
+  background: linear-gradient(135deg, #fff9ea 0%, #fcecc8 52%, #e3f1fc 100%) !important;
+  border-color: rgba(219, 162, 68, 0.30) !important;
+}
+#homeJournalHeading.has-weather-bg[data-weather-theme="cloudy"] {
+  background: linear-gradient(135deg, #eef3f8 0%, #e1eaf3 55%, #eef2f6 100%) !important;
+  border-color: rgba(116, 138, 163, 0.25) !important;
+}
+#homeJournalHeading.has-weather-bg[data-weather-theme="fog"] {
+  background: linear-gradient(135deg, #eceff2 0%, #dfe5ea 52%, #e9edf0 100%) !important;
+  border-color: rgba(126, 138, 150, 0.26) !important;
+}
+#homeJournalHeading.has-weather-bg[data-weather-theme="rain"] {
+  background: linear-gradient(135deg, #e5eff8 0%, #d5e5f4 54%, #e6eef6 100%) !important;
+  border-color: rgba(84, 138, 189, 0.28) !important;
+}
+#homeJournalHeading.has-weather-bg[data-weather-theme="storm"] {
+  background: linear-gradient(135deg, #e8e7f4 0%, #d8d6ee 54%, #eaeaf4 100%) !important;
+  border-color: rgba(116, 108, 174, 0.30) !important;
+}
+#homeJournalHeading.has-weather-bg[data-weather-theme="night"] {
+  background: linear-gradient(135deg, #e6eaf8 0%, #d9e0f5 55%, #eaeef8 100%) !important;
+  border-color: rgba(104, 122, 184, 0.28) !important;
+}
+
+/* 深色 / AMOLED 模式天氣卡片漸層 */
+[data-theme="dark"] #homeJournalHeading.has-weather-bg[data-weather-theme="sunny"],
+[data-theme="amoled"] #homeJournalHeading.has-weather-bg[data-weather-theme="sunny"] {
+  background: linear-gradient(135deg, #272219 0%, #3a2f1c 50%, #202a38 100%) !important;
+  border-color: rgba(248, 203, 107, 0.28) !important;
+}
+[data-theme="dark"] #homeJournalHeading.has-weather-bg[data-weather-theme="cloudy"],
+[data-theme="amoled"] #homeJournalHeading.has-weather-bg[data-weather-theme="cloudy"] {
+  background: linear-gradient(135deg, #202630 0%, #2d3644 52%, #1d222b 100%) !important;
+  border-color: rgba(190, 208, 228, 0.22) !important;
+}
+[data-theme="dark"] #homeJournalHeading.has-weather-bg[data-weather-theme="fog"],
+[data-theme="amoled"] #homeJournalHeading.has-weather-bg[data-weather-theme="fog"] {
+  background: linear-gradient(135deg, #22262b 0%, #30373f 50%, #23282e 100%) !important;
+  border-color: rgba(188, 198, 208, 0.22) !important;
+}
+[data-theme="dark"] #homeJournalHeading.has-weather-bg[data-weather-theme="rain"],
+[data-theme="amoled"] #homeJournalHeading.has-weather-bg[data-weather-theme="rain"] {
+  background: linear-gradient(135deg, #162230 0%, #1e3348 54%, #151e29 100%) !important;
+  border-color: rgba(116, 178, 232, 0.26) !important;
+}
+[data-theme="dark"] #homeJournalHeading.has-weather-bg[data-weather-theme="storm"],
+[data-theme="amoled"] #homeJournalHeading.has-weather-bg[data-weather-theme="storm"] {
+  background: linear-gradient(135deg, #1a192a 0%, #2a2642 52%, #181a25 100%) !important;
+  border-color: rgba(167, 152, 232, 0.28) !important;
+}
+[data-theme="dark"] #homeJournalHeading.has-weather-bg[data-weather-theme="night"],
+[data-theme="amoled"] #homeJournalHeading.has-weather-bg[data-weather-theme="night"] {
+  background: linear-gradient(135deg, #121729 0%, #1d2642 55%, #121521 100%) !important;
+  border-color: rgba(147, 173, 240, 0.26) !important;
+}
+
+/* 天氣圖層：固定於卡片頂部 148px 高度＋獨立繪製邊界，卡片往下展開時完全不重繪遮罩與 SVG */
+.home-weather-bg-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 148px;
+  z-index: 0;
+  border-radius: 22px 22px 0 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: layout style paint;
+  -webkit-mask-image: radial-gradient(ellipse 145px 118px at 94% 92%, transparent 32%, rgba(0, 0, 0, 0.45) 68%, #000 100%);
+  mask-image: radial-gradient(ellipse 145px 118px at 94% 92%, transparent 32%, rgba(0, 0, 0, 0.45) 68%, #000 100%);
+}
+
+/* 展開／收合動畫的 280ms 內暫停背景微動畫，確保往下延伸絲滑不卡頓 */
+#homeJournalHeading.is-wx-expanding .wx-anim-drift-r,
+#homeJournalHeading.is-wx-expanding .wx-anim-drift-l,
+#homeJournalHeading.is-wx-expanding .wx-anim-mist,
+#homeJournalHeading.is-wx-expanding .wx-anim-sun,
+#homeJournalHeading.is-wx-expanding .wx-anim-rays,
+#homeJournalHeading.is-wx-expanding .wx-anim-rain,
+#homeJournalHeading.is-wx-expanding .wx-anim-bolt,
+#homeJournalHeading.is-wx-expanding .wx-anim-star {
+  animation-play-state: paused !important;
+}
+
+/* 鎖定首頁花朵高度與頂部位置：卡片往下延伸時花朵不動、高度不變 */
+:root body #homeJournalHeading.has-botanical-bg #homeBotanicalBg.journal-botanical-bg {
+  top: 16px;
+  bottom: auto;
+}
+
+/* 確保花間小訪客永遠位於天氣背景與文字之上，不被遮擋或裁切 */
+:root body #btnBotanicalVisitor.botanical-visitor-btn {
+  z-index: 5;
+}
+
+/* 讓花朵卡片的文字區在小手機上可展開到 100% 寬度，確保降雨/UV/AQI 單行不折行 */
+#homeJournalHeading .journal-heading-copy {
+  max-width: 100% !important;
+}
+#homeJournalHeading .journal-heading-copy p#homeJournalCopy {
+  max-width: 100% !important;
+  margin: 4px 0 8px;
+}
+
+.home-weather-copy {
+  position: relative;
+  pointer-events: auto;
+}
+
+.hw-loading {
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+:root:is([data-theme="light"],[data-theme="dark"],[data-theme="amoled"]) body #homeJournalHeading #btnHomeWeatherToggle.hw-summary-btn,
+:root:is([data-theme="light"],[data-theme="dark"],[data-theme="amoled"]) body #homeJournalHeading #btnHomeWeatherToggle.hw-summary-btn:is(:hover,:active,:focus,:focus-visible),
+.hw-summary-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  padding: 2px 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  color: inherit !important;
+  cursor: pointer;
+  box-shadow: none !important;
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+.hw-line1 {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-temp {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-range {
+  font-size: 11.5px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-line2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.86;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
+.hw-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.hw-sep {
+  opacity: 0.42;
+  flex-shrink: 0;
+}
+
+.hw-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.hw-dot-emerald { background: #34d399; }
+.hw-dot-sky { background: #38bdf8; }
+.hw-dot-amber { background: #fbbf24; }
+.hw-dot-orange { background: #fb923c; }
+.hw-dot-red { background: #f87171; }
+.hw-dot-slate { background: #94a3b8; }
+
+/* 點擊天氣詳細資訊：卡片內自然往下延伸展開（搭配固定高度背景層與展開期暫停背景動畫，絲滑不卡頓） */
+.hw-detail-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.18s ease;
+}
+
+.hw-detail-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.hw-detail-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.hw-detail-panel {
+  margin-top: 7px;
+  padding: 7px 0 2px;
+  border: 0;
+  border-top: 1px solid rgba(31, 36, 33, 0.12);
+  border-radius: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: transparent;
+  color: inherit;
+  max-width: 100%;
+}
+
+[data-theme="dark"] .hw-detail-panel,
+[data-theme="amoled"] .hw-detail-panel {
+  background: transparent;
+  border-top-color: rgba(255, 255, 255, 0.14);
+}
+
+.hw-detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-weight: 500;
+  opacity: 0.90;
+}
+
+.hw-detail-advice {
+  margin-top: 2px;
+  opacity: 0.78;
+}
+
+@media (max-width: 390px) {
+  :root body #homeBotanicalBg.journal-botanical-bg,
+  :root body #sharedBotanicalBg.journal-botanical-bg {
+    width: 176px;
+    height: 98px;
+  }
+  .hw-line2 {
+    font-size: 10.5px;
+    gap: 4px;
+  }
+}
+
+/* ==========================================================================
+   旅遊行程卡片（.trips-heading & .trips-list-card）天氣背景與預報列
+   ========================================================================== */
+.trips-heading,
+.trips-list-card {
+  position: relative;
+  overflow: hidden;
+  transition: background 0.5s ease, border-color 0.4s ease;
+}
+
+.trips-weather-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.trips-heading > :not(.trips-weather-bg),
+.trips-list-card > :not(.trips-weather-bg) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 旅遊卡片天氣漸層（淺色） */
+.trips-heading[data-weather-theme="sunny"],
+.trips-list-card[data-weather-theme="sunny"] {
+  background: linear-gradient(135deg, #fff9ea 0%, #fcecc8 52%, #e3f1fc 100%) !important;
+  border-color: rgba(219, 162, 68, 0.32) !important;
+}
+.trips-heading[data-weather-theme="cloudy"],
+.trips-list-card[data-weather-theme="cloudy"] {
+  background: linear-gradient(135deg, #eef3f8 0%, #e1eaf3 55%, #eef2f6 100%) !important;
+  border-color: rgba(116, 138, 163, 0.26) !important;
+}
+.trips-heading[data-weather-theme="fog"],
+.trips-list-card[data-weather-theme="fog"] {
+  background: linear-gradient(135deg, #eceff2 0%, #dfe5ea 52%, #e9edf0 100%) !important;
+  border-color: rgba(126, 138, 150, 0.28) !important;
+}
+.trips-heading[data-weather-theme="rain"],
+.trips-list-card[data-weather-theme="rain"] {
+  background: linear-gradient(135deg, #e5eff8 0%, #d5e5f4 54%, #e6eef6 100%) !important;
+  border-color: rgba(84, 138, 189, 0.30) !important;
+}
+.trips-heading[data-weather-theme="storm"],
+.trips-list-card[data-weather-theme="storm"] {
+  background: linear-gradient(135deg, #e8e7f4 0%, #d8d6ee 54%, #eaeaf4 100%) !important;
+  border-color: rgba(116, 108, 174, 0.32) !important;
+}
+.trips-heading[data-weather-theme="night"],
+.trips-list-card[data-weather-theme="night"] {
+  background: linear-gradient(135deg, #e6eaf8 0%, #d9e0f5 55%, #eaeef8 100%) !important;
+  border-color: rgba(104, 122, 184, 0.28) !important;
+}
+
+/* 旅遊卡片天氣漸層（深色 / AMOLED） */
+[data-theme="dark"] .trips-heading[data-weather-theme="sunny"],
+[data-theme="amoled"] .trips-heading[data-weather-theme="sunny"],
+[data-theme="dark"] .trips-list-card[data-weather-theme="sunny"],
+[data-theme="amoled"] .trips-list-card[data-weather-theme="sunny"] {
+  background: linear-gradient(135deg, #272219 0%, #3a2f1c 50%, #202a38 100%) !important;
+  border-color: rgba(248, 203, 107, 0.30) !important;
+}
+[data-theme="dark"] .trips-heading[data-weather-theme="cloudy"],
+[data-theme="amoled"] .trips-heading[data-weather-theme="cloudy"],
+[data-theme="dark"] .trips-list-card[data-weather-theme="cloudy"],
+[data-theme="amoled"] .trips-list-card[data-weather-theme="cloudy"] {
+  background: linear-gradient(135deg, #202630 0%, #2d3644 52%, #1d222b 100%) !important;
+  border-color: rgba(190, 208, 228, 0.24) !important;
+}
+[data-theme="dark"] .trips-heading[data-weather-theme="fog"],
+[data-theme="amoled"] .trips-heading[data-weather-theme="fog"],
+[data-theme="dark"] .trips-list-card[data-weather-theme="fog"],
+[data-theme="amoled"] .trips-list-card[data-weather-theme="fog"] {
+  background: linear-gradient(135deg, #22262b 0%, #30373f 50%, #23282e 100%) !important;
+  border-color: rgba(188, 198, 208, 0.24) !important;
+}
+[data-theme="dark"] .trips-heading[data-weather-theme="rain"],
+[data-theme="amoled"] .trips-heading[data-weather-theme="rain"],
+[data-theme="dark"] .trips-list-card[data-weather-theme="rain"],
+[data-theme="amoled"] .trips-list-card[data-weather-theme="rain"] {
+  background: linear-gradient(135deg, #162230 0%, #1e3348 54%, #151e29 100%) !important;
+  border-color: rgba(116, 178, 232, 0.28) !important;
+}
+[data-theme="dark"] .trips-heading[data-weather-theme="storm"],
+[data-theme="amoled"] .trips-heading[data-weather-theme="storm"],
+[data-theme="dark"] .trips-list-card[data-weather-theme="storm"],
+[data-theme="amoled"] .trips-list-card[data-weather-theme="storm"] {
+  background: linear-gradient(135deg, #1a192a 0%, #2a2642 52%, #181a25 100%) !important;
+  border-color: rgba(167, 152, 232, 0.30) !important;
+}
+[data-theme="dark"] .trips-heading[data-weather-theme="night"],
+[data-theme="amoled"] .trips-heading[data-weather-theme="night"],
+[data-theme="dark"] .trips-list-card[data-weather-theme="night"],
+[data-theme="amoled"] .trips-list-card[data-weather-theme="night"] {
+  background: linear-gradient(135deg, #121729 0%, #1d2642 55%, #121521 100%) !important;
+  border-color: rgba(147, 173, 240, 0.28) !important;
+}
+
+.trips-weather-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.86;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
+.trips-weather-line.is-hint {
+  opacity: 0.68;
+}
+
+.trips-weather-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(31, 36, 33, 0.08);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .trips-weather-badge,
+[data-theme="amoled"] .trips-weather-badge {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.trips-weather-badge.is-ongoing {
+  background: rgba(16, 185, 129, 0.18);
+  color: #059669;
+}
+
+[data-theme="dark"] .trips-weather-badge.is-ongoing,
+[data-theme="amoled"] .trips-weather-badge.is-ongoing {
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+}
+
+.trips-weather-temp {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.trips-weather-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 設定頁下拉選單：對齊 .settings-row 第 3 欄第 1 列，與其他設定列版面完全一致 */
+.settings-row > select.settings-select {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 36px;
+  padding: 6px 28px 6px 12px;
+  border-radius: var(--radius-container, 10px);
+  border: 1px solid var(--ios-border, rgba(128, 128, 128, 0.22));
+  background-color: var(--ios-surface-elevated, rgba(128, 128, 128, 0.10));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  color: var(--ios-text-primary, inherit);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  max-width: 156px;
+  outline: none;
+}

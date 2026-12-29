@@ -124,13 +124,14 @@ window.installExpiry110 = function (app) {
         try {
           const req=indexedDB.open(DB_NAME,1);
           req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};
-          req.onsuccess=()=>resolve(req.result);
+          req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{try{db.close();}catch{}dbPromise=null;};resolve(db);};
           req.onerror=()=>{dbPromise=null;resolve(null);};
           req.onblocked=()=>{dbPromise=null;resolve(null);};
         } catch {dbPromise=null;resolve(null);}
       }),3000,null);
       return dbPromise;
     }
+    window.addEventListener('pagehide',()=>{const p=dbPromise;dbPromise=null;if(p)p.then(db=>{try{db?.close?.();}catch{}}).catch(()=>{});});
     async function get(key) {
       const db=await openDb();if(!db)return null;
       return withTimeout(new Promise(resolve=>{
@@ -370,7 +371,7 @@ window.installExpiry110 = function (app) {
     exportingBackup=true;
     let writable;
     try {
-      const rawData=snapshot(), name='期效管家備份_'+app.today()+'.json';
+      const rawData=snapshot(), name='花間時光備份_'+app.today()+'.json';
       const plugin=window.Capacitor?.Plugins?.ExpiryWidget;
       const isNative=!!(window.Capacitor&&(typeof window.Capacitor.isNativePlatform==='function'?window.Capacitor.isNativePlatform():false));
       if(isNative||typeof plugin?.exportBackupFile==='function') {
@@ -379,11 +380,11 @@ window.installExpiry110 = function (app) {
         if(typeof plugin?.exportBackupFile==='function') {
           const res=await plugin.exportBackupFile({fileName:name,content:jsonText});
           recordBackup(Date.now());
-          const savedLocation=res?.location||('下載/期效管家/'+name);
+          const savedLocation=res?.location||('下載/花間時光/'+name);
           const shareBtn=typeof plugin?.shareBackupFile==='function'?button('backupShareNative','分享 / 另存備份檔'):'';
           open('備份已儲存',`<p>備份檔案已儲存至「${esc(savedLocation)}」。</p><p>上次備份時間已更新。若要傳送到其他裝置或雲端，也可點擊下方分享。</p><div class="feature-actions">${shareBtn}${button('backupDoneClose','完成')}</div>`,'backupDoneClose');
           $('backupDoneClose').onclick=()=>dialog.close();
-          if($('backupShareNative'))$('backupShareNative').onclick=caught(async()=>{await plugin.shareBackupFile({fileName:name,content:jsonText,title:'分享期效管家備份'});});
+          if($('backupShareNative'))$('backupShareNative').onclick=caught(async()=>{await plugin.shareBackupFile({fileName:name,content:jsonText,title:'分享花間時光備份'});});
           return;
         }
         downloadable(data,name);
@@ -887,7 +888,7 @@ window.installExpiry110 = function (app) {
             openShared();app.toast('邀請碼已更新，舊碼已失效');
           } finally {busy=false;}
         });
-        $('deleteSpace').onclick=caught(async()=>{if(busy)throw new Error('請等待同步完成');if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;const deletedId=connection.id;await request(connection,'DELETE');window.ExpiryGoogleAuth?.removeSpaceBinding?.('shared',deletedId);connection=null;sharedData=emptyShared();conflict=null;generation++;persistConnection();dialog.close();refresh();app.toast('共享空間已刪除');});
+        $('deleteSpace').onclick=caught(async()=>{if(busy)throw new Error('請等待同步完成');if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;const current=connection,deletedId=current.id;busy=true;try{await request(current,'DELETE');window.ExpiryGoogleAuth?.removeSpaceBinding?.('shared',deletedId);resetSharedSpace();dialog.close();app.toast('共享空間已刪除');}finally{busy=false;}});
       }
       if(window.ExpiryGoogleAuth?.isSignedIn?.()&&typeof window.ExpiryGoogleAuth?.getBoundSharedSpaces==='function'){
         const currentId=connection.id;
@@ -953,6 +954,7 @@ window.installExpiry110 = function (app) {
   }
   function stopLiveUpdates() {
     clearTimeout(liveRetryTimer);clearTimeout(liveHeartbeatTimer);clearTimeout(livePongTimer);
+    liveRetryTimer=null;liveHeartbeatTimer=null;livePongTimer=null;
     const socket=liveSocket;liveSocket=null;liveKey='';liveRevision=0;
     if(socket){socket.onclose=null;socket.close();}
   }
@@ -1735,18 +1737,41 @@ window.installExpiry110 = function (app) {
   let lastTransitionShown='', lastRenderedDay='', waterFxTimer=null;
   function loadBotanicalDev() {
     const raw=read(BOTANICAL_DEV_KEY,null);
-    return {unlocked:!!raw?.unlocked,unlimited:!!raw?.unlimited,holidayOverride:typeof raw?.holidayOverride==='string'?raw.holidayOverride:''};
+    return {
+      unlocked:!!raw?.unlocked,
+      unlimited:!!raw?.unlimited,
+      holidayOverride:typeof raw?.holidayOverride==='string'?raw.holidayOverride:'',
+      disableHoliday:!!raw?.disableHoliday,
+      weatherOverride:typeof raw?.weatherOverride==='string'?raw.weatherOverride:''
+    };
   }
   function saveBotanicalDev(next) {
-    localStorage.setItem(BOTANICAL_DEV_KEY,JSON.stringify({unlocked:!!next?.unlocked,unlimited:!!next?.unlimited,holidayOverride:typeof next?.holidayOverride==='string'?next.holidayOverride:''}));
+    localStorage.setItem(BOTANICAL_DEV_KEY,JSON.stringify({
+      unlocked:!!next?.unlocked,
+      unlimited:!!next?.unlimited,
+      holidayOverride:typeof next?.holidayOverride==='string'?next.holidayOverride:'',
+      disableHoliday:!!next?.disableHoliday,
+      weatherOverride:typeof next?.weatherOverride==='string'?next.weatherOverride:''
+    }));
+  }
+  function resolveEffectiveHolidayId(dev, todayStr) {
+    if (dev?.unlocked && dev?.disableHoliday) return '';
+    return (dev?.unlocked && dev?.holidayOverride) || getAmbientHolidayId(todayStr);
   }
   function renderBotanicalDev() {
     const dev=loadBotanicalDev();
     const group=$('groupBotanicalDev'), sw=$('toggleUnlimitedWatering'), desc=$('settingsUnlimitedWaterDesc'), sel=$('selectDevHoliday');
+    const disSw=$('toggleDevDisableHoliday'), disDesc=$('settingsDevDisableHolidayDesc'), wxSel=$('selectDevWeather');
     if(group)group.hidden=!dev.unlocked;
     if(sw)sw.checked=dev.unlocked&&dev.unlimited;
     if(sel)sel.value=dev.unlocked?(dev.holidayOverride||''):'';
+    if(disSw)disSw.checked=dev.unlocked&&dev.disableHoliday;
+    if(wxSel)wxSel.value=dev.unlocked?(dev.weatherOverride||''):'';
+    if(window.ExpiryWeather&&typeof window.ExpiryWeather.setDevWeatherOverride==='function'){
+      window.ExpiryWeather.setDevWeatherOverride(dev.unlocked?(dev.weatherOverride||''):'');
+    }
     if(desc)desc.textContent=dev.unlimited?'已開啟：每次點擊植物都會立即推進 1 天成長':'開啟後可不限次數點擊植物推進成長';
+    if(disDesc)disDesc.textContent=dev.disableHoliday?'已關閉節日背景：首頁直接顯示天氣狀況與背景':'開啟後隱藏節日背景，改顯示首頁天氣背景';
   }
   let versionTapCount=0, versionTapTimer=null;
   if($('appVersionBadge')){
@@ -1772,12 +1797,31 @@ window.installExpiry110 = function (app) {
     renderBotanicalDev();
     app.toast(e.target.checked?'已開啟無限澆水測試模式':'已關閉無限澆水測試模式');
   };
+  if($('toggleDevDisableHoliday'))$('toggleDevDisableHoliday').onchange=e=>{
+    const cur=loadBotanicalDev();
+    const next={...cur,disableHoliday:!!e.target.checked};
+    saveBotanicalDev(next);
+    renderBotanicalDev();
+    syncHolidayAmbient(resolveEffectiveHolidayId(next,app.today()),!next.disableHoliday);
+    app.toast(next.disableHoliday?'已暫時關閉節日背景（顯示天氣背景）':'已恢復節日背景');
+  };
+  if($('selectDevWeather'))$('selectDevWeather').onchange=e=>{
+    const cur=loadBotanicalDev();
+    const nextWx=e.target.value||'';
+    const next={...cur,weatherOverride:nextWx,disableHoliday:nextWx?true:cur.disableHoliday};
+    saveBotanicalDev(next);
+    renderBotanicalDev();
+    syncHolidayAmbient(resolveEffectiveHolidayId(next,app.today()),!next.disableHoliday);
+    const label=e.target.options[e.target.selectedIndex]?.textContent||'自動';
+    app.toast(`已切換天氣預覽：${label}`);
+  };
   if($('selectDevHoliday'))$('selectDevHoliday').onchange=e=>{
     const cur=loadBotanicalDev();
     const nextOverride=e.target.value||'';
-    saveBotanicalDev({...cur,holidayOverride:nextOverride});
+    const next={...cur,holidayOverride:nextOverride,disableHoliday:nextOverride?false:cur.disableHoliday};
+    saveBotanicalDev(next);
     renderBotanical();
-    syncHolidayAmbient(nextOverride||getAmbientHolidayId(app.today()),true);
+    syncHolidayAmbient(resolveEffectiveHolidayId(next,app.today()),true);
     const label=e.target.options[e.target.selectedIndex]?.textContent||'自動';
     app.toast(`已切換節日預覽（背景與花卉）：${label}`);
   };
@@ -1967,8 +2011,9 @@ window.installExpiry110 = function (app) {
       bg.setAttribute('aria-label',waterLabel);
       bg.title=waterLabel;
     }
-    const copy=$('homeJournalCopy');
-    if(copy)copy.textContent=B.getDailyCopy(state,app.data().items,today,new Date());
+    if(window.ExpiryWeather&&typeof window.ExpiryWeather.renderHomeWeather==='function'){
+      window.ExpiryWeather.renderHomeWeather();
+    }
     const btn=$('btnWaterPlant'), label=$('botanicalWaterLabel');
     if(btn&&label){
       label.textContent=bonusLeft>0?`${view.plantName} · +${bonusLeft}`:view.plantName;
@@ -1987,12 +2032,15 @@ window.installExpiry110 = function (app) {
       if(vInfo&&vInfo.visitor){
         visitorBtn.hidden=false;
         visitorBtn.dataset.visitorId=vInfo.visitor.id;
-        const perchRightPx=Math.round(((100-vInfo.perch.x)/100)*362);
-        const perchBottomPx=Math.round(((100-vInfo.perch.y)/100)*118)-2;
+        const headingW=heading?.offsetWidth||362;
+        const botH=bg?.offsetHeight||118;
+        const scaleX=Math.min(1,headingW/362);
+        const perchRightPx=Math.max(18,Math.min(Math.round(headingW*0.42),Math.round(((100-vInfo.perch.x)/100)*362*scaleX)));
+        const perchTopPx=Math.max(10,Math.min(botH-10,16+Math.round((vInfo.perch.y/100)*botH)));
         visitorBtn.style.left='auto';
-        visitorBtn.style.top='auto';
+        visitorBtn.style.bottom='auto';
         visitorBtn.style.right=perchRightPx+'px';
-        visitorBtn.style.bottom=perchBottomPx+'px';
+        visitorBtn.style.top=perchTopPx+'px';
         visitorBtn.classList.toggle('is-greeted',!!vInfo.greeted);
         visitorBtn.classList.toggle('is-rare',vInfo.visitor.rarity==='rare');
         visitorBtn.innerHTML=B.renderVisitorSvg(vInfo.visitor.id);
@@ -2016,7 +2064,7 @@ window.installExpiry110 = function (app) {
     renderBotanicalDev();
     renderWaterReminderSettings(state);
     if(heading)heading.classList.toggle('has-care-sunlight',!!view.careSunlightActive);
-    syncHolidayAmbient((devState.unlocked&&devState.holidayOverride)||getAmbientHolidayId(today));
+    syncHolidayAmbient(resolveEffectiveHolidayId(devState,today));
     syncAndroidWidget();
   }
   function getAmbientHolidayId(todayStr){
@@ -2042,27 +2090,41 @@ window.installExpiry110 = function (app) {
     valentine:12,qingming:14,mothers_day:12,dragon_boat:12,
     fathers_day:10,qixi:14,mid_autumn:12,halloween:12
   };
-  function isHolidayAmbientEnabled(){
+  function isBgAnimationDisabled(){
+    if(window.ExpiryWeather&&typeof window.ExpiryWeather.isBgAnimOff==='function'){
+      return window.ExpiryWeather.isBgAnimOff();
+    }
     try{
-      const v=localStorage.getItem(HOLIDAY_AMBIENT_ENABLED_KEY);
-      return v===null?true:v!=='0';
-    }catch(_){return true;}
+      const v=localStorage.getItem('lifespan_bg_animation_off_v1');
+      if(v!==null)return v==='1';
+      return localStorage.getItem(HOLIDAY_AMBIENT_ENABLED_KEY)==='0';
+    }catch(_){return false;}
+  }
+  function isHolidayAmbientEnabled(){
+    return true;
   }
   if($('toggleHolidayAmbient')){
     const sw=$('toggleHolidayAmbient');
     const desc=$('settingsHolidayAmbientDesc');
-    const applyState=enabled=>{
-      sw.checked=enabled;
-      if(desc)desc.textContent=enabled?'已開啟：依節日在背景顯示緩慢光暈與飄落粒子':'已關閉：隱藏背景的節日飄落光暈特效';
+    const applyState=off=>{
+      sw.checked=!off;
+      document.body.classList.toggle('bg-anim-off',off);
+      if(desc)desc.textContent=off?'已關閉：節日與天氣背景保持靜止不動':'已開啟：節日與天氣背景顯示柔和動態';
     };
-    applyState(isHolidayAmbientEnabled());
+    applyState(isBgAnimationDisabled());
     sw.onchange=e=>{
       const enabled=!!e.target.checked;
-      try{localStorage.setItem(HOLIDAY_AMBIENT_ENABLED_KEY,enabled?'1':'0');}catch(_){}
-      applyState(enabled);
+      const off=!enabled;
+      if(window.ExpiryWeather&&typeof window.ExpiryWeather.setBgAnimOff==='function'){
+        window.ExpiryWeather.setBgAnimOff(off);
+      } else {
+        try{localStorage.setItem('lifespan_bg_animation_off_v1',off?'1':'0');}catch(_){}
+        document.body.classList.toggle('bg-anim-off',off);
+      }
+      applyState(off);
       const dev=loadBotanicalDev();
-      syncHolidayAmbient((dev.unlocked&&dev.holidayOverride)||getAmbientHolidayId(app.today()),enabled);
-      app.toast(enabled?'已開啟節日背景特效':'已關閉節日背景特效');
+      syncHolidayAmbient(resolveEffectiveHolidayId(dev,app.today()),enabled);
+      app.toast(enabled?'已開啟背景動畫':'已關閉背景動畫');
     };
   }
   const HOLIDAY_AMBIENT_HEIGHT=340;
@@ -2354,6 +2416,7 @@ window.installExpiry110 = function (app) {
     }
     haState.particles=list;
   }
+  let haSliderViewport=null;
   function tickHolidayAmbient(ts){
     haState.raf=0;
     if(!haState.id||document.hidden||!haState.ctx)return;
@@ -2365,9 +2428,10 @@ window.installExpiry110 = function (app) {
       return;
     }
     const isAndroid=document.documentElement.classList.contains('is-android');
+    if(!haSliderViewport||!haSliderViewport.isConnected)haSliderViewport=document.getElementById('viewsSliderViewport');
     const isBusy=document.body.classList.contains('is-scrolling')
       ||document.documentElement.dataset.imeOpen==='true'
-      ||!!document.getElementById('viewsSliderViewport')?.classList.contains('is-swiping');
+      ||!!haSliderViewport?.classList.contains('is-swiping');
     const frameInterval=isAndroid?33:16;
     if(!isBusy&&ts-haState.lastTs>=frameInterval){
       const dt=Math.min(0.1,(ts-(haState.lastTs||ts))/1000);
@@ -2401,7 +2465,21 @@ window.installExpiry110 = function (app) {
     }
     haState.raf=requestAnimationFrame(tickHolidayAmbient);
   }
+  let haBootWaitTimer=0;
   function startHolidayAmbientLoop(replay=false){
+    if(isBgAnimationDisabled()){stopHolidayAmbientLoop();return;}
+    // 開機過場動畫播放期間不啟動粒子 rAF，等畫面退場後再流暢開跑
+    const bootState=document.documentElement?.dataset?.appBoot;
+    if(bootState&&bootState!=='ready'){
+      stopHolidayAmbientLoop();
+      if(!haBootWaitTimer){
+        haBootWaitTimer=setTimeout(()=>{
+          haBootWaitTimer=0;
+          startHolidayAmbientLoop(replay);
+        },320);
+      }
+      return;
+    }
     if(replay){haState.playStartTs=0;haState.finished=false;}
     if(haState.raf||haState.finished||!haState.id||document.hidden)return;
     if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -2781,6 +2859,7 @@ window.installExpiry110 = function (app) {
       haState.finished=false;
       if(layer)layer.remove();
       haState.canvas=null;haState.ctx=null;
+      window.ExpiryWeather?.renderHomeWeather?.();
       return;
     }
     if(!layer){
@@ -2813,6 +2892,7 @@ window.installExpiry110 = function (app) {
     }
     if(changed||forceReplay)startHolidayAmbientLoop(true);
     else syncHolidayAmbientPause();
+    window.ExpiryWeather?.renderHomeWeather?.();
   }
   function openVisitorSpecimen(visitor, rec, locked = false) {
     if(!B||!visitor)return;
@@ -3045,13 +3125,14 @@ window.installExpiry110 = function (app) {
         clearAudioRefs(audioCtx);
       } else {
         if(audioCtx.state==='suspended'||audioCtx.state==='interrupted'){
+          audioCtxJustResumedAt=performance.now();
           audioCtx.resume().catch(()=>{});
         }
         if(soundMasterGain&&soundMasterGain.context===audioCtx){
-          const now=audioCtx.currentTime;
           const target=getMasterTargetGain();
-          const cur=holdGainParam(soundMasterGain.gain,now);
-          if(Math.abs(cur-target)>0.01){
+          if(Math.abs(soundMasterGain.gain.value-target)>0.01){
+            const now=audioCtx.currentTime;
+            const cur=holdGainParam(soundMasterGain.gain,now);
             soundMasterGain.gain.setValueAtTime(cur,now);
             soundMasterGain.gain.linearRampToValueAtTime(target,now+0.06);
           }
@@ -5186,7 +5267,7 @@ window.installExpiry110 = function (app) {
     // 11. 刊尾署名
     ctx.textAlign='center';
     ctx.fillStyle='#8c7f6c';ctx.font='600 21px Georgia,"Noto Sans TC",sans-serif';
-    ctx.fillText('期效管家  ·  把日子，照顧好。',540,1780);
+    ctx.fillText('花間時光  ·  把日子，照顧好。',540,1780);
     return canvas;
   }
   function canvasToPngBlob(canvas) {
@@ -5351,7 +5432,7 @@ window.installExpiry110 = function (app) {
       if(plugin&&typeof plugin.saveImageToGallery==='function'){
         try {
           await plugin.saveImageToGallery({dataUrl,fileName});
-          app.toast('已儲存運勢圖片至手機相簿（Pictures/期效管家）');
+          app.toast('已儲存運勢圖片至手機相簿（Pictures/花間時光）');
           return;
         } catch {}
       }
@@ -5385,7 +5466,7 @@ window.installExpiry110 = function (app) {
     const stickPillText=`第 ${f.stickNumber} 籤${f.ganzhi?` · ${esc(f.ganzhi)}`:''}${f.element?` · ${esc(f.element)}`:''}`;
     const allusionHtml=f.allusion?`<div class="fortune-allusion-chip">典故：<b>${esc(f.allusion)}</b></div>`:'';
     const interpHtml=f.interpretation?`<div class="fortune-pro-section"><div class="fortune-pro-sec-head">聖意・解曰</div><p class="fortune-interp-text">${esc(f.interpretation)}</p></div>`:'';
-    open('今日運勢籤',`<div class="paper-slip-card is-editorial is-pro-slip ${justDrawn?'is-just-drawn':''}" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)};--fortune-color:${esc(f.badgeColor)}"><div class="paper-slip-inner"><div class="fortune-pro-topbar"><span>${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')} ${esc(slip.weekday)}</span><span class="fortune-stick-no">${stickPillText}</span></div><div class="fortune-compact-hero"><div class="fortune-seal-box"><span class="fortune-seal-level">${esc(f.level)}</span>${f.rankLabel?`<span class="fortune-seal-sub">${esc(f.rankLabel)}</span>`:''}</div><div class="fortune-hero-mid"><p class="fortune-tagline">${esc(f.headline||f.tagline)}</p>${allusionHtml}<div class="fortune-flower-caption">守護花：<strong>${esc(slip.plantName)}</strong> · ${esc(slip.flowerLanguage)}</div></div></div><div class="fortune-poem-frame"><span class="fortune-poem-stamp" aria-hidden="true">詩曰</span><p class="fortune-poem-lines">${poemHtml}</p></div>${interpHtml}<div class="fortune-lucky-grid"><div class="fortune-lucky-cell"><span class="flc-label">幸運數字</span><strong class="flc-value flc-num">${esc((slip.luckyNumbers||[]).join(' · '))}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">幸運色</span><strong class="flc-value"><i class="flc-swatch" style="background:${esc(slip.luckyColor?.hex||'#5c8a78')}"></i>${esc(slip.luckyColor?.name||'青瓷綠')}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">吉時・方位</span><strong class="flc-value flc-small">${esc((slip.luckyTime||'').replace(/^\S+\s*/,''))} ${esc(slip.luckyDirection||'')}</strong></div></div>${aspectsHtml}<div class="paper-slip-almanac is-two-col is-pro-almanac"><div class="slip-col-pro"><span class="slip-badge-pill is-do">宜</span><ul class="slip-pro-list">${doListItems}</ul></div><div class="slip-col-pro"><span class="slip-badge-pill is-avoid">忌</span><ul class="slip-pro-list">${avoidListItems}</ul></div></div>${luckyHtml}<div class="fortune-pro-footer">期效管家 · 把日子，照顧好。</div></div></div><div class="fortune-action-row"><button type="button" class="fortune-share-primary" id="btnShareSlipNative">分享 / 下載</button>${button('btnCopySlipImg','複製圖片')}${button('btnReplayFortuneDraw','重播')}${button('btnOpenSlipWall',`日籤牆(${slips.length})`)}</div>`,'dailySlip');
+    open('今日運勢籤',`<div class="paper-slip-card is-editorial is-pro-slip ${justDrawn?'is-just-drawn':''}" style="--slip-accent:${esc(meta.accent)};--slip-bloom:${esc(meta.bloomColor)};--fortune-color:${esc(f.badgeColor)}"><div class="paper-slip-inner"><div class="fortune-pro-topbar"><span>${slip.year}.${String(slip.monthNum).padStart(2,'0')}.${String(slip.dayNum).padStart(2,'0')} ${esc(slip.weekday)}</span><span class="fortune-stick-no">${stickPillText}</span></div><div class="fortune-compact-hero"><div class="fortune-seal-box"><span class="fortune-seal-level">${esc(f.level)}</span>${f.rankLabel?`<span class="fortune-seal-sub">${esc(f.rankLabel)}</span>`:''}</div><div class="fortune-hero-mid"><p class="fortune-tagline">${esc(f.headline||f.tagline)}</p>${allusionHtml}<div class="fortune-flower-caption">守護花：<strong>${esc(slip.plantName)}</strong> · ${esc(slip.flowerLanguage)}</div></div></div><div class="fortune-poem-frame"><span class="fortune-poem-stamp" aria-hidden="true">詩曰</span><p class="fortune-poem-lines">${poemHtml}</p></div>${interpHtml}<div class="fortune-lucky-grid"><div class="fortune-lucky-cell"><span class="flc-label">幸運數字</span><strong class="flc-value flc-num">${esc((slip.luckyNumbers||[]).join(' · '))}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">幸運色</span><strong class="flc-value"><i class="flc-swatch" style="background:${esc(slip.luckyColor?.hex||'#5c8a78')}"></i>${esc(slip.luckyColor?.name||'青瓷綠')}</strong></div><div class="fortune-lucky-cell"><span class="flc-label">吉時・方位</span><strong class="flc-value flc-small">${esc((slip.luckyTime||'').replace(/^\S+\s*/,''))} ${esc(slip.luckyDirection||'')}</strong></div></div>${aspectsHtml}<div class="paper-slip-almanac is-two-col is-pro-almanac"><div class="slip-col-pro"><span class="slip-badge-pill is-do">宜</span><ul class="slip-pro-list">${doListItems}</ul></div><div class="slip-col-pro"><span class="slip-badge-pill is-avoid">忌</span><ul class="slip-pro-list">${avoidListItems}</ul></div></div>${luckyHtml}<div class="fortune-pro-footer">花間時光 · 把日子，照顧好。</div></div></div><div class="fortune-action-row"><button type="button" class="fortune-share-primary" id="btnShareSlipNative">分享 / 下載</button>${button('btnCopySlipImg','複製圖片')}${button('btnReplayFortuneDraw','重播')}${button('btnOpenSlipWall',`日籤牆(${slips.length})`)}</div>`,'dailySlip');
     $('btnShareSlipNative').onclick=()=>shareOrDownloadDailySlip(slip);
     $('btnCopySlipImg').onclick=()=>copyDailySlipImage(slip);
     $('btnReplayFortuneDraw').onclick=()=>openDailySlip(false,true);
@@ -5679,7 +5760,7 @@ window.installExpiry110 = function (app) {
 
     ctx.textAlign='center';
     ctx.fillStyle='#968c7b';ctx.font='600 22px Georgia,"Noto Sans TC",sans-serif';
-    ctx.fillText('期效管家  ·  把日子，照顧好。',540,1736);
+    ctx.fillText('花間時光  ·  把日子，照顧好。',540,1736);
     return canvas;
   }
   async function copyDigestImage(digest) {
@@ -5714,7 +5795,7 @@ window.installExpiry110 = function (app) {
       }
       if(!preferShare&&plugin&&typeof plugin.saveImageToGallery==='function'){
         await plugin.saveImageToGallery({dataUrl:canvas.toDataURL('image/png'),fileName});
-        app.toast('已儲存月度生活誌至手機相簿（Pictures/期效管家）');
+        app.toast('已儲存月度生活誌至手機相簿（Pictures/花間時光）');
         return;
       }
       if(preferShare&&navigator.share&&navigator.canShare){
@@ -6108,7 +6189,7 @@ window.installExpiry110 = function (app) {
           const cur=loadBotanicalState();
           const v=B.describeView(cur,today);
           if(v&&(v.canWaterNow!==undefined?v.canWaterNow:!v.wateredToday)){
-            const resWater=B.waterPlant(cur,today);
+            const resWater=B.waterToday(cur,today);
             if(resWater?.state){saveBotanicalState(resWater.state);changed=true;}
           }
         } else if(type==='fortune_drawn'&&B&&typeof B.generateDailySlip==='function'){
@@ -6248,19 +6329,19 @@ window.installExpiry110 = function (app) {
         ${isNative?`<button type="button" class="ios-btn-primary" style="width:100%;padding:8px 12px;font-size:13px;" data-pin-widget-type="${esc(w.type)}">加入手機桌面</button>`:''}
       </div>
     `).join('');
-    open('Android 桌面小工具',`${cardsHtml}<p class="botanical-detail-note">${isNative?'可點上方按鈕一鍵釘選，或在手機桌面長按空白處 → 小工具 → 期效管家，自由挑選這 5 款小工具。':'此功能適用於 Android App 版本。安裝後可於手機桌面長按加入這 5 款小工具。'}</p><div class="feature-actions">${button('btnSyncWidgetNow','立即同步全部小工具')}</div>`,'androidWidget');
+    open('Android 桌面小工具',`${cardsHtml}<p class="botanical-detail-note">${isNative?'可點上方按鈕一鍵釘選，或在手機桌面長按空白處 → 小工具 → 花間時光，自由挑選這 5 款小工具。':'此功能適用於 Android App 版本。安裝後可於手機桌面長按加入這 5 款小工具。'}</p><div class="feature-actions">${button('btnSyncWidgetNow','立即同步全部小工具')}</div>`,'androidWidget');
 
     document.querySelectorAll('[data-pin-widget-type]').forEach(btn=>{
       btn.onclick=async()=>{
         const widgetType=btn.getAttribute('data-pin-widget-type')||'fortune';
         const plugin=getWidgetPlugin();
-        if(!plugin||typeof plugin.requestPinWidget!=='function'){app.toast('請在手機桌面長按空白處 → 小工具 → 期效管家');return;}
+        if(!plugin||typeof plugin.requestPinWidget!=='function'){app.toast('請在手機桌面長按空白處 → 小工具 → 花間時光');return;}
         try {
           const payload=await buildWidgetPayloadWithThumbs();
           await plugin.syncWidgetData(payload);
           const res=await plugin.requestPinWidget({widgetType});
           app.toast(res?.pinned?'已送出桌面釘選請求，請依系統提示確認':'此桌面不支援一鍵釘選，請長按桌面空白處手動加入');
-        } catch { app.toast('請長按桌面空白處 → 小工具 → 期效管家'); }
+        } catch { app.toast('請長按桌面空白處 → 小工具 → 花間時光'); }
       };
     });
     if($('btnSyncWidgetNow'))$('btnSyncWidgetNow').onclick=()=>{syncAndroidWidget();app.toast('已立即同步全部小工具資料');};

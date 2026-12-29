@@ -1,4 +1,4 @@
-/* 期效管家 2.2: Google 帳號登入、個人資料與設定雲端同步、共享／旅程空間綁定 */
+/* 花間時光 2.2: Google 帳號登入、個人資料與設定雲端同步、共享／旅程空間綁定 */
 window.installExpiryGoogleAuth = function (app) {
   'use strict';
 
@@ -58,6 +58,15 @@ window.installExpiryGoogleAuth = function (app) {
     }
   }
 
+  function createTimeoutSignal(ms) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return { signal: AbortSignal.timeout(ms), cleanup() {} };
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    return { signal: ctrl.signal, cleanup() { clearTimeout(t); } };
+  }
+
   async function apiFetch(path, { method = 'GET', body, auth = true } = {}) {
     const headers = {};
     if (auth) {
@@ -66,15 +75,21 @@ window.installExpiryGoogleAuth = function (app) {
       headers.Authorization = 'Bearer ' + token;
     }
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch(OFFICIAL_ENDPOINT + path, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      redirect: 'error',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(20000)
-    });
+    const reqTimeout = createTimeoutSignal(20000);
+    let res;
+    try {
+      res = await fetch(OFFICIAL_ENDPOINT + path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        redirect: 'error',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: reqTimeout.signal
+      });
+    } finally {
+      reqTimeout.cleanup();
+    }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && auth) {
       authState = null;
@@ -188,7 +203,8 @@ window.installExpiryGoogleAuth = function (app) {
     const features = app.features110?.();
     const tripsApi = app.trips?.();
 
-    // 1. Push any already-connected local shared / trip spaces into account index
+    // 1. Auto-upload any solo local trips (without cloud space yet) and push bound spaces into account index
+    await tripsApi?.syncLocalTripsToCloud?.();
     const currentShared = features?.getSharedConnection?.();
     if (currentShared?.id && currentShared?.token) {
       await syncSpaceBinding('shared', currentShared);
@@ -223,15 +239,21 @@ window.installExpiryGoogleAuth = function (app) {
     return { sharedRestored, tripsRestored };
   }
 
+  let activeModalOnClose = null;
   function closeModal() {
     if (!activeModal) return;
     const m = activeModal;
+    const onClose = activeModalOnClose;
     activeModal = null;
+    activeModalOnClose = null;
     try { m.remove(); } catch {}
     app.unlockOverlay?.();
+    if (typeof onClose === 'function') {
+      try { onClose(); } catch {}
+    }
   }
 
-  function openModal(title, bodyHtml) {
+  function openModal(title, bodyHtml, { onClose } = {}) {
     closeModal();
     const featDlg = $('featuresDialog');
     if (featDlg?.open) {
@@ -254,6 +276,7 @@ window.installExpiryGoogleAuth = function (app) {
     });
     document.body.appendChild(backdrop);
     activeModal = backdrop;
+    activeModalOnClose = typeof onClose === 'function' ? onClose : null;
     app.lockOverlay?.();
     $('gAuthModalClose')?.addEventListener('click', closeModal);
     return backdrop;
@@ -261,6 +284,12 @@ window.installExpiryGoogleAuth = function (app) {
 
   function showFirstSyncConflictModal(localSnap, cloudSnap, cloudRevision) {
     return new Promise((resolve) => {
+      let settled = false;
+      const settle = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
       const localCount = (localSnap.items?.length || 0) + (localSnap.archivedItems?.length || 0);
       const cloudCount = (cloudSnap.items?.length || 0) + (cloudSnap.archivedItems?.length || 0);
       openModal(
@@ -278,9 +307,11 @@ window.installExpiryGoogleAuth = function (app) {
           <button type="button" id="gSyncUseCloud" style="padding:12px 14px;border-radius:12px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-weight:600;cursor:pointer;text-align:left;">
             以雲端覆蓋本機<div style="font-size:12px;opacity:0.75;font-weight:400;margin-top:2px;">下載帳號雲端資料與設定取代本機</div>
           </button>
-        </div>`
+        </div>`,
+        { onClose: () => settle('cancelled') }
       );
       const finish = async (choice) => {
+        activeModalOnClose = null;
         closeModal();
         try {
           if (choice === 'merge') {
@@ -300,10 +331,10 @@ window.installExpiryGoogleAuth = function (app) {
             }
             app.toast?.('已下載雲端資料至本機');
           }
-          resolve(choice);
+          settle(choice);
         } catch (err) {
           app.toast?.(err?.message || '首次同步失敗，本機資料已保留');
-          resolve('error');
+          settle('error');
         }
       };
       $('gSyncMerge')?.addEventListener('click', () => finish('merge'));
@@ -965,6 +996,7 @@ window.installExpiryGoogleAuth = function (app) {
     }
     const reduced = immediate || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (reduced) {
+      window.SheetGestures?.destroy?.(backdrop);
       try { backdrop.remove(); } catch {}
       app.unlockOverlay?.();
       return;
@@ -973,6 +1005,7 @@ window.installExpiryGoogleAuth = function (app) {
     const finish = () => {
       if (done) return;
       done = true;
+      window.SheetGestures?.destroy?.(backdrop);
       try { backdrop.remove(); } catch {}
       app.unlockOverlay?.();
     };
@@ -1701,6 +1734,7 @@ window.installExpiryGoogleAuth = function (app) {
           saveAuthState();
           app.features110?.()?.ensureDefaultEditorFromGoogle?.(authState.user);
           pullPersonalIfNewer();
+          app.trips?.()?.syncLocalTripsToCloud?.();
           refreshInbox({ force: true, silent: true });
         }
       })

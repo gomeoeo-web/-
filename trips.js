@@ -13,6 +13,39 @@ window.installExpiryTrips = function (app) {
   const INVITE_PREFIX = 'trip-v1:';
   const esc = app.escape || ((s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 
+  function linkifyText(raw) {
+    const text = String(raw || '');
+    if (!text) return '';
+    const urlRe = /https?:\/\/[^\s<>"'）)]+/gi;
+    let out = '';
+    let lastIdx = 0;
+    let m;
+    while ((m = urlRe.exec(text)) !== null) {
+      out += esc(text.slice(lastIdx, m.index));
+      let rawUrl = m[0];
+      let suffix = '';
+      while (/[.,;:!?。，；：！？、）)]$/.test(rawUrl)) {
+        suffix = rawUrl.slice(-1) + suffix;
+        rawUrl = rawUrl.slice(0, -1);
+      }
+      let safeHref = '';
+      try {
+        const parsed = new URL(rawUrl);
+        if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) {
+          safeHref = parsed.href;
+        }
+      } catch {}
+      if (safeHref) {
+        out += `<a class="trips-inline-link" href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">${esc(rawUrl)}</a>${esc(suffix)}`;
+      } else {
+        out += esc(m[0]);
+      }
+      lastIdx = urlRe.lastIndex;
+    }
+    out += esc(text.slice(lastIdx));
+    return out;
+  }
+
   function isAppleDevice() {
     const ua = navigator.userAgent || '';
     if (/Android/i.test(ua)) return false;
@@ -323,6 +356,9 @@ window.installExpiryTrips = function (app) {
     if (!trip?.data) return;
     if (!Array.isArray(trip.data.checklist)) trip.data.checklist = [];
     if (!Array.isArray(trip.data.bookings)) trip.data.bookings = [];
+    if (!trip.deletedStopIds || typeof trip.deletedStopIds !== 'object' || Array.isArray(trip.deletedStopIds)) trip.deletedStopIds = {};
+    if (!trip.deletedChecklistIds || typeof trip.deletedChecklistIds !== 'object' || Array.isArray(trip.deletedChecklistIds)) trip.deletedChecklistIds = {};
+    if (!trip.deletedBookingIds || typeof trip.deletedBookingIds !== 'object' || Array.isArray(trip.deletedBookingIds)) trip.deletedBookingIds = {};
     const fallbackMode = trip.data.travelMode || 'driving';
     for (const d of trip.data.days || []) {
       if (!d.travelMode) d.travelMode = fallbackMode;
@@ -717,9 +753,10 @@ window.installExpiryTrips = function (app) {
     return { ok: res.ok, status: res.status, data };
   }
 
+  let liveRetryCount = 0;
   function connectLiveSocketIfActive() {
     const trip = getActiveTrip();
-    if (app.page?.() !== 'trips' || viewMode !== 'detail' || !trip?.cloud || !navigator.onLine) {
+    if (document.hidden || app.page?.() !== 'trips' || viewMode !== 'detail' || !trip?.cloud || !navigator.onLine) {
       closeLiveSocket();
       return;
     }
@@ -738,6 +775,7 @@ window.installExpiryTrips = function (app) {
       liveSocket = ws;
       ws.onopen = () => {
         if (liveSocket !== ws) return;
+        liveRetryCount = 0;
         syncState = 'live';
         updateSyncBadge();
         livePingTimer = setInterval(() => {
@@ -765,8 +803,9 @@ window.installExpiryTrips = function (app) {
         if (liveSocket !== ws) return;
         closeLiveSocket();
         if (ev.code === 4003 || ev.code === 4004) return;
-        if (app.page?.() === 'trips' && viewMode === 'detail' && getActiveTrip()?.cloud?.id === cloud.id) {
-          liveRetryTimer = setTimeout(connectLiveSocketIfActive, 5000);
+        if (!document.hidden && navigator.onLine && app.page?.() === 'trips' && viewMode === 'detail' && getActiveTrip()?.cloud?.id === cloud.id) {
+          const delay = Math.min(60000, 5000 * Math.pow(2, Math.min(liveRetryCount++, 4)));
+          liveRetryTimer = setTimeout(connectLiveSocketIfActive, delay);
         }
       };
       ws.onerror = () => { try { ws.close(); } catch {} };
@@ -837,12 +876,18 @@ window.installExpiryTrips = function (app) {
     }
   }
 
+  let deferredPushTimer = null;
   async function pushTripToCloud(trip, turnstileToken = '') {
     if (!trip?.cloud) return { ok: false, message: '尚未啟用雲端同步' };
     if (syncBusy) {
       if (turnstileToken) return { ok: false, message: '同步進行中，請稍候再試' };
       trip.cloud.dirty = true;
       persistStore();
+      clearTimeout(deferredPushTimer);
+      deferredPushTimer = setTimeout(() => {
+        deferredPushTimer = null;
+        if (trip?.cloud?.dirty && navigator.onLine) pushTripToCloud(trip);
+      }, 1200);
       return { ok: true, deferred: true };
     }
     syncBusy = true;
@@ -929,12 +974,76 @@ window.installExpiryTrips = function (app) {
     }
   }
 
+  const creatingCloudTripIds = new Set();
+
+  async function ensureCloudTripForSignedInUser(trip) {
+    if (!trip || trip.cloud || creatingCloudTripIds.has(trip.localId)) return false;
+    const auth = window.ExpiryGoogleAuth;
+    if (!auth?.isSignedIn?.() || !navigator.onLine) return false;
+    creatingCloudTripIds.add(trip.localId);
+    try {
+      trip.cloud = {
+        id: randomHex(16),
+        token: randomHex(32),
+        ownerToken: randomHex(32),
+        editorToken: randomHex(32),
+        revision: 0,
+        members: [],
+        dirty: true
+      };
+      const res = await pushTripToCloud(trip, '');
+      if (!res?.ok || res.deferred) {
+        trip.cloud = null;
+        persistStore();
+        updateSyncBadge();
+        return false;
+      }
+      await auth.syncSpaceBinding?.('trip', {
+        id: trip.cloud.id,
+        token: trip.cloud.token,
+        ownerToken: trip.cloud.ownerToken || '',
+        editorToken: trip.cloud.editorToken || '',
+        name: trip.data?.title || ''
+      });
+      return true;
+    } catch {
+      if (trip.cloud && trip.cloud.revision === 0) {
+        trip.cloud = null;
+        persistStore();
+        updateSyncBadge();
+      }
+      return false;
+    } finally {
+      creatingCloudTripIds.delete(trip.localId);
+    }
+  }
+
+  async function syncLocalTripsToCloud() {
+    if (!window.ExpiryGoogleAuth?.isSignedIn?.() || !navigator.onLine) return 0;
+    let uploaded = 0;
+    for (const t of [...store.trips]) {
+      if (!t || t.cloud) continue;
+      const ok = await ensureCloudTripForSignedInUser(t);
+      if (ok) uploaded++;
+    }
+    return uploaded;
+  }
+
   function markTripDirtyAndScheduleSync(trip = getActiveTrip()) {
     if (!trip) return;
     trip.data.updatedAt = Date.now();
     if (trip.cloud) trip.cloud.dirty = true;
     persistStore();
-    if (!trip.cloud) return;
+    if (!trip.cloud) {
+      if (!window.ExpiryGoogleAuth?.isSignedIn?.()) return;
+      const prevTimer = syncTimers.get(trip.localId);
+      if (prevTimer) clearTimeout(prevTimer);
+      syncTimers.set(trip.localId, setTimeout(() => {
+        syncTimers.delete(trip.localId);
+        ensureCloudTripForSignedInUser(trip);
+      }, 450));
+      return;
+    }
     const prevTimer = syncTimers.get(trip.localId);
     if (prevTimer) clearTimeout(prevTimer);
     syncTimers.set(trip.localId, setTimeout(() => {
@@ -1041,8 +1150,27 @@ window.installExpiryTrips = function (app) {
     if (map || !window.L) return Boolean(map);
     const container = document.getElementById('tripsMapCanvas');
     if (!container) return false;
-    map = window.L.map(container, { zoomControl: false, attributionControl: true }).setView([25.0441, 121.5294], 13);
+    map = window.L.map(container, { zoomControl: false, attributionControl: false }).setView([25.0441, 121.5294], 13);
     updateBaseTileLayer();
+
+    // 拖曳或縮放地圖時自動淡出右下角按鈕讓出視野，停手後柔和恢復
+    const fabStack = document.querySelector('#tripsMapCard .trips-map-fab-stack');
+    let fabFadeTimer = null;
+    const hideMapFabsDuringMove = () => {
+      if (!fabStack) return;
+      if (fabFadeTimer) { clearTimeout(fabFadeTimer); fabFadeTimer = null; }
+      fabStack.classList.add('is-map-interacting');
+    };
+    const restoreMapFabsAfterMove = () => {
+      if (!fabStack) return;
+      if (fabFadeTimer) clearTimeout(fabFadeTimer);
+      fabFadeTimer = setTimeout(() => {
+        fabFadeTimer = null;
+        fabStack.classList.remove('is-map-interacting');
+      }, 280);
+    };
+    map.on('dragstart zoomstart', hideMapFabsDuringMove);
+    map.on('dragend zoomend moveend', restoreMapFabsAfterMove);
 
     map.on('click', async (e) => {
       if (!pickOnMapMode) {
@@ -1544,7 +1672,7 @@ window.installExpiryTrips = function (app) {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       const icon = window.L.divIcon({
         className: '',
-        html: `<div class="trips-num-marker ${s.id === activeStopId ? 'active' : ''}">${idx + 1}</div>`,
+        html: `<div class="trips-num-marker ${s.event ? 'is-event' : ''} ${s.id === activeStopId ? 'active' : ''}">${idx + 1}</div>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14]
       });
@@ -2032,11 +2160,13 @@ window.installExpiryTrips = function (app) {
         </div>
       </div>
 
-      <section class="trips-heading" aria-label="旅遊行程概覽">
+      <section class="trips-heading" id="tripsDetailHeading" aria-label="旅遊行程概覽">
+        <div class="trips-weather-bg" id="tripsDetailWeatherBg" aria-hidden="true"></div>
         <div class="trips-cover-circle" id="tripsDetailCover"></div>
         <div class="trips-heading-info">
           <h2 class="trips-heading-title" id="tripsActiveTitle">週末小旅行</h2>
           <p class="trips-heading-copy" id="tripsDetailDates">共 2 天・日期未定</p>
+          <div class="trips-weather-line" id="tripsDetailWeatherLine" hidden></div>
           <div class="trips-meta-row">
             <div class="trips-list-avatars-row" id="tripsDetailAvatars"></div>
             <span class="trips-sync-pill"><span class="trips-sync-dot" id="tripsSyncDot"></span><span id="tripsSyncText">僅存本機</span></span>
@@ -2045,12 +2175,13 @@ window.installExpiryTrips = function (app) {
       </section>
 
       <div class="trips-subtabs" id="tripsSubTabs" role="tablist" aria-label="旅程功能分頁">
-        <button type="button" class="trips-subtab-btn active" data-subtab="schedule">行程表</button>
-        <button type="button" class="trips-subtab-btn" data-subtab="checklist">行前清單 <span class="trips-subtab-badge" id="tripsChecklistBadge">0</span></button>
-        <button type="button" class="trips-subtab-btn" data-subtab="bookings">預訂資訊 <span class="trips-subtab-badge" id="tripsBookingsBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn active" data-subtab="schedule">行程</button>
+        <button type="button" class="trips-subtab-btn" data-subtab="events">活動 <span class="trips-subtab-badge" id="tripsEventsBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn" data-subtab="checklist">清單 <span class="trips-subtab-badge" id="tripsChecklistBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn" data-subtab="bookings">預訂 <span class="trips-subtab-badge" id="tripsBookingsBadge">0</span></button>
       </div>
 
-      <div class="trips-subpanel" id="tripsPanelSchedule">
+      <div class="trips-shared-map-area" id="tripsSharedMapArea">
         <div class="trips-day-bar-wrap" id="tripsDayBar">
           <div class="trips-day-pills" id="tripsDayPills" role="tablist" aria-label="行程天數"></div>
           <div class="trips-day-fixed-actions">
@@ -2064,6 +2195,9 @@ window.installExpiryTrips = function (app) {
             <div class="trips-map-toolbar">
               <span class="trips-map-title" id="tripsMapRegionLabel">台灣地圖</span>
               <div class="trips-map-actions">
+                <button type="button" class="trips-chip-btn trips-map-icon-btn trips-event-pins-btn" id="tripsEventPinsBtn" aria-pressed="false" aria-label="顯示或隱藏附近活動" title="顯示或隱藏附近活動">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M8 2.5v3M16 2.5v3M3 9.5h18"/><circle cx="12" cy="14.8" r="1.6" fill="currentColor" stroke="none"/></svg>
+                </button>
                 <button type="button" class="trips-chip-btn" id="tripsPickMapBtn">點地圖</button>
                 <button type="button" class="trips-chip-btn trips-map-icon-btn" id="tripsExpandMapBtn" aria-label="全螢幕展開地圖" title="全螢幕展開地圖">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -2085,7 +2219,9 @@ window.installExpiryTrips = function (app) {
             </div>
           </section>
         </div>
+      </div>
 
+      <div class="trips-subpanel" id="tripsPanelSchedule">
         <section class="trips-route-bar">
           <div class="trips-route-row">
             <div class="trips-mode-seg" id="tripsModeSeg" role="group" aria-label="本日交通方式">
@@ -2107,6 +2243,7 @@ window.installExpiryTrips = function (app) {
         <section class="trips-timeline" id="tripsTimeline"></section>
       </div>
 
+      <div class="trips-subpanel" id="tripsPanelEvents" hidden></div>
       <div class="trips-subpanel" id="tripsPanelChecklist" hidden></div>
       <div class="trips-subpanel" id="tripsPanelBookings" hidden></div>
     </div>
@@ -2276,15 +2413,15 @@ window.installExpiryTrips = function (app) {
       </div>
     </div>
 
-    <!-- Sheet 6: 從期效管家匯入物品至行前清單 -->
+    <!-- Sheet 6: 從花間時光匯入物品至行前清單 -->
     <div class="trips-sheet-backdrop" id="tripsImportItemsSheet">
-      <div class="trips-sheet" role="dialog" aria-modal="true" aria-label="從期效管家匯入物品">
+      <div class="trips-sheet" role="dialog" aria-modal="true" aria-label="從花間時光匯入物品">
         <div class="trips-sheet-handle"></div>
         <div class="trips-sheet-header">
-          <h3>從期效管家匯入物品</h3>
+          <h3>從花間時光匯入物品</h3>
           <button type="button" class="trips-soft-btn" data-close-sheet="tripsImportItemsSheet">完成</button>
         </div>
-        <div class="trips-hint">點選要帶出門的期效管家物品，加入後會自動顯示效期與旅途中到期提醒。</div>
+        <div class="trips-hint">點選要帶出門的花間時光物品，加入後會自動顯示效期與旅途中到期提醒。</div>
         <input type="text" id="tripsImportSearchInput" class="trips-input" placeholder="搜尋物品名稱或分類…" />
         <div class="trips-stay-chips" id="tripsImportFilters">
           <button type="button" class="trips-import-filter active" data-import-filter="all">全部</button>
@@ -2408,11 +2545,45 @@ window.installExpiryTrips = function (app) {
         </div>
       </div>
     </div>
+
+    <!-- Sheet 11: 活動詳情（極簡資訊＋官方活動連結來源） -->
+    <div class="trips-sheet-backdrop" id="tripsEventDetailSheet">
+      <div class="trips-sheet" role="dialog" aria-modal="true" aria-label="活動詳情">
+        <div class="trips-sheet-handle"></div>
+        <div class="trips-sheet-header">
+          <h3 id="tripsEventDetailTitle">活動詳情</h3>
+          <button type="button" class="trips-soft-btn" data-close-sheet="tripsEventDetailSheet">關閉</button>
+        </div>
+        <div id="tripsEventDetailBody" class="trips-event-detail-body"></div>
+      </div>
+    </div>
+
+    <!-- Sheet 12: 加入活動至行程（智慧順路插入順序＋選填同步預訂資訊） -->
+    <div class="trips-sheet-backdrop" id="tripsAddEventSheet">
+      <div class="trips-sheet" role="dialog" aria-modal="true" aria-label="加入活動至行程">
+        <div class="trips-sheet-handle"></div>
+        <div class="trips-sheet-header">
+          <h3 id="tripsAddEventTitle">加入活動</h3>
+          <button type="button" class="trips-soft-btn" data-close-sheet="tripsAddEventSheet">關閉</button>
+        </div>
+        <div id="tripsAddEventBody" class="trips-event-detail-body"></div>
+      </div>
+    </div>
+
+    <!-- 非打斷式輕量提示條（新增景點後背景查到同期活動時浮出） -->
+    <div class="trips-event-snackbar" id="tripsEventSnackbar" role="status" aria-live="polite" hidden>
+      <div class="trips-event-snackbar-text" id="tripsEventSnackbarText"></div>
+      <div class="trips-event-snackbar-actions">
+        <button type="button" class="trips-event-snackbar-btn primary" id="tripsEventSnackbarViewBtn">查看</button>
+        <button type="button" class="trips-event-snackbar-btn" id="tripsEventSnackbarCloseBtn" aria-label="關閉提示">關閉</button>
+      </div>
+    </div>
   `;
   document.body.appendChild(sheetsHost);
 
   const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const sheetCloseTimers = new Map();
+  const lockedSheetIds = new Set();
   let isRouteLoading = false;
   let pendingStopMotion = null; // { [stopId]: cls }
   let pendingDayMotion = ''; // 'is-day-next' | 'is-day-prev'
@@ -2503,17 +2674,25 @@ window.installExpiryTrips = function (app) {
     resetSheetTransform(el);
     el.classList.remove('is-closing');
     el.classList.add('open');
-    app.lockOverlay?.();
+    if (!lockedSheetIds.has(id)) {
+      lockedSheetIds.add(id);
+      app.lockOverlay?.();
+    }
   }
 
   function closeSheet(id, fromDragY = 0) {
     const el = document.getElementById(id);
     if (!el || !el.classList.contains('open')) return;
+    const releaseOverlayOnce = () => {
+      if (lockedSheetIds.delete(id)) {
+        app.unlockOverlay?.();
+      }
+    };
     const finalize = () => {
       sheetCloseTimers.delete(id);
       el.classList.remove('open', 'is-closing');
       resetSheetTransform(el);
-      app.unlockOverlay?.();
+      releaseOverlayOnce();
     };
     if (prefersReducedMotion()) {
       finalize();
@@ -2521,7 +2700,7 @@ window.installExpiryTrips = function (app) {
     }
     el.classList.remove('open');
     el.classList.add('is-closing');
-    app.unlockOverlay?.();
+    releaseOverlayOnce();
     const sheet = el.querySelector('.trips-sheet');
     if (sheet && fromDragY > 0) {
       sheet.classList.add('trips-sheet-gesture');
@@ -2608,18 +2787,35 @@ window.installExpiryTrips = function (app) {
     sheet.addEventListener('touchend', (e) => { if (drag?.kind === 'touch') endDrag(e.timeStamp); }, { passive: true });
     sheet.addEventListener('touchcancel', (e) => { if (drag?.kind === 'touch') endDrag(e.timeStamp, true); }, { passive: true });
 
+    const onWindowPointerMove = (e) => {
+      if (drag?.kind === 'pointer' && drag.id === e.pointerId) moveDrag(e.clientX, e.clientY, e.timeStamp, e);
+    };
+    const onWindowPointerUp = (e) => {
+      if (drag?.kind === 'pointer' && drag.id === e.pointerId) {
+        detachWindowPointer();
+        endDrag(e.timeStamp);
+      }
+    };
+    const onWindowPointerCancel = (e) => {
+      if (drag?.kind === 'pointer' && drag.id === e.pointerId) {
+        detachWindowPointer();
+        endDrag(e.timeStamp, true);
+      }
+    };
+    const detachWindowPointer = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove, { passive: false });
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerCancel);
+    };
     sheet.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch' || !e.isPrimary || e.button !== 0) return;
       startDrag(e.clientX, e.clientY, e.timeStamp, e.target, 'pointer', e.pointerId);
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (drag?.kind === 'pointer' && drag.id === e.pointerId) moveDrag(e.clientX, e.clientY, e.timeStamp, e);
-    }, { passive: false });
-    window.addEventListener('pointerup', (e) => {
-      if (drag?.kind === 'pointer' && drag.id === e.pointerId) endDrag(e.timeStamp);
-    });
-    window.addEventListener('pointercancel', (e) => {
-      if (drag?.kind === 'pointer' && drag.id === e.pointerId) endDrag(e.timeStamp, true);
+      if (drag?.kind === 'pointer') {
+        detachWindowPointer();
+        window.addEventListener('pointermove', onWindowPointerMove, { passive: false });
+        window.addEventListener('pointerup', onWindowPointerUp);
+        window.addEventListener('pointercancel', onWindowPointerCancel);
+      }
     });
   }
 
@@ -2660,14 +2856,24 @@ window.installExpiryTrips = function (app) {
   }
 
   function switchDetailSubTab(tab, animate = true) {
-    if (!['schedule', 'checklist', 'bookings'].includes(tab)) tab = 'schedule';
+    if (!['schedule', 'events', 'checklist', 'bookings'].includes(tab)) tab = 'schedule';
     detailSubTab = tab;
     clearConfirmDelete();
     document.querySelectorAll('#tripsSubTabs [data-subtab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.subtab === tab);
     });
+    const sharedMapArea = document.getElementById('tripsSharedMapArea');
+    const showSharedMap = tab === 'schedule' || tab === 'events';
+    if (sharedMapArea) sharedMapArea.hidden = !showSharedMap;
+    if (!showSharedMap) {
+      unpinMapCard();
+      setPickMode(false);
+    }
+    resetScheduleScrollEffects(document.getElementById('tripsPanelSchedule'));
+    resetScheduleScrollEffects(document.getElementById('tripsPanelEvents'));
     const panels = {
       schedule: document.getElementById('tripsPanelSchedule'),
+      events: document.getElementById('tripsPanelEvents'),
       checklist: document.getElementById('tripsPanelChecklist'),
       bookings: document.getElementById('tripsPanelBookings')
     };
@@ -2678,12 +2884,19 @@ window.installExpiryTrips = function (app) {
       if (show && animate) triggerTransientClass(el, 'is-panel-in', 240);
     }
     if (tab === 'schedule') {
-      setTimeout(() => { map?.invalidateSize(); renderMarkers(false); notifyLayoutHeight(); }, 100);
-    } else if (tab === 'checklist') {
+      clearEventPreviewOnMap();
+      setShowEventPins(false);
+      setTimeout(() => { map?.invalidateSize({ animate: false, pan: false }); renderMarkers(false); renderEventMarkersOnMap(); syncPinnedMapPosition(); notifyLayoutHeight(); }, 100);
+    } else if (tab === 'events') {
       setPickMode(false);
+      hideEventSnackbar();
+      setShowEventPins(true);
+      renderEventsPanel();
+      ensureNearbyEventsForActiveDay();
+      setTimeout(() => { map?.invalidateSize({ animate: false, pan: false }); renderMarkers(false); renderEventMarkersOnMap(); syncPinnedMapPosition(); notifyLayoutHeight(); }, 100);
+    } else if (tab === 'checklist') {
       renderChecklistPanel();
     } else if (tab === 'bookings') {
-      setPickMode(false);
       renderBookingsPanel();
     }
     notifyLayoutHeight();
@@ -2707,10 +2920,15 @@ window.installExpiryTrips = function (app) {
     triggerTransientClass(detailView, 'is-view-forward', 260);
     ensureMapReady();
     if (mapsGoogleConfigured === null) fetchMapsConfig();
+    nearbyEventsState.selectedCity = '';
+    nearbyEventsState.events = [];
+    clearEventPreviewOnMap();
+    hideEventSnackbar();
     switchDetailSubTab('schedule', false);
     renderDetailHeader();
     computeRouteAndRender(true);
-    setTimeout(() => { map?.invalidateSize(); renderMarkers(true); notifyLayoutHeight(); }, 180);
+    ensureNearbyEventsForActiveDay();
+    setTimeout(() => { map?.invalidateSize({ animate: false, pan: false }); renderMarkers(true); renderEventMarkersOnMap(); notifyLayoutHeight(); }, 180);
     if (target.cloud) {
       pullTripFromCloud(target, true);
       connectLiveSocketIfActive();
@@ -2722,6 +2940,9 @@ window.installExpiryTrips = function (app) {
 
   function backToTripsList() {
     clearConfirmDelete();
+    hideEventSnackbar();
+    clearEventPreviewOnMap();
+    unpinMapCard();
     viewMode = 'list';
     if (routeDebounceTimer) { clearTimeout(routeDebounceTimer); routeDebounceTimer = null; }
     setPickMode(false);
@@ -2787,10 +3008,12 @@ window.installExpiryTrips = function (app) {
 
       return `
         <article class="trips-list-card ${shouldAnimate ? 'is-entering' : ''}" style="--stagger-delay:${delayMs}ms;" data-open-trip="${esc(trip.localId)}">
+          <div class="trips-weather-bg" aria-hidden="true"></div>
           <div class="trips-cover-circle">${renderCoverHtml(trip.data.cover)}</div>
           <div class="trips-list-card-body">
             <div class="trips-list-card-title">${esc(trip.data.title)}</div>
             <div class="trips-list-card-dates">${esc(dateLine)}${stopCount ? ` · ${stopCount} 個景點` : ''}</div>
+            <div class="trips-weather-line" data-trip-weather-line hidden></div>
             <div class="trips-list-avatars-row">
               ${avatarsHtml}
               <button type="button" class="trips-inline-invite-btn" data-invite-trip="${esc(trip.localId)}" title="邀請旅伴加入此行程" aria-label="邀請旅伴">
@@ -2802,6 +3025,18 @@ window.installExpiryTrips = function (app) {
         </article>
       `;
     }).join('');
+
+    listEl.querySelectorAll('[data-open-trip]').forEach((card) => {
+      const tObj = store.trips.find((t) => t.localId === card.dataset.openTrip);
+      if (tObj) {
+        applyTripWeatherToCard(
+          card,
+          card.querySelector('.trips-weather-bg'),
+          card.querySelector('[data-trip-weather-line]'),
+          tObj.data
+        );
+      }
+    });
 
     listEl.querySelectorAll('[data-open-trip]').forEach((card) => {
       card.addEventListener('click', (e) => {
@@ -2835,6 +3070,63 @@ window.installExpiryTrips = function (app) {
     pillsEl.scrollTo({ left: targetLeft, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }
 
+  let tripWeatherRenderSeq = 0;
+
+  function applyTripWeatherToCard(cardEl, bgEl, lineEl, tripData) {
+    if (!cardEl || !lineEl || !window.ExpiryWeather) return;
+    const seq = ++tripWeatherRenderSeq;
+    cardEl.dataset.wxSeq = String(seq);
+
+    const resetNeutral = (hintText = '') => {
+      cardEl.removeAttribute('data-weather-theme');
+      if (bgEl) { bgEl.innerHTML = ''; bgEl.dataset.scene = ''; }
+      if (hintText) {
+        lineEl.hidden = false;
+        lineEl.className = 'trips-weather-line is-hint';
+        lineEl.textContent = hintText;
+      } else {
+        lineEl.hidden = true;
+        lineEl.textContent = '';
+      }
+    };
+
+    const quick = window.ExpiryWeather.evaluateTripWeatherTarget(tripData);
+    if (quick.status === 'ended' || quick.status === 'undated') {
+      resetNeutral('');
+      return;
+    }
+    if (quick.status === 'far' || quick.status === 'no-spot') {
+      resetNeutral(quick.message);
+      return;
+    }
+
+    window.ExpiryWeather.resolveTripCardWeather(tripData).then((res) => {
+      if (!cardEl.isConnected || cardEl.dataset.wxSeq !== String(seq)) return;
+      if (!res || res.status === 'ended' || res.status === 'undated' || res.status === 'unavailable') {
+        resetNeutral('');
+        return;
+      }
+      if (res.status === 'far' || res.status === 'no-spot') {
+        resetNeutral(res.message);
+        return;
+      }
+      if (res.status === 'ok') {
+        cardEl.dataset.weatherTheme = res.weatherId;
+        if (bgEl && bgEl.dataset.scene !== res.weatherId) {
+          bgEl.dataset.scene = res.weatherId;
+          bgEl.innerHTML = window.ExpiryWeather.buildWeatherSceneHtml(res.weatherId, 'trip');
+        }
+        lineEl.hidden = false;
+        lineEl.className = 'trips-weather-line';
+        lineEl.innerHTML = `
+          <span class="trips-weather-badge ${res.isOngoing ? 'is-ongoing' : ''}">${esc(res.badge)}</span>
+          <span class="trips-weather-temp">${res.icon} ${esc(res.tempText)}</span>
+          <span class="trips-weather-text">${esc(res.summaryLine)}</span>
+        `;
+      }
+    }).catch(() => {});
+  }
+
   // =========================================================================
   // Level 2 渲染：單一旅程詳情頁
   // =========================================================================
@@ -2847,6 +3139,12 @@ window.installExpiryTrips = function (app) {
     if (titleEl) titleEl.textContent = trip.data.title;
     const datesEl = document.getElementById('tripsDetailDates');
     if (datesEl) datesEl.textContent = formatTripDateRange(trip.data);
+    applyTripWeatherToCard(
+      document.getElementById('tripsDetailHeading'),
+      document.getElementById('tripsDetailWeatherBg'),
+      document.getElementById('tripsDetailWeatherLine'),
+      trip.data
+    );
 
     const avatarsEl = document.getElementById('tripsDetailAvatars');
     if (avatarsEl) {
@@ -2890,9 +3188,11 @@ window.installExpiryTrips = function (app) {
             pendingDayMotion = nextIdx > activeDayIndex ? 'is-day-next' : 'is-day-prev';
             activeDayIndex = nextIdx;
             activeStopId = null;
+            clearEventPreviewOnMap();
             renderDetailHeader();
             computeRouteAndRender(true);
             scrollDayPillIntoView(pillsEl, nextIdx);
+            ensureNearbyEventsForActiveDay();
           });
         });
       }
@@ -2953,25 +3253,38 @@ window.installExpiryTrips = function (app) {
         ? `<span class="trips-stop-pref-badge" title="已自訂前往此景點的大眾運輸偏好">${esc(TRANSIT_PREF_LABELS[stopTransitPref])}</span>`
         : '';
 
+      const isEventStop = Boolean(stop.event && stop.event.id);
+      const evCatLabel = isEventStop ? (stop.event.categoryLabel || '活動') : '';
+      const evTimeConflict = isEventStop ? isEventStopTimeConflict(stop, startStr, endStr) : false;
+      const evBadgeHtml = isEventStop
+        ? `<span class="trips-event-cat-pill">${esc(evCatLabel)}</span>${evTimeConflict ? `<span class="trips-event-warn-pill">時段不符</span>` : ''}`
+        : '';
+      const stopSubtitleHtml = isEventStop
+        ? `${esc(stop.addr || `${stop.lat}, ${stop.lng}`)}${stop.event.hours ? ` · ${esc(stop.event.hours)}` : ''}`
+        : `${esc(stop.addr || `${stop.lat}, ${stop.lng}`)} · 停留 ${stop.stayMin || 60} 分`;
+
       html += `
-        <article class="trips-stop-card ${stop.id === activeStopId ? 'active' : ''} ${motionCls}" data-stop-id="${esc(stop.id)}">
+        <article class="trips-stop-card ${isEventStop ? 'is-event' : ''} ${stop.id === activeStopId ? 'active' : ''} ${motionCls}" data-stop-id="${esc(stop.id)}">
           <div class="trips-stop-head">
             <div class="trips-stop-num">${idx + 1}</div>
             <div class="trips-stop-body">
               <div class="trips-stop-title-row">
-                <div class="trips-stop-name">${esc(stop.name)}${transitPrefBadge}</div>
+                <div class="trips-stop-name">${esc(stop.name)}${evBadgeHtml}${transitPrefBadge}</div>
                 <span class="trips-stop-time">${startStr}–${endStr}</span>
               </div>
-              <div class="trips-stop-addr">${esc(stop.addr || `${stop.lat}, ${stop.lng}`)} · 停留 ${stop.stayMin || 60} 分</div>
+              <div class="trips-stop-addr">${stopSubtitleHtml}</div>
             </div>
           </div>
-          ${stop.note ? `<div class="trips-stop-note">${esc(stop.note)}</div>` : ''}
+          ${stop.note ? `<div class="trips-stop-note">${linkifyText(stop.note)}</div>` : ''}
           <div class="trips-stop-footer">
             <div class="trips-stop-tools">
               <button type="button" class="trips-soft-btn" data-stop-act="edit" data-idx="${idx}" data-stop-id="${esc(stop.id)}">編輯</button>
               <button type="button" class="trips-soft-btn danger ${confirmDeleteStopId === stop.id ? 'confirm-active' : ''}" data-stop-act="del" data-idx="${idx}" data-stop-id="${esc(stop.id)}">${confirmDeleteStopId === stop.id ? '確定刪除？' : '刪除'}</button>
             </div>
-            <a class="trips-soft-btn gmap" href="${buildSingleStopNavUrl(stop, mode, getNavAppPref() === 'apple' ? 'apple' : 'google')}" target="_blank" rel="noopener noreferrer" data-stop-nav="1" data-stop-id="${esc(stop.id)}">導航至景點 ↗</a>
+            <div class="trips-stop-right-tools">
+              ${isEventStop ? `<button type="button" class="trips-soft-btn is-event-detail" data-stop-act="event-detail" data-idx="${idx}" data-stop-id="${esc(stop.id)}">活動詳情</button>` : ''}
+              <a class="trips-soft-btn gmap" href="${buildSingleStopNavUrl(stop, mode, getNavAppPref() === 'apple' ? 'apple' : 'google')}" target="_blank" rel="noopener noreferrer" data-stop-nav="1" data-stop-id="${esc(stop.id)}">${isEventStop ? '導航 ↗' : '導航至景點 ↗'}</a>
+            </div>
           </div>
         </article>
       `;
@@ -3132,11 +3445,15 @@ window.installExpiryTrips = function (app) {
       });
     });
 
+    if (typeof window.__tripsStopDragCleanup === 'function') {
+      try { window.__tripsStopDragCleanup(); } catch {}
+      window.__tripsStopDragCleanup = null;
+    }
     let suppressCardClickUntil = 0;
     wrap.querySelectorAll('.trips-stop-card').forEach((card) => {
       card.addEventListener('click', (e) => {
         if (Date.now() < suppressCardClickUntil) { e.preventDefault(); e.stopPropagation(); return; }
-        if (e.target.closest('[data-stop-act], [data-stop-nav]')) return;
+        if (e.target.closest('[data-stop-act], [data-stop-nav], a')) return;
         const liveDay = getActiveDay();
         if (!liveDay) return;
         const sid = card.dataset.stopId;
@@ -3256,6 +3573,12 @@ window.installExpiryTrips = function (app) {
               if (pt) updateDragMove(pt.clientX, pt.clientY, ev);
             };
             window.addEventListener('touchmove', activeTouchMove, { passive: false });
+            window.__tripsStopDragCleanup = () => {
+              detachActiveTouchMove();
+              cancelHold();
+              dragging = false;
+              cardSnapshots = [];
+            };
           } else if (kind === 'pointer') {
             try { card.setPointerCapture(id); } catch {}
           }
@@ -3381,6 +3704,9 @@ window.installExpiryTrips = function (app) {
           computeRouteAndRender(false, { debounceMs: 800 });
         } else if (act === 'edit' && idx >= 0) {
           openEditStopSheet(idx);
+        } else if (act === 'event-detail' && idx >= 0) {
+          const targetStop = liveDay.stops[idx];
+          if (targetStop?.event) openEventDetailSheet(targetStop);
         } else if (act === 'del') {
           if (!stopId || deletingStopIds.has(stopId)) return;
 
@@ -3415,10 +3741,33 @@ window.installExpiryTrips = function (app) {
                 activeTrip.deletedStopIds = {};
               }
               activeTrip.deletedStopIds[removed.id] = Date.now();
+              // 若刪除的是活動站點，同步移除當初建立的對應預訂資訊
+              if (removed.event) {
+                ensureTripCollections(activeTrip);
+                const removedUrl = removed.event.sourceUrl || '';
+                const keptBookings = [];
+                for (const bk of activeTrip.data.bookings) {
+                  const isMatch = bk.type === 'ticket' && (
+                    bk.title === removed.name ||
+                    (removedUrl && typeof bk.note === 'string' && bk.note.includes(removedUrl))
+                  );
+                  if (isMatch) {
+                    if (!activeTrip.deletedBookingIds || typeof activeTrip.deletedBookingIds !== 'object') {
+                      activeTrip.deletedBookingIds = {};
+                    }
+                    activeTrip.deletedBookingIds[bk.id] = Date.now();
+                  } else {
+                    keptBookings.push(bk);
+                  }
+                }
+                activeTrip.data.bookings = keptBookings;
+              }
             }
             markTripDirtyAndScheduleSync(activeTrip);
             renderDetailHeader();
+            updateEventsSubTabBadge();
             computeRouteAndRender(false);
+            ensureNearbyEventsForActiveDay();
             app.toast(removed ? `已移除「${removed.name}」` : '已移除景點');
           };
           if (cardEl && !prefersReducedMotion()) {
@@ -3457,7 +3806,786 @@ window.installExpiryTrips = function (app) {
     renderDetailHeader();
     computeRouteAndRender(true);
     app.toast(`已加入「${stop.name}」`);
+    probeNearbyEventsAfterStopAdded(stop);
   }
+
+  // =========================================================================
+  // 附近活動展覽模組（台灣文化部 Open Data 精簡代理、共用地圖、智慧順路插入）
+  // =========================================================================
+  const TW_CITY_PRESETS = [
+    { name: '台北', match: /台北|臺北/, lat: 25.0478, lng: 121.5170 },
+    { name: '新北', match: /新北|板橋|淡水|九份/, lat: 25.0120, lng: 121.4654 },
+    { name: '桃園', match: /桃園|中壢|大溪/, lat: 24.9936, lng: 121.3010 },
+    { name: '新竹', match: /新竹/, lat: 24.8015, lng: 120.9718 },
+    { name: '台中', match: /台中|臺中/, lat: 24.1477, lng: 120.6736 },
+    { name: '彰化', match: /彰化|鹿港/, lat: 24.0757, lng: 120.5446 },
+    { name: '南投', match: /南投|日月潭|埔里/, lat: 23.9157, lng: 120.6869 },
+    { name: '嘉義', match: /嘉義|阿里山/, lat: 23.4801, lng: 120.4491 },
+    { name: '台南', match: /台南|臺南|安平/, lat: 22.9997, lng: 120.2270 },
+    { name: '高雄', match: /高雄|駁二/, lat: 22.6273, lng: 120.3014 },
+    { name: '屏東', match: /屏東|墾丁/, lat: 22.6714, lng: 120.4880 },
+    { name: '宜蘭', match: /宜蘭|羅東|礁溪/, lat: 24.7570, lng: 121.7530 },
+    { name: '花蓮', match: /花蓮/, lat: 23.9872, lng: 121.6015 },
+    { name: '台東', match: /台東|臺東/, lat: 22.7583, lng: 121.1444 }
+  ];
+
+  let showEventPins = false;
+
+  function setShowEventPins(next) {
+    showEventPins = Boolean(next);
+    const btn = document.getElementById('tripsEventPinsBtn');
+    if (btn) {
+      btn.classList.toggle('active', showEventPins);
+      btn.setAttribute('aria-pressed', showEventPins ? 'true' : 'false');
+    }
+    if (!showEventPins) clearEventPreviewOnMap();
+    renderEventMarkersOnMap();
+  }
+  let eventMapMarkers = [];
+  let eventPreviewLayers = [];
+  let eventSnackbarTimer = null;
+  const nearbyEventsCache = new Map(); // key -> { ts, data }
+  const NEARBY_CACHE_TTL_MS = 30 * 60 * 1000;
+  let nearbyFetchSeq = 0;
+
+  const EVENT_PIN_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M8 2.5v3M16 2.5v3M3 9.5h18"/><circle cx="12" cy="14.8" r="1.6" fill="currentColor" stroke="none"/></svg>`;
+
+  const nearbyEventsState = {
+    loading: false,
+    error: '',
+    region: 'tw',
+    mode: 'stops', // 'stops' | 'other_days' | 'city' | 'gps' | 'pick_city'
+    modeHint: '',
+    isUndated: false,
+    date: '',
+    dateEnd: '',
+    selectedCity: '',
+    category: 'all', // 'all' | 'exhibition' | 'market' | 'performance' | 'activity'
+    radiusKm: 5,
+    events: [],
+    previewEventId: ''
+  };
+
+  function todayTaipeiIso(offsetDays = 0) {
+    const dt = new Date(Date.now() + 8 * 3600000 + offsetDays * 86400000);
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function getActiveDayDateWindow(trip, dayIdx) {
+    if (trip?.data?.startDate && /^\d{4}-\d{2}-\d{2}$/.test(trip.data.startDate)) {
+      const target = addDaysIso(trip.data.startDate, dayIdx);
+      if (target) return { date: target, dateEnd: target, isUndated: false };
+    }
+    return { date: todayTaipeiIso(0), dateEnd: todayTaipeiIso(6), isUndated: true };
+  }
+
+  function isEventStopTimeConflict(stop, startStr, endStr) {
+    const hours = String(stop?.event?.hours || '');
+    const m = hours.match(/^(\d{2}:\d{2})-(\d{2}:\d{2})$/);
+    if (!m) return false;
+    const openStart = parseHHMM(m[1]);
+    const openEnd = parseHHMM(m[2]);
+    if (openEnd <= openStart) return false;
+    const sMin = parseHHMM(startStr);
+    const eMin = parseHHMM(endStr);
+    return sMin < openStart || eMin > openEnd;
+  }
+
+  function isEventAddedInDay(eventId, day = getActiveDay()) {
+    if (!eventId || !day?.stops) return false;
+    return day.stops.some((s) => s.event && s.event.id === eventId);
+  }
+
+  function updateEventsSubTabBadge() {
+    const badge = document.getElementById('tripsEventsBadge');
+    if (!badge) return;
+    const day = getActiveDay();
+    const unadded = nearbyEventsState.events.filter((ev) => !isEventAddedInDay(ev.id, day)).length;
+    badge.textContent = String(unadded);
+  }
+
+  function detectCityFromTitle(title) {
+    const t = String(title || '');
+    for (const c of TW_CITY_PRESETS) {
+      if (c.match.test(t)) return c;
+    }
+    return null;
+  }
+
+  function resolveEventsAnchor(trip, day) {
+    const validStops = (list) => (list || []).filter((s) => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)));
+    const curStops = validStops(day?.stops);
+    if (curStops.length) {
+      return { mode: 'stops', modeHint: '', points: curStops.map((s) => ({ lat: Number(s.lat), lng: Number(s.lng) })) };
+    }
+    const otherStops = [];
+    for (const d of trip?.data?.days || []) {
+      if (d === day) continue;
+      for (const s of validStops(d.stops)) otherStops.push({ lat: Number(s.lat), lng: Number(s.lng) });
+    }
+    if (otherStops.length) {
+      return {
+        mode: 'other_days',
+        modeHint: '本日尚未安排景點，先顯示本趟旅程周邊的同期活動',
+        points: otherStops
+      };
+    }
+    if (nearbyEventsState.selectedCity) {
+      const picked = TW_CITY_PRESETS.find((c) => c.name === nearbyEventsState.selectedCity);
+      if (picked) {
+        return { mode: 'city', modeHint: `目前瀏覽「${picked.name}」周邊同期活動`, points: [{ lat: picked.lat, lng: picked.lng }] };
+      }
+    }
+    const fromTitle = detectCityFromTitle(trip?.data?.title);
+    if (fromTitle) {
+      nearbyEventsState.selectedCity = fromTitle.name;
+      return { mode: 'city', modeHint: `依旅程名稱自動顯示「${fromTitle.name}」周邊同期活動`, points: [{ lat: fromTitle.lat, lng: fromTitle.lng }] };
+    }
+    if (lastUserLocation && Number.isFinite(lastUserLocation.lat) && Number.isFinite(lastUserLocation.lng)) {
+      return { mode: 'gps', modeHint: '依目前定位顯示周邊同期活動', points: [{ lat: lastUserLocation.lat, lng: lastUserLocation.lng }] };
+    }
+    return { mode: 'pick_city', modeHint: '', points: [] };
+  }
+
+  async function fetchNearbyEventsPoint(lat, lng, date, dateEnd, radiusKm) {
+    const qLat = Number(lat).toFixed(3);
+    const qLng = Number(lng).toFixed(3);
+    const key = `${qLat},${qLng}|${date}|${dateEnd}|${radiusKm}`;
+    const cached = nearbyEventsCache.get(key);
+    if (cached && (Date.now() - cached.ts) < NEARBY_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const qs = new URLSearchParams({
+      lat: qLat,
+      lng: qLng,
+      date,
+      dateEnd,
+      radiusKm: String(radiusKm)
+    });
+    const res = await fetch(`${OFFICIAL_ENDPOINT}/api/events/nearby?${qs.toString()}`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(12000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || '無法取得附近活動資料');
+    nearbyEventsCache.set(key, { ts: Date.now(), data });
+    return data;
+  }
+
+  function pickClusterPoints(points, maxClusters = 3) {
+    const chosen = [];
+    for (const pt of points) {
+      const tooClose = chosen.some((c) => haversineKm(c, pt) < 2.2);
+      if (!tooClose) chosen.push(pt);
+      if (chosen.length >= maxClusters) break;
+    }
+    return chosen.length ? chosen : points.slice(0, 1);
+  }
+
+  async function ensureNearbyEventsForActiveDay(force = false) {
+    const trip = getActiveTrip();
+    const day = getActiveDay();
+    if (!trip || !day) return;
+
+    const win = getActiveDayDateWindow(trip, activeDayIndex);
+    const anchor = resolveEventsAnchor(trip, day);
+    nearbyEventsState.mode = anchor.mode;
+    nearbyEventsState.modeHint = anchor.modeHint;
+    nearbyEventsState.isUndated = win.isUndated;
+    nearbyEventsState.date = win.date;
+    nearbyEventsState.dateEnd = win.dateEnd;
+    nearbyEventsState.error = '';
+
+    if (anchor.mode === 'pick_city' || !anchor.points.length) {
+      nearbyEventsState.loading = false;
+      nearbyEventsState.events = [];
+      updateEventsSubTabBadge();
+      renderEventMarkersOnMap();
+      if (detailSubTab === 'events') renderEventsPanel();
+      return;
+    }
+
+    const reqId = ++nearbyFetchSeq;
+    nearbyEventsState.loading = true;
+    if (detailSubTab === 'events') renderEventsPanel();
+
+    try {
+      const clusters = pickClusterPoints(anchor.points, 3);
+      const results = await Promise.all(
+        clusters.map((pt) => fetchNearbyEventsPoint(pt.lat, pt.lng, win.date, win.dateEnd, nearbyEventsState.radiusKm))
+      );
+      if (reqId !== nearbyFetchSeq) return;
+
+      const dedup = new Map();
+      let outsideTw = true;
+      for (const r of results) {
+        if (r.region !== 'outside_tw') outsideTw = false;
+        for (const ev of r.events || []) {
+          if (!dedup.has(ev.id)) dedup.set(ev.id, ev);
+        }
+      }
+
+      nearbyEventsState.region = outsideTw ? 'outside_tw' : 'tw';
+      nearbyEventsState.events = [...dedup.values()];
+      nearbyEventsState.loading = false;
+      updateEventsSubTabBadge();
+      renderEventMarkersOnMap();
+      if (detailSubTab === 'events') renderEventsPanel();
+      if (detailSubTab === 'schedule') renderTimeline();
+    } catch (err) {
+      if (reqId !== nearbyFetchSeq) return;
+      nearbyEventsState.loading = false;
+      nearbyEventsState.error = err?.message || '活動資料載入失敗，請稍後重試';
+      if (detailSubTab === 'events') renderEventsPanel();
+    }
+  }
+
+  async function probeNearbyEventsAfterStopAdded(stop) {
+    const trip = getActiveTrip();
+    const day = getActiveDay();
+    if (!trip || !day || !stop) return;
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
+    if (stop.lat < 21.5 || stop.lat > 26.5 || stop.lng < 118.0 || stop.lng > 122.5) return;
+
+    const win = getActiveDayDateWindow(trip, activeDayIndex);
+    try {
+      const res = await fetchNearbyEventsPoint(stop.lat, stop.lng, win.date, win.dateEnd, 1.5);
+      const list = (res.events || []).filter((ev) => !isEventAddedInDay(ev.id, day));
+      // 同步併入當日附近活動快取列表
+      const merged = new Map(nearbyEventsState.events.map((e) => [e.id, e]));
+      for (const ev of res.events || []) merged.set(ev.id, ev);
+      nearbyEventsState.events = [...merged.values()];
+      nearbyEventsState.date = win.date;
+      nearbyEventsState.dateEnd = win.dateEnd;
+      nearbyEventsState.isUndated = win.isUndated;
+      updateEventsSubTabBadge();
+      renderEventMarkersOnMap();
+      if (detailSubTab === 'schedule') renderTimeline();
+
+      if (list.length > 0 && viewMode === 'detail' && app.page?.() === 'trips') {
+        showEventSnackbar(`「${stop.name}」附近同期有 ${list.length} 場活動`);
+      }
+    } catch {}
+  }
+
+  function showEventSnackbar(text) {
+    const bar = document.getElementById('tripsEventSnackbar');
+    const txt = document.getElementById('tripsEventSnackbarText');
+    if (!bar || !txt) return;
+    if (eventSnackbarTimer) { clearTimeout(eventSnackbarTimer); eventSnackbarTimer = null; }
+    txt.textContent = text;
+    bar.hidden = false;
+    bar.classList.remove('is-hiding');
+    requestAnimationFrame(() => bar.classList.add('is-visible'));
+    eventSnackbarTimer = setTimeout(hideEventSnackbar, 7500);
+  }
+
+  function hideEventSnackbar() {
+    const bar = document.getElementById('tripsEventSnackbar');
+    if (!bar || bar.hidden) return;
+    if (eventSnackbarTimer) { clearTimeout(eventSnackbarTimer); eventSnackbarTimer = null; }
+    bar.classList.remove('is-visible');
+    bar.classList.add('is-hiding');
+    setTimeout(() => {
+      if (!bar.classList.contains('is-visible')) {
+        bar.hidden = true;
+        bar.classList.remove('is-hiding');
+      }
+    }, 200);
+  }
+
+  function clearEventPreviewOnMap() {
+    nearbyEventsState.previewEventId = '';
+    for (const layer of eventPreviewLayers) {
+      try { map?.removeLayer(layer); } catch {}
+    }
+    eventPreviewLayers = [];
+    eventMapMarkers.forEach((m) => {
+      m.getElement()?.querySelector('.trips-event-map-pin')?.classList.remove('is-focused');
+    });
+  }
+
+  function updateEventHaloOnMap(ev) {
+    for (const layer of eventPreviewLayers) {
+      try { map?.removeLayer(layer); } catch {}
+    }
+    eventPreviewLayers = [];
+    if (!map || !window.L || !ev) return;
+    const lat = Number(ev.lat);
+    const lng = Number(ev.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const halo = window.L.circleMarker([lat, lng], {
+      radius: 17,
+      color: '#c2590e',
+      weight: 2,
+      fillColor: '#c2590e',
+      fillOpacity: 0.16,
+      interactive: false
+    }).addTo(map);
+    eventPreviewLayers.push(halo);
+  }
+
+  function renderEventMarkersOnMap() {
+    if (!map || !window.L) return;
+    for (const m of eventMapMarkers) { try { map.removeLayer(m); } catch {} }
+    eventMapMarkers = [];
+    if (!showEventPins) return;
+
+    const day = getActiveDay();
+    const unadded = nearbyEventsState.events.filter((ev) => !isEventAddedInDay(ev.id, day));
+    for (const ev of unadded.slice(0, 28)) {
+      if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lng)) continue;
+      const isFocused = nearbyEventsState.previewEventId === ev.id;
+      const icon = window.L.divIcon({
+        className: '',
+        html: `<div class="trips-event-map-pin ${isFocused ? 'is-focused' : ''}">${EVENT_PIN_ICON_SVG}</div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+      const marker = window.L.marker([ev.lat, ev.lng], { icon, zIndexOffset: isFocused ? 420 : 180 }).addTo(map);
+      marker._eventId = ev.id;
+      marker.bindPopup(`<strong>${esc(ev.title)}</strong>`);
+      marker.on('click', () => {
+        nearbyEventsState.previewEventId = ev.id;
+        eventMapMarkers.forEach((m) => {
+          const matched = m._eventId === ev.id;
+          m.getElement()?.querySelector('.trips-event-map-pin')?.classList.toggle('is-focused', matched);
+          if (typeof m.setZIndexOffset === 'function') m.setZIndexOffset(matched ? 420 : 180);
+        });
+        updateEventHaloOnMap(ev);
+        if (detailSubTab === 'events') {
+          const panel = document.getElementById('tripsPanelEvents');
+          panel?.querySelectorAll('[data-ev-browse]').forEach((el) => {
+            const isMatch = el.dataset.evBrowse === ev.id;
+            el.classList.toggle('is-event', isMatch);
+            el.classList.toggle('active', isMatch);
+          });
+          snapEventCardBelowMap(ev.id);
+        }
+      });
+      eventMapMarkers.push(marker);
+    }
+  }
+
+  function findClosestStopForEvent(ev, day = getActiveDay()) {
+    if (!day?.stops?.length) return { stop: null, idx: -1, distKm: ev.distKm || 0, walkMin: ev.walkMin || 1 };
+    let bestStop = null;
+    let bestIdx = -1;
+    let minKm = Infinity;
+    day.stops.forEach((s, i) => {
+      if (s.event?.id === ev.id) return;
+      const d = haversineKm(s, ev);
+      if (d < minKm) { minKm = d; bestStop = s; bestIdx = i; }
+    });
+    if (!bestStop) return { stop: null, idx: -1, distKm: ev.distKm || 0, walkMin: ev.walkMin || 1 };
+    const km = Math.max(0.1, +minKm.toFixed(1));
+    return { stop: bestStop, idx: bestIdx, distKm: km, walkMin: Math.max(1, Math.round(minKm * 13)) };
+  }
+
+  function previewEventOnMap(ev, opts = {}) {
+    if (!map || !window.L || !ev) return;
+    try { map.closePopup(); } catch {}
+    nearbyEventsState.previewEventId = ev.id;
+    const wasHidden = !showEventPins;
+    showEventPins = true;
+    const pinBtn = document.getElementById('tripsEventPinsBtn');
+    if (pinBtn) { pinBtn.classList.add('active'); pinBtn.setAttribute('aria-pressed', 'true'); }
+    if (wasHidden || !eventMapMarkers.length) {
+      renderEventMarkersOnMap();
+    } else {
+      eventMapMarkers.forEach((m) => {
+        const matched = m._eventId === ev.id;
+        m.getElement()?.querySelector('.trips-event-map-pin')?.classList.toggle('is-focused', matched);
+        if (typeof m.setZIndexOffset === 'function') m.setZIndexOffset(matched ? 420 : 180);
+      });
+    }
+
+    const lat = Number(ev.lat);
+    const lng = Number(ev.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    updateEventHaloOnMap(ev);
+
+    // 若活動已加入本日行程，同步高亮該站編號圖釘
+    const day = getActiveDay();
+    const matchedStop = day?.stops?.find((s) => s.event && s.event.id === ev.id);
+    if (matchedStop) {
+      activeStopId = matchedStop.id;
+      mapMarkers.forEach((m) => {
+        m.getElement()?.querySelector('.trips-num-marker')?.classList.toggle('active', m._tripStopId === activeStopId);
+      });
+    }
+
+    const doFly = () => {
+      if (nearbyEventsState.previewEventId !== ev.id || !map) return;
+      map.invalidateSize({ animate: false });
+      map.flyTo([lat, lng], 15, { duration: 0.45 });
+    };
+
+    if (opts.deferFly) {
+      // 比照行程卡片：待下方捲動與置頂地圖 portal 同步完成後再執行 flyTo，避免搬移 DOM 中斷飛行縮放
+      requestAnimationFrame(() => requestAnimationFrame(doFly));
+    } else {
+      doFly();
+    }
+  }
+
+  function buildEventSearchFallbackUrl(title, venue) {
+    const q = `${title || ''} ${venue || ''}`.trim();
+    return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+  }
+
+  function openEventDetailSheet(stopOrEvent) {
+    const isStop = Boolean(stopOrEvent?.event);
+    const ev = isStop ? stopOrEvent.event : stopOrEvent;
+    const title = isStop ? stopOrEvent.name : ev.title;
+    const addr = isStop ? stopOrEvent.addr : (ev.addr || ev.venue);
+    const venue = isStop ? '' : ev.venue;
+    const catLabel = ev.categoryLabel || '活動';
+    const dateRange = ev.startDate && ev.endDate
+      ? (ev.startDate === ev.endDate ? ev.startDate : `${ev.startDate} 至 ${ev.endDate}`)
+      : '依官方公告';
+    const hoursText = ev.hours || '依官方公告';
+    const priceText = ev.price || '依官方公告';
+    const sourceText = ev.source || '文化部藝文活動';
+    const hasOfficialUrl = Boolean(ev.sourceUrl && /^https?:\/\//i.test(ev.sourceUrl));
+    const linkUrl = hasOfficialUrl ? ev.sourceUrl : buildEventSearchFallbackUrl(title, venue || addr);
+    const linkLabel = hasOfficialUrl ? '前往官方活動頁面' : '搜尋此活動官方公告';
+
+    const titleEl = document.getElementById('tripsEventDetailTitle');
+    const bodyEl = document.getElementById('tripsEventDetailBody');
+    if (titleEl) titleEl.textContent = title;
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="trips-event-detail-card">
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">活動類別</span><span class="trips-event-detail-val">${esc(catLabel)}</span></div>
+          ${venue && venue !== addr ? `<div class="trips-event-detail-row"><span class="trips-event-detail-key">活動場館</span><span class="trips-event-detail-val">${esc(venue)}</span></div>` : ''}
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">活動地點</span><span class="trips-event-detail-val">${esc(addr || '未提供地址')}</span></div>
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">活動日期</span><span class="trips-event-detail-val">${esc(dateRange)}</span></div>
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">場次時段</span><span class="trips-event-detail-val">${esc(hoursText)}</span></div>
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">票價資訊</span><span class="trips-event-detail-val">${esc(priceText)}</span></div>
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">資料來源</span><span class="trips-event-detail-val">${esc(sourceText)}</span></div>
+        </div>
+        <p class="trips-event-disclaimer">實際開館與休館時段請以官方公告為準。</p>
+        <div class="trips-event-detail-actions">
+          <a class="trips-btn-primary trips-event-link-btn" href="${esc(linkUrl)}" target="_blank" rel="noopener noreferrer">${linkLabel}</a>
+        </div>
+      `;
+    }
+    openSheet('tripsEventDetailSheet');
+  }
+
+  function openAddEventSheet(ev) {
+    const day = getActiveDay();
+    if (!day || !ev) return;
+    const already = isEventAddedInDay(ev.id, day);
+    const rel = findClosestStopForEvent(ev, day);
+    const recIdx = day.stops.length ? Math.min(day.stops.length, (rel.idx >= 0 ? rel.idx : day.stops.length - 1) + 1) : 0;
+
+    const posOptions = [];
+    if (!day.stops.length) {
+      posOptions.push({ idx: 0, isRec: true, label: '設為本日第 1 站' });
+    } else {
+      posOptions.push({ idx: 0, isRec: false, label: '排在本日第 1 站' });
+      day.stops.forEach((s, i) => {
+        const isRec = (i + 1) === recIdx;
+        posOptions.push({
+          idx: i + 1,
+          isRec,
+          label: isRec
+            ? `推薦：接在「${i + 1}. ${s.name}」後面（距 ${rel.distKm} 公里）`
+            : `接在「${i + 1}. ${s.name}」後面${i === day.stops.length - 1 ? '（行程最後）' : ''}`
+        });
+      });
+    }
+
+    const hasOfficialUrl = Boolean(ev.sourceUrl && /^https?:\/\//i.test(ev.sourceUrl));
+    const linkUrl = hasOfficialUrl ? ev.sourceUrl : buildEventSearchFallbackUrl(ev.title, ev.venue);
+    const linkLabel = hasOfficialUrl ? '前往官方活動頁面' : '搜尋此活動官方公告';
+
+    const titleEl = document.getElementById('tripsAddEventTitle');
+    const bodyEl = document.getElementById('tripsAddEventBody');
+    if (titleEl) titleEl.textContent = ev.title;
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="trips-event-detail-card">
+          ${rel.stop ? `<div class="trips-event-detail-row"><span class="trips-event-detail-key">相對位置</span><span class="trips-event-detail-val">距第 ${rel.idx + 1} 站「${esc(rel.stop.name)}」約 ${rel.distKm} 公里（步行約 ${rel.walkMin} 分）</span></div>` : ''}
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">活動場館</span><span class="trips-event-detail-val">${esc(ev.venue || ev.addr)}</span></div>
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">日期時段</span><span class="trips-event-detail-val">${esc(ev.startDate)}${ev.endDate && ev.endDate !== ev.startDate ? ` 至 ${esc(ev.endDate)}` : ''}${ev.hours ? `（${esc(ev.hours)}）` : ''}</span></div>
+          <div class="trips-event-detail-row"><span class="trips-event-detail-key">票價資訊</span><span class="trips-event-detail-val">${esc(ev.price || '依官方公告')}</span></div>
+        </div>
+        ${already ? `
+          <div class="trips-event-already-note">此活動已安排在本日行程路線中。</div>
+          <div class="trips-event-detail-actions">
+            <a class="trips-soft-btn trips-event-link-btn" href="${esc(linkUrl)}" target="_blank" rel="noopener noreferrer">${linkLabel}</a>
+          </div>
+        ` : `
+          <label class="trips-field">插入路線順序
+            <select id="tripsAddEventPosSelect" class="trips-input">
+              ${posOptions.map((o) => `<option value="${o.idx}" ${o.isRec ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="trips-event-check-row">
+            <input type="checkbox" id="tripsAddEventSyncBooking" ${ev.price && ev.price !== '免費入場' ? 'checked' : ''} />
+            <span>同步記到旅程「預訂」分頁</span>
+          </label>
+          <p class="trips-event-disclaimer">實際開館與休館時段請以官方公告為準。</p>
+          <div class="trips-event-detail-actions">
+            <a class="trips-soft-btn trips-event-link-btn" href="${esc(linkUrl)}" target="_blank" rel="noopener noreferrer">${linkLabel}</a>
+            <button type="button" class="trips-btn-primary" id="tripsConfirmAddEventBtn">加入 ${esc(day.label)} 行程</button>
+          </div>
+        `}
+      `;
+
+      document.getElementById('tripsConfirmAddEventBtn')?.addEventListener('click', () => {
+        const liveTrip = getActiveTrip();
+        const liveDay = getActiveDay();
+        if (!liveTrip || !liveDay) return;
+        if (liveDay.stops.length >= 40) { app.toast('單日最多 40 個景點'); return; }
+        const insertIdx = Math.max(0, Math.min(liveDay.stops.length, Number(document.getElementById('tripsAddEventPosSelect')?.value ?? liveDay.stops.length)));
+        const syncBooking = Boolean(document.getElementById('tripsAddEventSyncBooking')?.checked);
+        const newStop = {
+          id: 'st-' + randomHex(6),
+          name: String(ev.title || '活動').slice(0, 120),
+          addr: String(ev.venue || ev.addr || '').slice(0, 240),
+          lat: +Number(ev.lat).toFixed(6),
+          lng: +Number(ev.lng).toFixed(6),
+          stayMin: 75,
+          note: '',
+          placeId: '',
+          updatedAt: Date.now(),
+          addedBy: getEditorProfile().name,
+          event: {
+            id: String(ev.id || '').slice(0, 64),
+            category: ev.category || 'activity',
+            categoryLabel: ev.categoryLabel || '活動',
+            startDate: ev.startDate || '',
+            endDate: ev.endDate || '',
+            hours: ev.hours || '',
+            price: ev.price || '',
+            source: ev.source || '文化部藝文活動',
+            sourceUrl: ev.sourceUrl || ''
+          }
+        };
+        liveDay.stops.splice(insertIdx, 0, newStop);
+
+        if (syncBooking) {
+          ensureTripCollections(liveTrip);
+          if (liveTrip.data.bookings.length < 60) {
+            liveTrip.data.bookings.push({
+              id: 'bk-' + randomHex(6),
+              type: 'ticket',
+              title: newStop.name,
+              code: '',
+              dateTime: `${nearbyEventsState.date}${ev.hours ? ' ' + ev.hours : ''}`.slice(0, 60),
+              location: String(ev.venue || ev.addr || '').slice(0, 200),
+              note: [ev.price, ev.sourceUrl].filter(Boolean).join(' · ').slice(0, 400),
+              updatedAt: Date.now()
+            });
+          }
+        }
+
+        activeStopId = newStop.id;
+        pendingStopMotion = { [newStop.id]: 'is-stop-pop' };
+        clearEventPreviewOnMap();
+        markTripDirtyAndScheduleSync(liveTrip);
+        closeSheet('tripsAddEventSheet');
+        renderDetailHeader();
+        updateEventsSubTabBadge();
+        computeRouteAndRender(true);
+        renderEventMarkersOnMap();
+        if (detailSubTab === 'events') renderEventsPanel();
+        app.toast(`已將「${newStop.name}」安排至第 ${insertIdx + 1} 站`);
+      });
+    }
+    openSheet('tripsAddEventSheet');
+  }
+
+  function renderEventsPanel() {
+    const panel = document.getElementById('tripsPanelEvents');
+    if (!panel) return;
+    const trip = getActiveTrip();
+    const day = getActiveDay();
+    if (!trip || !day) return;
+
+    const cats = [
+      { id: 'all', label: '全部' },
+      { id: 'exhibition', label: '展覽' },
+      { id: 'market', label: '市集' },
+      { id: 'performance', label: '表演' },
+      { id: 'activity', label: '其他' }
+    ];
+
+    const hintLines = [];
+    if (nearbyEventsState.modeHint) hintLines.push(nearbyEventsState.modeHint);
+    if (nearbyEventsState.isUndated) hintLines.push('尚未設定旅程日期，目前顯示今日起 7 天內進行中活動，設定日期後可精準篩選當日場次');
+
+    // 無景點且未偵測到縣市時：顯示縣市快選列＋目前定位按鈕（絕不空白）
+    if (nearbyEventsState.mode === 'pick_city' && !nearbyEventsState.loading) {
+      panel.innerHTML = `
+        <div class="trips-events-empty-card">
+          <div class="trips-events-empty-title">選擇地區探索同期活動</div>
+          <p class="trips-events-empty-desc">本日尚未安排景點，可先選擇縣市或使用目前位置瀏覽活動，再直接加入成為第 1 站。</p>
+          <div class="trips-events-city-grid">
+            ${TW_CITY_PRESETS.map((c) => `<button type="button" class="trips-soft-btn" data-ev-city="${esc(c.name)}">${esc(c.name)}</button>`).join('')}
+          </div>
+          <button type="button" class="trips-btn-primary trips-events-gps-btn" id="tripsEventsUseGpsBtn">使用目前位置查詢</button>
+        </div>
+      `;
+      panel.querySelectorAll('[data-ev-city]').forEach((b) => b.addEventListener('click', () => {
+        nearbyEventsState.selectedCity = b.dataset.evCity;
+        ensureNearbyEventsForActiveDay(true);
+      }));
+      document.getElementById('tripsEventsUseGpsBtn')?.addEventListener('click', () => {
+        document.getElementById('tripsLocateBtn')?.click();
+        setTimeout(() => ensureNearbyEventsForActiveDay(true), 1200);
+      });
+      notifyLayoutHeight();
+      return;
+    }
+
+    const filtered = nearbyEventsState.events
+      .filter((ev) => nearbyEventsState.category === 'all' || ev.category === nearbyEventsState.category)
+      .map((ev) => ({ ...ev, rel: findClosestStopForEvent(ev, day) }));
+
+    // 依最近行程站點分組（若無站點則統一為單一列表）
+    const groups = new Map();
+    if (day.stops.length) {
+      for (const ev of filtered) {
+        const key = ev.rel.stop ? ev.rel.stop.id : 'nearby';
+        if (!groups.has(key)) {
+          groups.set(key, {
+            idx: ev.rel.idx,
+            label: ev.rel.stop ? `${ev.rel.stop.name} 周邊` : '行程周邊',
+            items: []
+          });
+        }
+        groups.get(key).items.push(ev);
+      }
+      for (const g of groups.values()) {
+        g.items.sort((a, b) => a.rel.distKm - b.rel.distKm);
+      }
+    } else {
+      groups.set('area', { idx: -1, label: nearbyEventsState.selectedCity ? `${nearbyEventsState.selectedCity} 同期活動` : '周邊同期活動', items: filtered });
+    }
+    const sortedGroups = [...groups.values()].sort((a, b) => a.idx - b.idx);
+
+    const citySwitcherHtml = nearbyEventsState.mode === 'city'
+      ? `<div class="trips-events-city-row">${TW_CITY_PRESETS.slice(0, 8).map((c) => `<button type="button" class="trips-soft-btn ${nearbyEventsState.selectedCity === c.name ? 'is-selected' : ''}" data-ev-city="${esc(c.name)}">${esc(c.name)}</button>`).join('')}</div>`
+      : '';
+
+    let bodyContent = '';
+    if (nearbyEventsState.loading) {
+      bodyContent = `<div class="trips-hint">查詢當日同期活動中…</div>`;
+    } else if (nearbyEventsState.error) {
+      bodyContent = `<div class="trips-hint warn">${esc(nearbyEventsState.error)} <button type="button" class="trips-soft-btn" id="tripsEventsRetryBtn">重試</button></div>`;
+    } else if (nearbyEventsState.region === 'outside_tw') {
+      bodyContent = `<div class="trips-hint">目前免費藝文活動資料僅涵蓋台灣地區。</div>`;
+    } else if (!filtered.length) {
+      bodyContent = `<div class="trips-hint">此條件下查無當日進行中活動，可嘗試放寬搜尋距離或切換類別。</div>`;
+    } else {
+      bodyContent = sortedGroups.map((g) => `
+        <div class="trips-events-group">
+          <div class="trips-events-group-head">
+            ${g.idx >= 0 ? `<span class="trips-events-group-num">${g.idx + 1}</span>` : ''}
+            <span>${esc(g.label)}（${g.items.length}）</span>
+          </div>
+          ${g.items.map((ev) => {
+            const added = isEventAddedInDay(ev.id, day);
+            const isPrev = nearbyEventsState.previewEventId === ev.id;
+            return `
+              <article class="trips-stop-card trips-event-browse-card ${isPrev ? 'is-event active' : ''}" data-ev-browse="${esc(ev.id)}">
+                <div class="trips-event-browse-top">
+                  <div class="trips-event-browse-tags">
+                    <span class="trips-event-cat-pill">${esc(ev.categoryLabel || '活動')}</span>
+                    <span class="trips-event-price-text">${esc(ev.price || '依官方公告')}</span>
+                  </div>
+                </div>
+                <div class="trips-stop-name">${esc(ev.title)}</div>
+                <div class="trips-stop-addr">${esc(ev.venue || ev.addr)}${ev.hours ? ` · ${esc(ev.hours)}` : ''}</div>
+                <div class="trips-stop-footer">
+                  <div class="trips-stop-tools">
+                    <button type="button" class="trips-soft-btn" data-ev-act="detail" data-ev-id="${esc(ev.id)}">活動詳情</button>
+                  </div>
+                  ${added
+                    ? `<span class="trips-event-added-pill">已在行程中</span>`
+                    : `<button type="button" class="trips-soft-btn is-event-add" data-ev-act="add" data-ev-id="${esc(ev.id)}">加入行程</button>`}
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `).join('');
+    }
+
+    panel.innerHTML = `
+      <div class="trips-events-toolbar">
+        <div class="trips-events-filter-row">
+          ${cats.map((c) => `<button type="button" class="trips-chip-btn ${nearbyEventsState.category === c.id ? 'active' : ''}" data-ev-cat="${c.id}">${c.label}</button>`).join('')}
+        </div>
+      </div>
+      ${citySwitcherHtml}
+      ${hintLines.length ? `<div class="trips-events-hint-bar">${hintLines.map((h) => `<div>${esc(h)}</div>`).join('')}</div>` : ''}
+      <div class="trips-events-list">${bodyContent}</div>
+    `;
+
+    panel.querySelectorAll('[data-ev-cat]').forEach((b) => b.addEventListener('click', () => {
+      nearbyEventsState.category = b.dataset.evCat;
+      renderEventsPanel();
+    }));
+    panel.querySelectorAll('[data-ev-city]').forEach((b) => b.addEventListener('click', () => {
+      nearbyEventsState.selectedCity = b.dataset.evCity;
+      ensureNearbyEventsForActiveDay(true);
+    }));
+    document.getElementById('tripsEventsRetryBtn')?.addEventListener('click', () => ensureNearbyEventsForActiveDay(true));
+
+    // 點擊活動卡片本體：比照行程卡片選取高亮、置頂於地圖正下方並飛移地圖聚焦
+    panel.querySelectorAll('[data-ev-browse]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, a')) return;
+        const ev = nearbyEventsState.events.find((x) => x.id === card.dataset.evBrowse);
+        if (!ev) return;
+        nearbyEventsState.previewEventId = ev.id;
+        panel.querySelectorAll('[data-ev-browse]').forEach((el) => {
+          const isMatch = el.dataset.evBrowse === ev.id;
+          el.classList.toggle('is-event', isMatch);
+          el.classList.toggle('active', isMatch);
+        });
+        snapEventCardBelowMap(ev.id);
+        previewEventOnMap(ev, { deferFly: true });
+      });
+    });
+
+    panel.querySelectorAll('[data-ev-act]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const ev = nearbyEventsState.events.find((x) => x.id === btn.dataset.evId);
+        if (!ev) return;
+        const act = btn.dataset.evAct;
+        if (act === 'locate') {
+          previewEventOnMap(ev);
+          renderEventsPanel();
+        } else if (act === 'detail') {
+          openEventDetailSheet(ev);
+        } else if (act === 'add') {
+          previewEventOnMap(ev);
+          openAddEventSheet(ev);
+        }
+      });
+    });
+
+    notifyLayoutHeight();
+  }
+
+  document.getElementById('tripsEventPinsBtn')?.addEventListener('click', () => {
+    setShowEventPins(!showEventPins);
+  });
+
+  document.getElementById('tripsEventSnackbarViewBtn')?.addEventListener('click', () => {
+    hideEventSnackbar();
+    switchDetailSubTab('events', true);
+  });
+  document.getElementById('tripsEventSnackbarCloseBtn')?.addEventListener('click', hideEventSnackbar);
 
   // =========================================================================
   // Sheet 邏輯：建立/編輯旅程、加入旅程、搜尋景點、編輯景點、獨立邀請
@@ -3840,7 +4968,7 @@ window.installExpiryTrips = function (app) {
 
     const created = createTripObject({ title, startDate, endDate, dayCount: daysNum, cover: formSelectedCover });
     store.trips.unshift(created);
-    persistStore();
+    markTripDirtyAndScheduleSync(created);
     closeSheet('tripsFormSheet');
     openTripDetail(created.localId);
     app.toast(`已建立「${created.data.title}」`);
@@ -3850,6 +4978,9 @@ window.installExpiryTrips = function (app) {
     const trip = getTripById(editingTripLocalId);
     if (!trip) return;
     if (!confirm(`從此裝置移除「${trip.data.title}」？${trip.cloud ? '（只會離開此行程，不會刪除其他人的雲端資料）' : ''}`)) return;
+    const pendingTimer = syncTimers.get(trip.localId);
+    if (pendingTimer) { clearTimeout(pendingTimer); syncTimers.delete(trip.localId); }
+    const removedCloudId = trip.cloud?.id || '';
     store.trips = store.trips.filter((t) => t.localId !== trip.localId);
     if (store.activeTripId === trip.localId) {
       store.activeTripId = store.trips[0]?.localId || '';
@@ -3858,6 +4989,9 @@ window.installExpiryTrips = function (app) {
       closeLiveSocket();
     }
     persistStore();
+    if (removedCloudId) {
+      window.ExpiryGoogleAuth?.removeSpaceBinding?.('trip', removedCloudId);
+    }
     closeSheet('tripsFormSheet');
     backToTripsList();
     app.toast('已移除該旅程');
@@ -4112,7 +5246,7 @@ window.installExpiryTrips = function (app) {
   });
 
   // =========================================================================
-  // 行前清單（串接期效管家物品＋效期提醒＋自訂待辦／行李）
+  // 行前清單（串接花間時光物品＋效期提醒＋自訂待辦／行李）
   // =========================================================================
   let importFilter = 'all';
 
@@ -4123,7 +5257,7 @@ window.installExpiryTrips = function (app) {
       return { text: `待用・${live.categoryLabel}`, cls: 'pending' };
     }
     if (!endDate) {
-      return live ? { text: `期效管家・${live.categoryLabel}`, cls: '' } : null;
+      return live ? { text: `花間時光・${live.categoryLabel}`, cls: '' } : null;
     }
     const todayIso = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     const shortEnd = endDate.slice(5).replace('-', '/');
@@ -4151,7 +5285,7 @@ window.installExpiryTrips = function (app) {
     const itemsHtml = list.length
       ? list.map((item) => {
           const badge = evaluateLinkedExpiryBadge(trip, item, liveMap);
-          const catTag = item.category === 'linked' ? '期效管家' : item.category === 'todo' ? '行前待辦' : '行李物品';
+          const catTag = item.category === 'linked' ? '花間時光' : item.category === 'todo' ? '行前待辦' : '行李物品';
           return `
             <div class="trips-check-item ${item.checked ? 'is-checked' : ''}" data-check-id="${esc(item.id)}">
               <button type="button" class="trips-check-toggle" data-check-toggle="${esc(item.id)}" aria-label="${item.checked ? '取消勾選' : '勾選完成'}">${item.checked ? '✓' : ''}</button>
@@ -4167,7 +5301,7 @@ window.installExpiryTrips = function (app) {
             </div>
           `;
         }).join('')
-      : `<div class="trips-empty-box">還沒有行前清單。<br/>可直接新增護照、行動電源等行李，或點「<strong>從期效管家匯入</strong>」把藥品、保養品、票券一鍵加入並自動檢查效期！</div>`;
+      : `<div class="trips-empty-box">還沒有行前清單。<br/>可直接新增護照、行動電源等行李，或點「<strong>從花間時光匯入</strong>」把藥品、保養品、票券一鍵加入並自動檢查效期！</div>`;
 
     panel.innerHTML = `
       <section class="trips-checklist-header-card">
@@ -4181,7 +5315,7 @@ window.installExpiryTrips = function (app) {
           <button type="button" class="trips-btn-primary" id="tripsQuickCheckAddBtn">新增</button>
         </div>
         <div class="trips-checklist-actions">
-          <button type="button" class="trips-btn-secondary" id="tripsOpenImportItemsBtn">從期效管家匯入</button>
+          <button type="button" class="trips-btn-secondary" id="tripsOpenImportItemsBtn">從花間時光匯入</button>
           <button type="button" class="trips-btn-secondary" id="tripsAddPackingPresetBtn">加入常見必備</button>
         </div>
       </section>
@@ -4301,7 +5435,7 @@ window.installExpiryTrips = function (app) {
     });
 
     if (!filtered.length) {
-      box.innerHTML = `<div class="trips-hint" style="text-align:center;padding:18px 8px;">沒有符合條件的期效管家物品。</div>`;
+      box.innerHTML = `<div class="trips-hint" style="text-align:center;padding:18px 8px;">沒有符合條件的花間時光物品。</div>`;
       return;
     }
 
@@ -4406,14 +5540,13 @@ window.installExpiryTrips = function (app) {
           return `
             <article class="trips-booking-card" data-booking-id="${esc(bk.id)}">
               <div class="trips-booking-head">
-                <div class="trips-booking-icon" aria-hidden="true">${meta.icon}</div>
                 <div class="trips-stop-body">
                   <div class="trips-stop-title-row">
                     <div class="trips-stop-name">${esc(bk.title)}</div>
                     <span class="trips-provider-pill">${meta.label}</span>
                   </div>
                   ${bk.dateTime ? `<div class="trips-stop-addr">${esc(bk.dateTime)}</div>` : ''}
-                  ${bk.location ? `<div class="trips-stop-addr">${esc(bk.location)}</div>` : ''}
+                  ${bk.location ? `<div class="trips-stop-addr">${linkifyText(bk.location)}</div>` : ''}
                 </div>
               </div>
               ${bk.code ? `
@@ -4421,7 +5554,7 @@ window.installExpiryTrips = function (app) {
                   <span>編號：${esc(bk.code)}</span>
                   <button type="button" class="trips-soft-btn" data-copy-booking-code="${esc(bk.code)}">複製編號</button>
                 </div>` : ''}
-              ${bk.note ? `<div class="trips-stop-note">${esc(bk.note)}</div>` : ''}
+              ${bk.note ? `<div class="trips-stop-note">${linkifyText(bk.note)}</div>` : ''}
               <div class="trips-stop-footer">
                 <div class="trips-stop-tools">
                   <button type="button" class="trips-soft-btn" data-edit-booking="${esc(bk.id)}">編輯</button>
@@ -5130,7 +6263,7 @@ window.installExpiryTrips = function (app) {
     }
   }
 
-  function setMapFullscreen(nextExpanded) {
+  function setMapFullscreen(nextExpanded, immediate = false) {
     const target = Boolean(nextExpanded);
     if (target === mapExpanded) return;
     mapExpanded = target;
@@ -5153,6 +6286,7 @@ window.installExpiryTrips = function (app) {
       cancelMapPinAnim();
       const fromRect = card.getBoundingClientRect();
       resetScheduleScrollEffects(document.getElementById('tripsPanelSchedule'));
+      resetScheduleScrollEffects(document.getElementById('tripsPanelEvents'));
       slot.style.minHeight = `${Math.round(fromRect.height) || 275}px`;
       pinnedMapPortal.classList.remove('is-active');
       pinnedMapPortal.classList.add('is-instant', 'is-fullscreen');
@@ -5211,7 +6345,7 @@ window.installExpiryTrips = function (app) {
         ? { left: slotRect.left, right: slotRect.right, top: pinTop, bottom: pinTop + (slotRect.height || 275) }
         : slotRect;
 
-      if (!prefersReducedMotion() && typeof card.animate === 'function' && targetRect.width > 0) {
+      if (!immediate && !prefersReducedMotion() && typeof card.animate === 'function' && targetRect.width > 0) {
         const endClip = buildInsetClip(targetRect, 22);
         const anim = card.animate(
           [
@@ -5475,7 +6609,7 @@ window.installExpiryTrips = function (app) {
 
   window.addEventListener('app:tab-changed', (ev) => {
     const tab = ev.detail?.tab;
-    if (tab !== 'trips' && mapExpanded) setMapFullscreen(false);
+    if (tab !== 'trips' && mapExpanded) setMapFullscreen(false, true);
     if (tab === 'trips') {
       if (viewMode === 'detail' && getActiveTrip()) {
         ensureMapReady();
@@ -5488,6 +6622,10 @@ window.installExpiryTrips = function (app) {
         renderListView();
       }
     } else {
+      if (typeof window.__tripsStopDragCleanup === 'function') {
+        try { window.__tripsStopDragCleanup(); } catch {}
+        window.__tripsStopDragCleanup = null;
+      }
       if (routeDebounceTimer) { clearTimeout(routeDebounceTimer); routeDebounceTimer = null; }
       setPickMode(false);
       closeLiveSocket();
@@ -5496,7 +6634,23 @@ window.installExpiryTrips = function (app) {
   });
 
   window.addEventListener('online', () => {
-    if (app.page?.() === 'trips' && viewMode === 'detail' && getActiveTrip()?.cloud) {
+    if (!document.hidden && app.page?.() === 'trips' && viewMode === 'detail' && getActiveTrip()?.cloud) {
+      if (getActiveTrip().cloud.dirty) pushTripToCloud(getActiveTrip());
+      else pullTripFromCloud(getActiveTrip(), true);
+      connectLiveSocketIfActive();
+    }
+  });
+  window.addEventListener('offline', () => {
+    closeLiveSocket();
+  });
+  window.addEventListener('pagehide', () => {
+    closeLiveSocket();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      closeLiveSocket();
+    } else if (app.page?.() === 'trips' && viewMode === 'detail' && getActiveTrip()?.cloud && navigator.onLine) {
+      liveRetryCount = 0;
       if (getActiveTrip().cloud.dirty) pushTripToCloud(getActiveTrip());
       else pullTripFromCloud(getActiveTrip(), true);
       connectLiveSocketIfActive();
@@ -5520,13 +6674,22 @@ window.installExpiryTrips = function (app) {
   let mapScrollVel = 0;
   let lastPinHapticTs = 0;
   const PRE_DOCK_RANGE = 64;
+  const mobileMql = window.matchMedia('(max-width: 600px)');
+  let cachedAppContainer = null;
+  let cachedIosHeader = null;
   function getPinnedMapTopOffset() {
-    const appContainer = document.querySelector('.ios-app-container');
+    if (!cachedAppContainer || !cachedAppContainer.isConnected) {
+      cachedAppContainer = document.querySelector('.ios-app-container');
+    }
+    if (!cachedIosHeader || !cachedIosHeader.isConnected) {
+      cachedIosHeader = document.querySelector('.ios-header');
+    }
+    const appContainer = cachedAppContainer;
     const safeTop = appContainer ? (parseFloat(getComputedStyle(appContainer).paddingTop) || 12) : 12;
     const minTop = Math.round(Math.max(8, safeTop));
-    const header = document.querySelector('.ios-header');
+    const header = cachedIosHeader;
     if (header) {
-      const isMobile = window.matchMedia('(max-width: 600px)').matches;
+      const isMobile = mobileMql.matches;
       const isHiddenByNav = header.classList.contains('header-hidden')
         || header.dataset.navigationState === 'hidden';
       if (isHiddenByNav) return minTop;
@@ -5574,7 +6737,7 @@ window.installExpiryTrips = function (app) {
     const mapBottom = card.getBoundingClientRect().bottom;
     const enterZone = 0; // 卡片頂部實際滑入地圖下緣後才開始收合淡出，停在地圖下方時維持原色
     const exitRange = 56; // 往上滑動 56px 完成收合淡出
-    const items = panel.querySelectorAll('.trips-route-bar, .trips-stop-card, .trips-leg-row, .trips-add-next-btn');
+    const items = panel.querySelectorAll('.trips-route-bar, .trips-stop-card, .trips-leg-row, .trips-add-next-btn, .trips-events-toolbar, .trips-events-hint-bar, .trips-events-group-head');
     // 先批次讀取所有幾何位置，再批次寫入樣式，避免 120Hz 捲動時反覆觸發同步排版
     const rects = [];
     for (const el of items) {
@@ -5607,6 +6770,7 @@ window.installExpiryTrips = function (app) {
     const wasPinned = card && slot && card.parentElement !== slot;
     cancelStopAutoSnap();
     resetScheduleScrollEffects(document.getElementById('tripsPanelSchedule'));
+    resetScheduleScrollEffects(document.getElementById('tripsPanelEvents'));
     if (wasPinned) {
       cancelMapPinAnim();
       const prevRect = card.getBoundingClientRect();
@@ -5648,13 +6812,14 @@ window.installExpiryTrips = function (app) {
     if (mapExpanded || mapFullscreenAnim) return;
     const slot = document.getElementById('tripsMapStickySlot');
     const card = document.getElementById('tripsMapCard');
-    const panel = document.getElementById('tripsPanelSchedule');
+    const sharedArea = document.getElementById('tripsSharedMapArea');
     const detail = document.getElementById('tripsDetailView');
     if (!slot || !card) return;
     const isVisible = app.page?.() === 'trips'
       && viewMode === 'detail'
       && detail && detail.style.display !== 'none'
-      && panel && !panel.hidden;
+      && sharedArea && !sharedArea.hidden
+      && (detailSubTab === 'schedule' || detailSubTab === 'events');
     if (!isVisible) {
       unpinMapCard(slot, card);
       return;
@@ -5677,8 +6842,25 @@ window.installExpiryTrips = function (app) {
     const pinTop = getPinnedMapTopOffset();
     const distToPin = slotRect.top - pinTop;
 
+    const activePanel = detailSubTab === 'events'
+      ? document.getElementById('tripsPanelEvents')
+      : document.getElementById('tripsPanelSchedule');
+    const isAlreadyPinned = card.parentElement === pinnedMapPortal;
+    const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const hasNoStopsOnSchedule = detailSubTab === 'schedule' && !(getActiveDay()?.stops?.length);
+    const hasNoEventsOnEvents = detailSubTab === 'events' && !nearbyEventsState.events.length;
+    const pinThreshold = isAlreadyPinned ? 6 : 0;
+
+    // 沒有景點／活動或可捲動空間不足時維持地圖在正常排版流中，避免吸頂／解除吸頂反覆切換造成畫面抖動
+    if (hasNoStopsOnSchedule || hasNoEventsOnEvents || (!isAlreadyPinned && maxScrollY < 60)) {
+      unpinMapCard(slot, card);
+      card.style.setProperty('--map-dock-progress', '0');
+      resetScheduleScrollEffects(activePanel);
+      return;
+    }
+
     // iOS 頂部橡皮筋回彈（scrollY <= 0）時絕不誤觸吸頂
-    if (isHorizontallyCentered && curScrollY > 0 && distToPin < 0) {
+    if (isHorizontallyCentered && curScrollY > 0 && distToPin < pinThreshold) {
       const exactWidth = +Math.min(slotRect.width, maxViewportW).toFixed(2);
       const exactLeft = +Math.max(0, slotRect.left).toFixed(2);
       if (card.parentElement !== pinnedMapPortal) {
@@ -5786,7 +6968,7 @@ window.installExpiryTrips = function (app) {
           lastAppliedPinTop = pinTop;
         }
       }
-      updateScheduleScrollEffects(panel, card);
+      updateScheduleScrollEffects(activePanel, card);
     } else {
       unpinMapCard(slot, card);
       // 吸頂前 56px 預吸震區：隨捲動進度連續加深陰影，消除 0→1 突兀感
@@ -5880,7 +7062,9 @@ window.installExpiryTrips = function (app) {
       pendingSnapOnPointerUp = true;
       return;
     }
-    const panel = document.getElementById('tripsPanelSchedule');
+    const panel = detailSubTab === 'events'
+      ? document.getElementById('tripsPanelEvents')
+      : document.getElementById('tripsPanelSchedule');
     const card = document.getElementById('tripsMapCard');
     const slot = document.getElementById('tripsMapStickySlot');
     const detail = document.getElementById('tripsDetailView');
@@ -5888,6 +7072,7 @@ window.installExpiryTrips = function (app) {
     const isVisible = app.page?.() === 'trips'
       && viewMode === 'detail'
       && detail.style.display !== 'none'
+      && (detailSubTab === 'schedule' || detailSubTab === 'events')
       && !panel.hidden;
     if (!isVisible) return;
     // 僅在地圖已吸頂時啟用磁吸，並避開展開中的 Sheet 與長按拖曳排序
@@ -5972,6 +7157,7 @@ window.installExpiryTrips = function (app) {
   function handleTripWindowScroll() {
     scheduleSyncPinnedMap();
     if (isAutoSnapping) return;
+    if (app.page?.() !== 'trips' || viewMode !== 'detail') return;
     const curY = window.scrollY || 0;
     const dy = curY - lastSnapScrollY;
     if (Math.abs(dy) >= 2) {
@@ -5981,7 +7167,6 @@ window.installExpiryTrips = function (app) {
     pendingSnapOnPointerUp = false;
     // 連續滑動期間不斷重設停穩延遲，確保滑動過程完全原生流暢不卡頓
     if (stopSnapTimer) { clearTimeout(stopSnapTimer); stopSnapTimer = null; }
-    if (app.page?.() !== 'trips' || viewMode !== 'detail') return;
     if (lastSnapScrollDir > 0) {
       scheduleStopAutoSnap(STOP_SNAP_SETTLE_MS);
     }
@@ -6001,6 +7186,7 @@ window.installExpiryTrips = function (app) {
   }
 
   function handlePointerDownForSnap() {
+    if (app.page?.() !== 'trips' || viewMode !== 'detail') return;
     isPointerDown = true;
     pendingSnapOnPointerUp = false;
     cancelStopAutoSnap();
@@ -6009,6 +7195,7 @@ window.installExpiryTrips = function (app) {
   function handlePointerUpForSnap() {
     if (!isPointerDown) return;
     isPointerDown = false;
+    if (app.page?.() !== 'trips' || viewMode !== 'detail') return;
     if (pendingSnapOnPointerUp && lastSnapScrollDir > 0) {
       pendingSnapOnPointerUp = false;
       scheduleStopAutoSnap(STOP_SNAP_SETTLE_MS);
@@ -6024,6 +7211,25 @@ window.installExpiryTrips = function (app) {
       const card = document.getElementById('tripsMapCard');
       const slot = document.getElementById('tripsMapStickySlot');
       const target = panel?.querySelector(`.trips-stop-card[data-stop-id="${CSS.escape(stopId)}"]`);
+      if (!panel || !card || !target) return;
+
+      const { finalScrollY } = computeStopSnapScrollY(target, card, slot);
+      window.scrollTo({
+        top: finalScrollY,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+      });
+    });
+  }
+
+  function snapEventCardBelowMap(eventId) {
+    if (!eventId) return;
+    cancelStopAutoSnap();
+    suppressAutoSnapUntil = performance.now() + 900;
+    requestAnimationFrame(() => {
+      const panel = document.getElementById('tripsPanelEvents');
+      const card = document.getElementById('tripsMapCard');
+      const slot = document.getElementById('tripsMapStickySlot');
+      const target = panel?.querySelector(`.trips-stop-card[data-ev-browse="${CSS.escape(eventId)}"]`);
       if (!panel || !card || !target) return;
 
       const { finalScrollY } = computeStopSnapScrollY(target, card, slot);
@@ -6090,14 +7296,18 @@ window.installExpiryTrips = function (app) {
         cloud.revision = res.data.revision || 1;
         cloud.members = Array.isArray(res.data.members) ? res.data.members : [];
         const localId = 'trip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-        store.trips.unshift({
+        const restoredTrip = {
           localId,
           cloud,
           data: res.data.snapshot,
-          deletedStopIds: [],
-          deletedChecklistIds: [],
-          deletedBookingIds: []
-        });
+          deletedStopIds: {},
+          deletedChecklistIds: {},
+          deletedBookingIds: {},
+          deletedDayIds: {}
+        };
+        if (restoredTrip.data && !restoredTrip.data.cover) restoredTrip.data.cover = 'preset:mountain';
+        ensureTripCollections(restoredTrip);
+        store.trips.unshift(restoredTrip);
         restored++;
       } catch {}
     }
@@ -6114,6 +7324,13 @@ window.installExpiryTrips = function (app) {
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.trips)) {
+        for (const t of parsed.trips) {
+          if (t?.data && !t.data.cover) t.data.cover = 'preset:mountain';
+          if (t) {
+            t.deletedDayIds = t.deletedDayIds || {};
+            ensureTripCollections(t);
+          }
+        }
         store = parsed;
         renderCurrentView(false);
       }
@@ -6135,6 +7352,7 @@ window.installExpiryTrips = function (app) {
     buildExportTextItinerary,
     localizeTransitLineName,
     decodePolyline,
+    syncLocalTripsToCloud,
     restoreTripSpacesFromAccount,
     reloadFromStorage
   };

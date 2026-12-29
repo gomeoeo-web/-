@@ -1,4 +1,4 @@
-/* 期效管家: 每日成長樹苗（逐日可視變化、18 種接近寫實植物插畫、花語圖鑑與生活小箋引擎，零懲罰） */
+/* 花間時光: 每日成長樹苗（逐日可視變化、18 種接近寫實植物插畫、花語圖鑑與生活小箋引擎，零懲罰） */
 (function (root) {
   'use strict';
 
@@ -216,7 +216,7 @@
       perch: { x: 68, y: 18 },
       greeting: '展開泛著微藍光澤的翅膀停駐片刻，替你的植物多帶來一天生機。',
       intro: '翅面在側光下閃著溫潤琉璃藍的小型蝴蝶，飛行姿態輕盈從容，常於午後微風裡造訪盛開的花叢。',
-      unlockHint: '午後打開期效管家時較容易與它不期而遇'
+      unlockHint: '午後打開花間時光時較容易與它不期而遇'
     },
     {
       id: 'white_eye', name: '枝頭綠繡眼', rarity: 'common', rarityLabel: '常見訪客',
@@ -232,7 +232,7 @@
       perch: { x: 66, y: 42 },
       greeting: '提著一盞微暖黃綠小燈繞著枝葉盤旋，陪你把今晚整理妥當。',
       intro: '只在潔淨靜謐環境裡現身的夜間小燈籠，柔和的微光不刺眼，像在提醒你放慢腳步、安心休息。',
-      unlockHint: '傍晚或夜間打開期效管家時有機會遇見它'
+      unlockHint: '傍晚或夜間打開花間時光時有機會遇見它'
     },
     {
       id: 'tree_frog', name: '翡翠小樹蛙', rarity: 'uncommon', rarityLabel: '偶遇訪客',
@@ -280,7 +280,7 @@
       perch: { x: 78, y: 64 },
       greeting: '閃耀寶藍羽翼與雪白背羽輕輕點頭，帶來平靜好運與一天額外成長。',
       intro: '台灣特有種雉科鳥類，雄鳥擁有寶藍色胸腹與醒目的紅臉雪背，總在安靜柔和的午後悄然現身。',
-      unlockHint: '午後打開期效管家且維持零過期，機率大幅提升'
+      unlockHint: '午後打開花間時光且維持零過期，機率大幅提升'
     },
     {
       id: 'taiwan_barbet', name: '五色鳥', rarity: 'common', rarityLabel: '常見訪客',
@@ -312,7 +312,7 @@
       perch: { x: 80, y: 66 },
       greeting: '溫柔眨著黑亮大眼輕輕「咪」了一聲，送上來自草原的安寧祝福與一天成長。',
       intro: '台灣特有亞種，身披溫潤白色梅花斑點的小鹿，性情溫馴優雅，是許多人心中最親切的寶島精靈。',
-      unlockHint: '傍晚或夜間打開期效管家且清單零過期時有機會遇見'
+      unlockHint: '傍晚或夜間打開花間時光且清單零過期時有機會遇見'
     },
     {
       id: 'taiwan_bear', name: '台灣黑熊', rarity: 'rare', rarityLabel: '稀有訪客',
@@ -2737,11 +2737,7 @@
     const hour = now.getHours();
     const timeBand = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
 
-    // 以日期與植物進度決定當日訪客（穩定不閃爍；澆水或零過期會提升現身與稀有度）
-    const roll = hashSeed(`visitor_${todayStr}_${state.speciesIndex}_${state.days}`) % 100;
-    const appearThreshold = (watered || care.zeroExpired || care.usedTodayCount > 0) ? 94 : 80;
-    if (roll >= appearThreshold && !greeted) return null;
-
+    // 每日穩定安排一位花間訪客來訪（澆水、零過期或惜物照料會提升稀有訪客機率）
     const careBoost = care.zeroExpired || (watered && state.totalWatered >= 3) || care.usedTodayCount > 0 || state.sunlightCareDate === todayStr;
     const rareRoll = hashSeed(`rare_${todayStr}_${care.zeroExpired ? 1 : 0}_${watered ? 1 : 0}_${state.sunlightCareDate === todayStr ? 1 : 0}`) % 100;
     const sunlightBonus = state.sunlightCareDate === todayStr ? 14 : 0;
