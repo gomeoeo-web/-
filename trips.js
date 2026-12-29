@@ -227,6 +227,80 @@ window.installExpiryTrips = function (app) {
     return `${m}/${d}`;
   }
 
+  function getTripEffectiveEndDate(tripOrData) {
+    const data = tripOrData?.data || tripOrData;
+    if (!data) return '';
+    if (data.endDate && /^\d{4}-\d{2}-\d{2}$/.test(data.endDate)) return data.endDate;
+    if (data.startDate && /^\d{4}-\d{2}-\d{2}$/.test(data.startDate)) {
+      const daysCount = Math.max(1, (data.days || []).length);
+      return addDaysIso(data.startDate, daysCount - 1);
+    }
+    return '';
+  }
+
+  function isTripEnded(tripOrData) {
+    const endIso = getTripEffectiveEndDate(tripOrData);
+    return Boolean(endIso && endIso < getLocalTodayIso());
+  }
+
+  function duplicateTripAsNew(localId) {
+    const src = getTripById(localId);
+    if (!src?.data) return null;
+    ensureTripCollections(src);
+    const now = Date.now();
+    const baseTitle = String(src.data.title || '旅遊行程').replace(/（副本）$/, '').trim() || '旅遊行程';
+    const nextTitle = `${baseTitle}（副本）`.slice(0, 80);
+    const clonedDays = (src.data.days || []).map((d, dIdx) => ({
+      id: `day-${now.toString(36)}-${dIdx + 1}-${randomHex(2)}`,
+      label: d.label || `Day ${dIdx + 1}`,
+      startTime: d.startTime || '09:30',
+      travelMode: d.travelMode || src.data.travelMode || 'driving',
+      stops: (d.stops || []).map((st) => ({
+        ...st,
+        id: 'st-' + randomHex(6),
+        updatedAt: now,
+        ...(st.event ? { event: { ...st.event } } : {})
+      }))
+    }));
+    const clonedChecklist = (src.data.checklist || []).map((ck) => ({
+      ...ck,
+      id: 'ck-' + randomHex(6),
+      checked: false,
+      updatedAt: now
+    }));
+    const clonedBookings = (src.data.bookings || []).map((bk) => ({
+      ...bk,
+      id: 'bk-' + randomHex(6),
+      updatedAt: now
+    }));
+    const clone = {
+      localId: 'trip-' + randomHex(8),
+      data: {
+        schemaVersion: 1,
+        title: nextTitle,
+        startDate: '',
+        endDate: '',
+        cover: src.data.cover || 'preset:mountain',
+        travelMode: src.data.travelMode || 'driving',
+        updatedAt: now,
+        days: clonedDays.length ? clonedDays : [{
+          id: `day-${now.toString(36)}-1`,
+          label: 'Day 1',
+          startTime: '09:30',
+          travelMode: src.data.travelMode || 'driving',
+          stops: []
+        }],
+        checklist: clonedChecklist,
+        bookings: clonedBookings
+      },
+      cloud: null
+    };
+    ensureTripCollections(clone);
+    store.trips.unshift(clone);
+    persistStore();
+    return clone;
+  }
+
   function hexToBase64Url(hex) {
     const bytes = new Uint8Array(hex.length / 2);
     for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
@@ -384,6 +458,7 @@ window.installExpiryTrips = function (app) {
 
   let store = loadStore();
   let viewMode = 'list'; // 'list'（我的旅程總覽） | 'detail'（點進編輯詳情）
+  let endedSectionExpanded = false;
   let detailSubTab = 'schedule'; // 'schedule' | 'checklist' | 'bookings'
   let activeDayIndex = 0;
   let activeStopId = null;
@@ -723,7 +798,11 @@ window.installExpiryTrips = function (app) {
     if (!dot || !text || !trip) return;
     dot.className = 'trips-sync-dot';
     if (!trip.cloud) {
-      text.textContent = '僅存本機・點右上邀請即可共享';
+      text.textContent = isTripEnded(trip) ? '僅存本機・已結束' : '僅存本機・點右上邀請即可共享';
+      return;
+    }
+    if (isTripEnded(trip)) {
+      text.textContent = '已結束・點開時同步';
       return;
     }
     if (syncState === 'syncing') { dot.classList.add('syncing'); text.textContent = '同步中…'; }
@@ -756,7 +835,7 @@ window.installExpiryTrips = function (app) {
   let liveRetryCount = 0;
   function connectLiveSocketIfActive() {
     const trip = getActiveTrip();
-    if (document.hidden || app.page?.() !== 'trips' || viewMode !== 'detail' || !trip?.cloud || !navigator.onLine) {
+    if (document.hidden || app.page?.() !== 'trips' || viewMode !== 'detail' || !trip?.cloud || isTripEnded(trip) || !navigator.onLine) {
       closeLiveSocket();
       return;
     }
@@ -2157,6 +2236,7 @@ window.installExpiryTrips = function (app) {
           <button type="button" class="trips-chip-btn" id="tripsExportTextBtn" title="複製文字行程表貼到 LINE">複製行程</button>
           <button type="button" class="trips-chip-btn" id="tripsDetailEditMetaBtn">設定</button>
           <button type="button" class="trips-invite-btn" id="tripsInviteBtn">邀請夥伴</button>
+          <button type="button" class="trips-invite-btn" id="tripsDetailDuplicateBtn" hidden>複製為新行程</button>
         </div>
       </div>
 
@@ -2164,7 +2244,10 @@ window.installExpiryTrips = function (app) {
         <div class="trips-weather-bg" id="tripsDetailWeatherBg" aria-hidden="true"></div>
         <div class="trips-cover-circle" id="tripsDetailCover"></div>
         <div class="trips-heading-info">
-          <h2 class="trips-heading-title" id="tripsActiveTitle">週末小旅行</h2>
+          <div class="trips-heading-title-row">
+            <h2 class="trips-heading-title" id="tripsActiveTitle">週末小旅行</h2>
+            <span class="trips-ended-badge" id="tripsDetailEndedBadge" hidden>已結束</span>
+          </div>
           <p class="trips-heading-copy" id="tripsDetailDates">共 2 天・日期未定</p>
           <div class="trips-weather-line" id="tripsDetailWeatherLine" hidden></div>
           <div class="trips-meta-row">
@@ -2175,10 +2258,10 @@ window.installExpiryTrips = function (app) {
       </section>
 
       <div class="trips-subtabs" id="tripsSubTabs" role="tablist" aria-label="旅程功能分頁">
-        <button type="button" class="trips-subtab-btn active" data-subtab="schedule">行程</button>
-        <button type="button" class="trips-subtab-btn" data-subtab="events">活動 <span class="trips-subtab-badge" id="tripsEventsBadge">0</span></button>
-        <button type="button" class="trips-subtab-btn" data-subtab="checklist">清單 <span class="trips-subtab-badge" id="tripsChecklistBadge">0</span></button>
-        <button type="button" class="trips-subtab-btn" data-subtab="bookings">預訂 <span class="trips-subtab-badge" id="tripsBookingsBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn active" data-subtab="schedule"><span class="trips-subtab-label">行程</span><span class="trips-subtab-badge" id="tripsScheduleBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn" data-subtab="events"><span class="trips-subtab-label">活動</span><span class="trips-subtab-badge" id="tripsEventsBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn" data-subtab="checklist"><span class="trips-subtab-label">清單</span><span class="trips-subtab-badge" id="tripsChecklistBadge">0</span></button>
+        <button type="button" class="trips-subtab-btn" data-subtab="bookings"><span class="trips-subtab-label">預訂</span><span class="trips-subtab-badge" id="tripsBookingsBadge">0</span></button>
       </div>
 
       <div class="trips-shared-map-area" id="tripsSharedMapArea">
@@ -2261,6 +2344,12 @@ window.installExpiryTrips = function (app) {
           <h3 id="tripsFormTitle">新增旅程</h3>
           <button type="button" class="trips-soft-btn" data-close-sheet="tripsFormSheet">關閉</button>
         </div>
+        <div class="trips-form-ended-box" id="tripsFormEndedBox" hidden>
+          <div class="trips-form-ended-title" id="tripsFormEndedTitle"></div>
+          <div class="trips-form-ended-meta" id="tripsFormEndedMeta"></div>
+          <p class="trips-form-ended-note">此旅程已結束，無法編輯內容。你可以將它複製為新行程繼續規劃。</p>
+        </div>
+        <div id="tripsFormEditFields" style="display:flex;flex-direction:column;gap:10px;">
         <label class="trips-field">旅程名稱
           <input type="text" id="tripsFormNameInput" class="trips-input" maxlength="80" placeholder="例：南投市 5日遊、京都賞楓自由行" />
         </label>
@@ -2294,12 +2383,13 @@ window.installExpiryTrips = function (app) {
             <span id="tripsCoverUploadStatus" class="upload-status-text" hidden>上傳中…</span>
           </div>
         </div>
-        <div class="trips-input-row" style="justify-content:space-between;margin-top:4px;">
+        </div>
+        <div class="trips-form-actions" id="tripsFormActions">
           <button type="button" class="trips-btn-danger" id="tripsFormDeleteBtn" hidden>刪除此旅程</button>
-          <div class="trips-input-row" style="margin-left:auto;">
-            <button type="button" class="trips-btn-secondary" data-close-sheet="tripsFormSheet">取消</button>
-            <button type="button" class="trips-btn-primary" id="tripsFormSaveBtn">建立並開始排程</button>
-          </div>
+          <span class="trips-form-actions-spacer" aria-hidden="true"></span>
+          <button type="button" class="trips-btn-secondary" id="tripsFormDuplicateBtn" hidden>複製為新行程</button>
+          <button type="button" class="trips-btn-secondary" data-close-sheet="tripsFormSheet">取消</button>
+          <button type="button" class="trips-btn-primary" id="tripsFormSaveBtn">建立並開始排程</button>
         </div>
       </div>
     </div>
@@ -2834,7 +2924,12 @@ window.installExpiryTrips = function (app) {
   });
 
   function setPickMode(next) {
-    pickOnMapMode = typeof next === 'boolean' ? next : !pickOnMapMode;
+    const nextVal = typeof next === 'boolean' ? next : !pickOnMapMode;
+    if (nextVal && isTripEnded(getActiveTrip())) {
+      pickOnMapMode = false;
+    } else {
+      pickOnMapMode = nextVal;
+    }
     document.getElementById('tripsPickMapBtn')?.classList.toggle('active', pickOnMapMode);
     const banner = document.getElementById('tripsPickBanner');
     if (banner) banner.hidden = !pickOnMapMode;
@@ -2844,6 +2939,11 @@ window.installExpiryTrips = function (app) {
   function updateSubTabBadges(trip = getActiveTrip()) {
     if (!trip) return;
     ensureTripCollections(trip);
+    const scBadge = document.getElementById('tripsScheduleBadge');
+    if (scBadge) {
+      const stopCount = (trip.data.days || []).reduce((acc, d) => acc + (d.stops || []).length, 0);
+      scBadge.textContent = String(stopCount);
+    }
     const ck = trip.data.checklist || [];
     const bk = trip.data.bookings || [];
     const ckBadge = document.getElementById('tripsChecklistBadge');
@@ -2857,6 +2957,7 @@ window.installExpiryTrips = function (app) {
 
   function switchDetailSubTab(tab, animate = true) {
     if (!['schedule', 'events', 'checklist', 'bookings'].includes(tab)) tab = 'schedule';
+    if (tab === 'events' && isTripEnded(getActiveTrip())) tab = 'schedule';
     detailSubTab = tab;
     clearConfirmDelete();
     document.querySelectorAll('#tripsSubTabs [data-subtab]').forEach((btn) => {
@@ -2931,7 +3032,8 @@ window.installExpiryTrips = function (app) {
     setTimeout(() => { map?.invalidateSize({ animate: false, pan: false }); renderMarkers(true); renderEventMarkersOnMap(); notifyLayoutHeight(); }, 180);
     if (target.cloud) {
       pullTripFromCloud(target, true);
-      connectLiveSocketIfActive();
+      if (isTripEnded(target)) closeLiveSocket();
+      else connectLiveSocketIfActive();
     } else {
       closeLiveSocket();
     }
@@ -2996,7 +3098,15 @@ window.installExpiryTrips = function (app) {
     const myProfile = getEditorProfile();
     const shouldAnimate = animateListCardsOnce && !prefersReducedMotion();
     animateListCardsOnce = false;
-    listEl.innerHTML = store.trips.map((trip, idx) => {
+
+    const activeTrips = [];
+    const endedTrips = [];
+    for (const trip of store.trips) {
+      if (isTripEnded(trip)) endedTrips.push(trip);
+      else activeTrips.push(trip);
+    }
+
+    const renderTripCardHtml = (trip, idx, ended) => {
       const members = trip.cloud?.members?.length
         ? trip.cloud.members
         : [{ name: myProfile.name, avatar: myProfile.avatar, isOwner: true }];
@@ -3005,26 +3115,61 @@ window.installExpiryTrips = function (app) {
       const dateLine = formatTripDateRange(trip.data);
       const stopCount = (trip.data.days || []).reduce((acc, d) => acc + (d.stops || []).length, 0);
       const delayMs = Math.min(idx * 35, 175);
+      const inviteBtnHtml = ended ? '' : `
+              <button type="button" class="trips-inline-invite-btn" data-invite-trip="${esc(trip.localId)}" title="邀請旅伴加入此行程" aria-label="邀請旅伴">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="17" y1="11" x2="23" y2="11"/></svg>
+              </button>`;
 
       return `
-        <article class="trips-list-card ${shouldAnimate ? 'is-entering' : ''}" style="--stagger-delay:${delayMs}ms;" data-open-trip="${esc(trip.localId)}">
+        <article class="trips-list-card ${ended ? 'is-ended' : ''} ${shouldAnimate ? 'is-entering' : ''}" style="--stagger-delay:${delayMs}ms;" data-open-trip="${esc(trip.localId)}">
           <div class="trips-weather-bg" aria-hidden="true"></div>
           <div class="trips-cover-circle">${renderCoverHtml(trip.data.cover)}</div>
           <div class="trips-list-card-body">
-            <div class="trips-list-card-title">${esc(trip.data.title)}</div>
+            <div class="trips-list-card-title-row">
+              <div class="trips-list-card-title">${esc(trip.data.title)}</div>
+              ${ended ? '<span class="trips-ended-badge">已結束</span>' : ''}
+            </div>
             <div class="trips-list-card-dates">${esc(dateLine)}${stopCount ? ` · ${stopCount} 個景點` : ''}</div>
             <div class="trips-weather-line" data-trip-weather-line hidden></div>
             <div class="trips-list-avatars-row">
-              ${avatarsHtml}
-              <button type="button" class="trips-inline-invite-btn" data-invite-trip="${esc(trip.localId)}" title="邀請旅伴加入此行程" aria-label="邀請旅伴">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="17" y1="11" x2="23" y2="11"/></svg>
-              </button>
+              ${avatarsHtml}${inviteBtnHtml}
             </div>
           </div>
-          <button type="button" class="trips-card-more-btn" data-edit-trip="${esc(trip.localId)}" title="編輯或管理旅程" aria-label="編輯旅程">•••</button>
         </article>
       `;
-    }).join('');
+    };
+
+    const activeHtml = activeTrips.length
+      ? activeTrips.map((trip, idx) => renderTripCardHtml(trip, idx, false)).join('')
+      : `<div class="trips-ended-empty-active">目前沒有進行中或即將出發的旅程</div>`;
+
+    const endedSectionHtml = endedTrips.length ? `
+      <section class="trips-ended-section" id="tripsEndedSection">
+        <button type="button" class="trips-ended-toggle" id="tripsEndedToggleBtn" aria-expanded="${endedSectionExpanded ? 'true' : 'false'}">
+          <span class="trips-ended-toggle-left">
+            <span>已結束的旅程</span>
+            <span class="trips-ended-count">${endedTrips.length}</span>
+          </span>
+          <svg class="trips-ended-chevron ${endedSectionExpanded ? 'is-open' : ''}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="trips-ended-list" id="tripsEndedList" ${endedSectionExpanded ? '' : 'hidden'}>
+          ${endedTrips.map((trip, idx) => renderTripCardHtml(trip, idx, true)).join('')}
+        </div>
+      </section>
+    ` : '';
+
+    listEl.innerHTML = activeHtml + endedSectionHtml;
+
+    listEl.querySelector('#tripsEndedToggleBtn')?.addEventListener('click', () => {
+      endedSectionExpanded = !endedSectionExpanded;
+      const endedList = listEl.querySelector('#tripsEndedList');
+      const toggleBtn = listEl.querySelector('#tripsEndedToggleBtn');
+      const chev = toggleBtn?.querySelector('.trips-ended-chevron');
+      if (endedList) endedList.hidden = !endedSectionExpanded;
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', endedSectionExpanded ? 'true' : 'false');
+      if (chev) chev.classList.toggle('is-open', endedSectionExpanded);
+      notifyLayoutHeight();
+    });
 
     listEl.querySelectorAll('[data-open-trip]').forEach((card) => {
       const tObj = store.trips.find((t) => t.localId === card.dataset.openTrip);
@@ -3039,8 +3184,60 @@ window.installExpiryTrips = function (app) {
     });
 
     listEl.querySelectorAll('[data-open-trip]').forEach((card) => {
+      let pressTimer = null;
+      let startX = 0;
+      let startY = 0;
+      let activePointerId = null;
+
+      const cancelPress = () => {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+        activePointerId = null;
+        card.classList.remove('is-long-pressing');
+      };
+
+      card.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('[data-invite-trip]')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        cancelPress();
+        activePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        delete card.dataset.longPressFired;
+        card.classList.add('is-long-pressing');
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          activePointerId = null;
+          card.classList.remove('is-long-pressing');
+          card.dataset.longPressFired = '1';
+          try { navigator.vibrate?.(12); } catch {}
+          openTripFormSheet(card.dataset.openTrip);
+        }, 460);
+      });
+
+      card.addEventListener('pointermove', (e) => {
+        if (pressTimer && e.pointerId === activePointerId) {
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+            cancelPress();
+          }
+        }
+      });
+
+      card.addEventListener('pointerup', cancelPress);
+      card.addEventListener('pointercancel', cancelPress);
+      card.addEventListener('pointerleave', cancelPress);
+      card.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('[data-invite-trip]')) return;
+        e.preventDefault();
+      });
+
       card.addEventListener('click', (e) => {
-        if (e.target.closest('[data-invite-trip], [data-edit-trip]')) return;
+        if (card.dataset.longPressFired === '1') {
+          delete card.dataset.longPressFired;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (e.target.closest('[data-invite-trip]')) return;
         openTripDetail(card.dataset.openTrip);
       });
     });
@@ -3049,13 +3246,6 @@ window.installExpiryTrips = function (app) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         openInviteSheetForTrip(btn.dataset.inviteTrip);
-      });
-    });
-
-    listEl.querySelectorAll('[data-edit-trip]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openTripFormSheet(btn.dataset.editTrip);
       });
     });
 
@@ -3198,15 +3388,44 @@ window.installExpiryTrips = function (app) {
       }
     }
 
+    const ended = isTripEnded(trip);
+    const detailView = document.getElementById('tripsDetailView');
+    if (detailView) detailView.classList.toggle('is-trip-ended', ended);
+    const endedBadge = document.getElementById('tripsDetailEndedBadge');
+    if (endedBadge) endedBadge.hidden = !ended;
+    const editMetaBtn = document.getElementById('tripsDetailEditMetaBtn');
+    if (editMetaBtn) editMetaBtn.hidden = ended;
+    const inviteBtn = document.getElementById('tripsInviteBtn');
+    if (inviteBtn) inviteBtn.hidden = ended;
+    const dupBtn = document.getElementById('tripsDetailDuplicateBtn');
+    if (dupBtn) dupBtn.hidden = !ended;
+    const dayFixedActions = document.querySelector('#tripsDayBar .trips-day-fixed-actions');
+    if (dayFixedActions) dayFixedActions.hidden = ended;
+    const pickMapBtn = document.getElementById('tripsPickMapBtn');
+    if (pickMapBtn) pickMapBtn.hidden = ended;
+    const eventPinsBtn = document.getElementById('tripsEventPinsBtn');
+    if (eventPinsBtn) eventPinsBtn.hidden = ended;
+    const eventsSubTabBtn = document.querySelector('#tripsSubTabs [data-subtab="events"]');
+    if (eventsSubTabBtn) eventsSubTabBtn.hidden = ended;
+    if (ended) {
+      setPickMode(false);
+      setShowEventPins(false);
+      if (detailSubTab === 'events') switchDetailSubTab('schedule', false);
+    }
+
     const addDayBtn = document.getElementById('tripsAddDayBtn');
-    if (addDayBtn) addDayBtn.disabled = trip.data.days.length >= 30;
+    if (addDayBtn) addDayBtn.disabled = ended || trip.data.days.length >= 30;
 
     const mode = getDayTravelMode(trip, getActiveDay());
     document.querySelectorAll('#tripsModeSeg [data-trip-mode]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tripMode === mode);
+      btn.disabled = ended;
     });
     const timeInput = document.getElementById('tripsStartTimeInput');
-    if (timeInput) timeInput.value = getActiveDay()?.startTime || '09:30';
+    if (timeInput) {
+      timeInput.value = getActiveDay()?.startTime || '09:30';
+      timeInput.disabled = ended;
+    }
     updateSubTabBadges(trip);
     updateSyncBadge();
   }
@@ -3216,9 +3435,12 @@ window.installExpiryTrips = function (app) {
     const day = getActiveDay();
     const wrap = document.getElementById('tripsTimeline');
     if (!wrap || !trip || !day) return;
+    const ended = isTripEnded(trip);
 
     if (!day.stops.length) {
-      wrap.innerHTML = `
+      wrap.innerHTML = ended
+        ? `<div class="trips-empty-box"><strong>${esc(day.label)}</strong> 沒有安排景點。</div>`
+        : `
         <div class="trips-empty-box">
           <strong>${esc(day.label)}</strong> 還沒有安排景點。<br/>
           可直接搜尋地點、貼上 Google 地圖連結，或點地圖「點地圖」標記！
@@ -3228,7 +3450,7 @@ window.installExpiryTrips = function (app) {
         triggerTransientClass(wrap, pendingDayMotion, 240);
         pendingDayMotion = '';
       }
-      wrap.querySelector('#tripsEmptyAddBtn')?.addEventListener('click', () => openSearchSheet());
+      if (!ended) wrap.querySelector('#tripsEmptyAddBtn')?.addEventListener('click', () => openSearchSheet());
       notifyLayoutHeight();
       return;
     }
@@ -3277,10 +3499,10 @@ window.installExpiryTrips = function (app) {
           </div>
           ${stop.note ? `<div class="trips-stop-note">${linkifyText(stop.note)}</div>` : ''}
           <div class="trips-stop-footer">
-            <div class="trips-stop-tools">
+            ${ended ? '' : `<div class="trips-stop-tools">
               <button type="button" class="trips-soft-btn" data-stop-act="edit" data-idx="${idx}" data-stop-id="${esc(stop.id)}">編輯</button>
               <button type="button" class="trips-soft-btn danger ${confirmDeleteStopId === stop.id ? 'confirm-active' : ''}" data-stop-act="del" data-idx="${idx}" data-stop-id="${esc(stop.id)}">${confirmDeleteStopId === stop.id ? '確定刪除？' : '刪除'}</button>
-            </div>
+            </div>`}
             <div class="trips-stop-right-tools">
               ${isEventStop ? `<button type="button" class="trips-soft-btn is-event-detail" data-stop-act="event-detail" data-idx="${idx}" data-stop-id="${esc(stop.id)}">活動詳情</button>` : ''}
               <a class="trips-soft-btn gmap" href="${buildSingleStopNavUrl(stop, mode, getNavAppPref() === 'apple' ? 'apple' : 'google')}" target="_blank" rel="noopener noreferrer" data-stop-nav="1" data-stop-id="${esc(stop.id)}">${isEventStop ? '導航 ↗' : '導航至景點 ↗'}</a>
@@ -3335,14 +3557,14 @@ window.installExpiryTrips = function (app) {
       }
     });
 
-    html += `<button type="button" class="trips-add-next-btn" id="tripsAddNextStopBtn">＋ 新增下一站</button>`;
+    if (!ended) html += `<button type="button" class="trips-add-next-btn" id="tripsAddNextStopBtn">＋ 新增下一站</button>`;
     wrap.innerHTML = html;
     if (pendingDayMotion) {
       triggerTransientClass(wrap, pendingDayMotion, 240);
       pendingDayMotion = '';
     }
 
-    document.getElementById('tripsAddNextStopBtn')?.addEventListener('click', () => openSearchSheet());
+    if (!ended) document.getElementById('tripsAddNextStopBtn')?.addEventListener('click', () => openSearchSheet());
 
     const syncLegAndChipSelection = () => {
       wrap.querySelectorAll('.trips-leg-row[data-leg-idx]').forEach((el) => {
@@ -3986,6 +4208,15 @@ window.installExpiryTrips = function (app) {
     const trip = getActiveTrip();
     const day = getActiveDay();
     if (!trip || !day) return;
+    if (isTripEnded(trip)) {
+      nearbyEventsState.events = [];
+      nearbyEventsState.loading = false;
+      clearEventPreviewOnMap();
+      renderEventMarkersOnMap();
+      const evBadge = document.getElementById('tripsEventsBadge');
+      if (evBadge) evBadge.textContent = '0';
+      return;
+    }
 
     const win = getActiveDayDateWindow(trip, activeDayIndex);
     const anchor = resolveEventsAnchor(trip, day);
@@ -4276,8 +4507,13 @@ window.installExpiryTrips = function (app) {
   }
 
   function openAddEventSheet(ev) {
+    const trip = getActiveTrip();
     const day = getActiveDay();
-    if (!day || !ev) return;
+    if (!trip || !day || !ev) return;
+    if (isTripEnded(trip)) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
+    }
     const already = isEventAddedInDay(ev.id, day);
     const rel = findClosestStopForEvent(ev, day);
     const recIdx = day.stops.length ? Math.min(day.stops.length, (rel.idx >= 0 ? rel.idx : day.stops.length - 1) + 1) : 0;
@@ -4509,7 +4745,7 @@ window.installExpiryTrips = function (app) {
                   </div>
                   ${added
                     ? `<span class="trips-event-added-pill">已在行程中</span>`
-                    : `<button type="button" class="trips-soft-btn is-event-add" data-ev-act="add" data-ev-id="${esc(ev.id)}">加入行程</button>`}
+                    : (isTripEnded(trip) ? '' : `<button type="button" class="trips-soft-btn is-event-add" data-ev-act="add" data-ev-id="${esc(ev.id)}">加入行程</button>`)}
                 </div>
               </article>
             `;
@@ -4617,19 +4853,48 @@ window.installExpiryTrips = function (app) {
   function openTripFormSheet(localId = '') {
     editingTripLocalId = localId;
     const existing = localId ? getTripById(localId) : null;
-    document.getElementById('tripsFormTitle').textContent = existing ? '編輯旅程設定' : '新增旅程';
-    document.getElementById('tripsFormNameInput').value = existing ? existing.data.title : '';
-    document.getElementById('tripsFormStartInput').value = existing ? (existing.data.startDate || '') : '';
-    document.getElementById('tripsFormEndInput').value = existing ? (existing.data.endDate || '') : '';
-    updateFormDateTriggerUI();
-    document.getElementById('tripsFormDaysInput').value = String(existing ? existing.data.days.length : 2);
-    document.getElementById('tripsFormSaveBtn').textContent = existing ? '儲存設定' : '建立並開始排程';
-    document.getElementById('tripsFormDeleteBtn').hidden = !existing;
-    document.getElementById('tripsCoverFileInput').value = '';
-    formSelectedCover = existing ? (existing.data.cover || 'preset:mountain') : ('preset:' + PRESET_KEYS[store.trips.length % PRESET_KEYS.length]);
-    renderCoverPicker();
+    const ended = Boolean(existing && isTripEnded(existing));
+    const editFields = document.getElementById('tripsFormEditFields');
+    const endedBox = document.getElementById('tripsFormEndedBox');
+    const saveBtn = document.getElementById('tripsFormSaveBtn');
+    const dupBtn = document.getElementById('tripsFormDuplicateBtn');
+    const delBtn = document.getElementById('tripsFormDeleteBtn');
+
+    if (editFields) editFields.hidden = ended;
+    if (endedBox) {
+      endedBox.hidden = !ended;
+      if (ended && existing) {
+        const stopCount = (existing.data.days || []).reduce((acc, d) => acc + (d.stops || []).length, 0);
+        const titleEl = document.getElementById('tripsFormEndedTitle');
+        const metaEl = document.getElementById('tripsFormEndedMeta');
+        if (titleEl) titleEl.textContent = existing.data.title;
+        if (metaEl) metaEl.textContent = `${formatTripDateRange(existing.data)}${stopCount ? ` · ${stopCount} 個景點` : ''}`;
+      }
+    }
+
+    document.getElementById('tripsFormTitle').textContent = ended ? '已結束旅程' : (existing ? '編輯旅程設定' : '新增旅程');
+    if (saveBtn) {
+      saveBtn.hidden = ended;
+      saveBtn.textContent = existing ? '儲存設定' : '建立並開始排程';
+    }
+    if (dupBtn) {
+      dupBtn.hidden = !existing;
+      dupBtn.className = ended ? 'trips-btn-primary' : 'trips-btn-secondary';
+    }
+    if (delBtn) delBtn.hidden = !existing;
+
+    if (!ended) {
+      document.getElementById('tripsFormNameInput').value = existing ? existing.data.title : '';
+      document.getElementById('tripsFormStartInput').value = existing ? (existing.data.startDate || '') : '';
+      document.getElementById('tripsFormEndInput').value = existing ? (existing.data.endDate || '') : '';
+      updateFormDateTriggerUI();
+      document.getElementById('tripsFormDaysInput').value = String(existing ? existing.data.days.length : 2);
+      document.getElementById('tripsCoverFileInput').value = '';
+      formSelectedCover = existing ? (existing.data.cover || 'preset:mountain') : ('preset:' + PRESET_KEYS[store.trips.length % PRESET_KEYS.length]);
+      renderCoverPicker();
+    }
     openSheet('tripsFormSheet');
-    setTimeout(() => document.getElementById('tripsFormNameInput')?.focus(), 120);
+    if (!ended) setTimeout(() => document.getElementById('tripsFormNameInput')?.focus(), 120);
   }
 
   // 自動依據出發日與結束日同步天數
@@ -4941,6 +5206,10 @@ window.installExpiryTrips = function (app) {
     if (editingTripLocalId) {
       const trip = getTripById(editingTripLocalId);
       if (!trip) return;
+      if (isTripEnded(trip)) {
+        app.toast('已結束的旅程無法編輯，可複製為新行程');
+        return;
+      }
       trip.data.title = title.slice(0, 80);
       trip.data.startDate = startDate;
       trip.data.endDate = startDate ? (endDate || addDaysIso(startDate, daysNum - 1)) : '';
@@ -4972,6 +5241,14 @@ window.installExpiryTrips = function (app) {
     closeSheet('tripsFormSheet');
     openTripDetail(created.localId);
     app.toast(`已建立「${created.data.title}」`);
+  });
+
+  document.getElementById('tripsFormDuplicateBtn')?.addEventListener('click', () => {
+    const clone = duplicateTripAsNew(editingTripLocalId);
+    if (!clone) return;
+    closeSheet('tripsFormSheet');
+    openTripDetail(clone.localId);
+    app.toast(`已複製為新行程「${clone.data.title}」`);
   });
 
   document.getElementById('tripsFormDeleteBtn')?.addEventListener('click', () => {
@@ -5054,6 +5331,10 @@ window.installExpiryTrips = function (app) {
     if (viewMode !== 'detail') {
       if (!store.trips.length) { openTripFormSheet(''); return; }
       openTripDetail(getActiveTrip().localId);
+    }
+    if (isTripEnded(getActiveTrip())) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
     }
     const input = document.getElementById('tripsSearchInput');
     const results = document.getElementById('tripsSearchResults');
@@ -5276,6 +5557,7 @@ window.installExpiryTrips = function (app) {
     const trip = getActiveTrip();
     if (!panel || !trip) return;
     ensureTripCollections(trip);
+    const ended = isTripEnded(trip);
     const list = trip.data.checklist;
     const doneCount = list.filter((x) => x.checked).length;
     const pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
@@ -5288,7 +5570,7 @@ window.installExpiryTrips = function (app) {
           const catTag = item.category === 'linked' ? '花間時光' : item.category === 'todo' ? '行前待辦' : '行李物品';
           return `
             <div class="trips-check-item ${item.checked ? 'is-checked' : ''}" data-check-id="${esc(item.id)}">
-              <button type="button" class="trips-check-toggle" data-check-toggle="${esc(item.id)}" aria-label="${item.checked ? '取消勾選' : '勾選完成'}">${item.checked ? '✓' : ''}</button>
+              <button type="button" class="trips-check-toggle" data-check-toggle="${esc(item.id)}" ${ended ? 'disabled' : ''} aria-label="${item.checked ? '取消勾選' : '勾選完成'}">${item.checked ? '✓' : ''}</button>
               <div class="trips-check-body">
                 <div class="trips-check-title">${esc(item.title)}</div>
                 <div class="trips-check-meta">
@@ -5297,11 +5579,11 @@ window.installExpiryTrips = function (app) {
                   ${item.note ? `<span>· ${esc(item.note)}</span>` : ''}
                 </div>
               </div>
-              <button type="button" class="trips-soft-btn danger" data-check-del="${esc(item.id)}">刪除</button>
+              ${ended ? '' : `<button type="button" class="trips-soft-btn danger" data-check-del="${esc(item.id)}">刪除</button>`}
             </div>
           `;
         }).join('')
-      : `<div class="trips-empty-box">還沒有行前清單。<br/>可直接新增護照、行動電源等行李，或點「<strong>從花間時光匯入</strong>」把藥品、保養品、票券一鍵加入並自動檢查效期！</div>`;
+      : `<div class="trips-empty-box">${ended ? '此旅程沒有行前清單紀錄。' : '還沒有行前清單。<br/>可直接新增護照、行動電源等行李，或點「<strong>從花間時光匯入</strong>」把藥品、保養品、票券一鍵加入並自動檢查效期！'}</div>`;
 
     panel.innerHTML = `
       <section class="trips-checklist-header-card">
@@ -5310,6 +5592,7 @@ window.installExpiryTrips = function (app) {
           <span>${doneCount} / ${list.length}（${pct}%）</span>
         </div>
         <div class="trips-progress-track"><div class="trips-progress-fill" style="width:${pct}%;"></div></div>
+        ${ended ? '' : `
         <div class="trips-input-row">
           <input type="text" id="tripsQuickCheckInput" class="trips-input" maxlength="120" placeholder="新增行李或待辦（例：護照、行動電源、漫遊）…" />
           <button type="button" class="trips-btn-primary" id="tripsQuickCheckAddBtn">新增</button>
@@ -5317,7 +5600,7 @@ window.installExpiryTrips = function (app) {
         <div class="trips-checklist-actions">
           <button type="button" class="trips-btn-secondary" id="tripsOpenImportItemsBtn">從花間時光匯入</button>
           <button type="button" class="trips-btn-secondary" id="tripsAddPackingPresetBtn">加入常見必備</button>
-        </div>
+        </div>`}
       </section>
       <div class="trips-check-list">${itemsHtml}</div>
     `;
@@ -5375,7 +5658,7 @@ window.installExpiryTrips = function (app) {
     panel.querySelectorAll('[data-check-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const curTrip = getActiveTrip();
-        if (!curTrip) return;
+        if (!curTrip || isTripEnded(curTrip)) return;
         const hit = (curTrip.data.checklist || []).find((x) => x.id === btn.dataset.checkToggle);
         if (!hit) return;
         hit.checked = !hit.checked;
@@ -5493,6 +5776,10 @@ window.installExpiryTrips = function (app) {
   }
 
   function openImportItemsSheet() {
+    if (isTripEnded(getActiveTrip())) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
+    }
     importFilter = 'all';
     const inp = document.getElementById('tripsImportSearchInput');
     if (inp) inp.value = '';
@@ -5532,6 +5819,7 @@ window.installExpiryTrips = function (app) {
     const trip = getActiveTrip();
     if (!panel || !trip) return;
     ensureTripCollections(trip);
+    const ended = isTripEnded(trip);
     const list = trip.data.bookings;
 
     const cardsHtml = list.length
@@ -5555,20 +5843,21 @@ window.installExpiryTrips = function (app) {
                   <button type="button" class="trips-soft-btn" data-copy-booking-code="${esc(bk.code)}">複製編號</button>
                 </div>` : ''}
               ${bk.note ? `<div class="trips-stop-note">${linkifyText(bk.note)}</div>` : ''}
+              ${ended ? '' : `
               <div class="trips-stop-footer">
                 <div class="trips-stop-tools">
                   <button type="button" class="trips-soft-btn" data-edit-booking="${esc(bk.id)}">編輯</button>
                   <button type="button" class="trips-soft-btn danger" data-del-booking="${esc(bk.id)}">刪除</button>
                 </div>
-              </div>
+              </div>`}
             </article>
           `;
         }).join('')
-      : `<div class="trips-empty-box">還沒有預訂資訊。<br/>可集中保存機票航班、飯店 Check-in、餐廳訂位或門票編號，點一下就能複製出示！</div>`;
+      : `<div class="trips-empty-box">${ended ? '此旅程沒有預訂資訊紀錄。' : '還沒有預訂資訊。<br/>可集中保存機票航班、飯店 Check-in、餐廳訂位或門票編號，點一下就能複製出示！'}</div>`;
 
     panel.innerHTML = `
       <div class="trips-bookings-list">${cardsHtml}</div>
-      <button type="button" class="trips-add-next-btn" id="tripsAddBookingBtn">＋ 新增預訂資訊</button>
+      ${ended ? '' : '<button type="button" class="trips-add-next-btn" id="tripsAddBookingBtn">＋ 新增預訂資訊</button>'}
     `;
 
     document.getElementById('tripsAddBookingBtn')?.addEventListener('click', () => openBookingSheet(''));
@@ -5616,6 +5905,10 @@ window.installExpiryTrips = function (app) {
   function openBookingSheet(bookingId = '') {
     const trip = getActiveTrip();
     if (!trip) return;
+    if (isTripEnded(trip)) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
+    }
     ensureTripCollections(trip);
     editingBookingId = bookingId;
     const existing = bookingId ? trip.data.bookings.find((x) => x.id === bookingId) : null;
@@ -5950,6 +6243,10 @@ window.installExpiryTrips = function (app) {
   function addNewDayToTrip(fromManageSheet = false) {
     const curTrip = getActiveTrip();
     if (!curTrip) return;
+    if (isTripEnded(curTrip)) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
+    }
     if (curTrip.data.days.length >= 30) { app.toast('單一行程最多 30 天'); return; }
     const newDay = {
       id: `day-${Date.now().toString(36)}-${randomHex(3)}`,
@@ -6127,6 +6424,10 @@ window.installExpiryTrips = function (app) {
   }
 
   function openManageDaysSheet() {
+    if (isTripEnded(getActiveTrip())) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
+    }
     confirmDelDayId = '';
     clearTimeout(confirmDelDayTimer);
     renderManageDaysList(null, true);
@@ -6208,6 +6509,14 @@ window.installExpiryTrips = function (app) {
   });
   document.getElementById('tripsDetailEditMetaBtn')?.addEventListener('click', () => openTripFormSheet(getActiveTrip()?.localId || ''));
   document.getElementById('tripsInviteBtn')?.addEventListener('click', () => openInviteSheetForTrip(getActiveTrip()?.localId || ''));
+  document.getElementById('tripsDetailDuplicateBtn')?.addEventListener('click', () => {
+    const cur = getActiveTrip();
+    if (!cur) return;
+    const clone = duplicateTripAsNew(cur.localId);
+    if (!clone) return;
+    openTripDetail(clone.localId);
+    app.toast(`已複製為新行程「${clone.data.title}」`);
+  });
   document.querySelectorAll('#tripsSubTabs [data-subtab]').forEach((btn) => {
     btn.addEventListener('click', () => switchDetailSubTab(btn.dataset.subtab, true));
   });
@@ -6481,7 +6790,7 @@ window.installExpiryTrips = function (app) {
     btn.addEventListener('click', () => {
       const trip = getActiveTrip();
       const day = getActiveDay();
-      if (!trip || !day) return;
+      if (!trip || !day || isTripEnded(trip)) return;
       day.travelMode = btn.dataset.tripMode;
       trip.data.travelMode = btn.dataset.tripMode;
       markTripDirtyAndScheduleSync(trip);
@@ -6493,7 +6802,7 @@ window.installExpiryTrips = function (app) {
   document.getElementById('tripsStartTimeInput')?.addEventListener('change', (e) => {
     const trip = getActiveTrip();
     const day = getActiveDay();
-    if (!trip || !day) return;
+    if (!trip || !day || isTripEnded(trip)) return;
     day.startTime = e.target.value || '09:30';
     markTripDirtyAndScheduleSync(trip);
     if (getDayTravelMode(trip, day) === 'transit' && day.stops.length >= 2) {
@@ -7340,6 +7649,10 @@ window.installExpiryTrips = function (app) {
   return {
     openAddStop: () => {
       if (viewMode === 'list') { openTripFormSheet(''); return; }
+      if (isTripEnded(getActiveTrip())) {
+        app.toast('已結束的旅程無法編輯，可點右上「複製為新行程」');
+        return;
+      }
       if (detailSubTab === 'bookings') { openBookingSheet(''); return; }
       if (detailSubTab === 'checklist') { openImportItemsSheet(); return; }
       openSearchSheet('');

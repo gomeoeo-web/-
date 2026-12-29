@@ -196,7 +196,7 @@
   const VISITORS = [
     {
       id: 'honeybee', name: '採蜜小蜜蜂', rarity: 'common', rarityLabel: '常見訪客',
-      bonusGrowth: true, timePref: 'morning',
+      bonusGrowth: true, timePref: 'morning', sizePx: 35,
       perch: { x: 74, y: 24 },
       greeting: '嗡嗡掠過花苞，幫植物完成了自然授粉，成長悄悄向前邁進一天。',
       intro: '勤快又溫和的花園小工匠，總在陽光柔和的早晨沿著花香尋來，輕停在枝梢採集花蜜並順手幫忙授粉。',
@@ -204,7 +204,7 @@
     },
     {
       id: 'ladybug', name: '七星小瓢蟲', rarity: 'common', rarityLabel: '常見訪客',
-      bonusGrowth: false, timePref: 'any',
+      bonusGrowth: false, timePref: 'any', sizePx: 33,
       perch: { x: 82, y: 58 },
       greeting: '在葉面巡邏了一圈，確認今天每一片葉子都乾淨健康。',
       intro: '身披鮮紅七星甲殼的葉間守護者，喜歡安靜停在剛灑過水的綠葉上曬太陽，象徵居家生活整齊無憂。',
@@ -212,7 +212,7 @@
     },
     {
       id: 'blue_butterfly', name: '琉璃小灰蝶', rarity: 'common', rarityLabel: '常見訪客',
-      bonusGrowth: true, timePref: 'afternoon',
+      bonusGrowth: true, timePref: 'afternoon', sizePx: 39,
       perch: { x: 68, y: 18 },
       greeting: '展開泛著微藍光澤的翅膀停駐片刻，替你的植物多帶來一天生機。',
       intro: '翅面在側光下閃著溫潤琉璃藍的小型蝴蝶，飛行姿態輕盈從容，常於午後微風裡造訪盛開的花叢。',
@@ -220,7 +220,7 @@
     },
     {
       id: 'white_eye', name: '枝頭綠繡眼', rarity: 'common', rarityLabel: '常見訪客',
-      bonusGrowth: false, timePref: 'morning',
+      bonusGrowth: false, timePref: 'morning', sizePx: 41,
       perch: { x: 65, y: 24 },
       greeting: '在枝頭輕鳴兩聲向你道安，提醒今天也要把日子過得輕快。',
       intro: '眼周帶著一圈雪白絨環的嬌小鳴禽，愛在清晨造訪庭院花木，以清脆悅耳的叫聲喚醒寧靜的一天。',
@@ -228,7 +228,7 @@
     },
     {
       id: 'firefly', name: '暮色夏流螢', rarity: 'uncommon', rarityLabel: '偶遇訪客',
-      bonusGrowth: false, timePref: 'evening',
+      bonusGrowth: false, timePref: 'evening', sizePx: 35,
       perch: { x: 66, y: 42 },
       greeting: '提著一盞微暖黃綠小燈繞著枝葉盤旋，陪你把今晚整理妥當。',
       intro: '只在潔淨靜謐環境裡現身的夜間小燈籠，柔和的微光不刺眼，像在提醒你放慢腳步、安心休息。',
@@ -236,7 +236,7 @@
     },
     {
       id: 'tree_frog', name: '翡翠小樹蛙', rarity: 'uncommon', rarityLabel: '偶遇訪客',
-      bonusGrowth: false, timePref: 'any',
+      bonusGrowth: false, timePref: 'any', sizePx: 37,
       perch: { x: 86, y: 66 },
       greeting: '趴在微濕葉梢眨了眨眼，很喜歡你剛剛澆下的清涼水珠。',
       intro: '通體透著溫潤青玉色的小樹蛙，對環境濕度與潔淨度特別敏感，只在被細心照料的植物旁落腳歇息。',
@@ -244,7 +244,7 @@
     },
     {
       id: 'luna_moth', name: '月神長尾蛾', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'evening',
+      bonusGrowth: true, timePref: 'evening', sizePx: 43,
       perch: { x: 70, y: 16 },
       greeting: '如淡綠絲綢般的長尾羽翼輕拂花梢，留下罕見的靜夜祝福，成長推進一天。',
       intro: '擁有夢幻淡青長尾雙翼的稀有夜行訪客，宛如月光織成的精靈，只造訪長期被溫柔照顧的潔淨花園。',
@@ -252,7 +252,7 @@
     },
     {
       id: 'golden_finch', name: '晨曦金絲雀', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'morning',
+      bonusGrowth: true, timePref: 'morning', sizePx: 41,
       perch: { x: 66, y: 20 },
       greeting: '金黃羽翼閃著柔和晨光，帶來整日好運並替植物額外增添一天成長。',
       intro: '極為珍貴的金色小雀，象徵物盡其用與井井有條的好運生活，總在清單清爽零過期時悄然降臨枝頭。',
@@ -260,7 +260,7 @@
     },
     {
       id: 'formosan_magpie', name: '台灣藍鵲', rarity: 'uncommon', rarityLabel: '偶遇訪客',
-      bonusGrowth: false, timePref: 'morning',
+      bonusGrowth: false, timePref: 'morning', sizePx: 45,
       perch: { x: 64, y: 20 },
       greeting: '拖著寶藍色長尾掠過枝頭，清脆「嘎嘎」叫著替你加油打氣。',
       intro: '台灣特有種國鳥候選，擁有寶藍羽衣與飄逸長尾，性情機靈又重群體情誼，喜歡結伴造訪溫暖明亮的窗邊。',
@@ -268,7 +268,7 @@
     },
     {
       id: 'mikado_pheasant', name: '台灣帝雉', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'morning',
+      bonusGrowth: true, timePref: 'morning', sizePx: 47,
       perch: { x: 76, y: 62 },
       greeting: '踏著從容步伐在花盆旁駐足，低柔咕鳴送上山林祝福，成長推進一天。',
       intro: '棲息於台灣中高海拔霧林的特有種，深藍帶金屬光澤的羽毛與黑白相間長尾極為優雅，被譽為「迷霧中的王者」。',
@@ -276,7 +276,7 @@
     },
     {
       id: 'swinhoes_pheasant', name: '藍腹鷳', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'afternoon',
+      bonusGrowth: true, timePref: 'afternoon', sizePx: 47,
       perch: { x: 78, y: 64 },
       greeting: '閃耀寶藍羽翼與雪白背羽輕輕點頭，帶來平靜好運與一天額外成長。',
       intro: '台灣特有種雉科鳥類，雄鳥擁有寶藍色胸腹與醒目的紅臉雪背，總在安靜柔和的午後悄然現身。',
@@ -284,7 +284,7 @@
     },
     {
       id: 'taiwan_barbet', name: '五色鳥', rarity: 'common', rarityLabel: '常見訪客',
-      bonusGrowth: false, timePref: 'morning',
+      bonusGrowth: false, timePref: 'morning', sizePx: 43,
       perch: { x: 66, y: 26 },
       greeting: '「郭、郭、郭」像敲響林間小木魚，幫你把一天的節奏敲得穩穩妥妥。',
       intro: '台灣特有種，身披五彩羽毛的可愛樹林小僧侶，總在枝葉間發出節奏鮮明的低圓鳴聲，讓人一聽就覺得療癒。',
@@ -292,7 +292,7 @@
     },
     {
       id: 'taiwan_yuhina', name: '冠羽畫眉', rarity: 'common', rarityLabel: '常見訪客',
-      bonusGrowth: false, timePref: 'morning',
+      bonusGrowth: false, timePref: 'morning', sizePx: 41,
       perch: { x: 68, y: 22 },
       greeting: '翹起蓬鬆小冠羽，輕快唱著「吐米酒～」向你問好。',
       intro: '台灣特有種，最愛成群停在枝梢唱歌的活潑小鳥，頭頂可愛的羽冠配上辨識度極高的叫聲，總能瞬間點亮心情。',
@@ -300,7 +300,7 @@
     },
     {
       id: 'flamecrest', name: '火冠戴菊鳥', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'morning',
+      bonusGrowth: true, timePref: 'morning', sizePx: 39,
       perch: { x: 70, y: 18 },
       greeting: '頭頂那抹橘紅小火冠在葉間閃爍，細語祝福替植物增添一天生機。',
       intro: '台灣特有種，是台灣體型最小的鳥類之一，頭頂橘紅冠羽宛如一簇溫暖小火焰，只在細心呵護的花園裡短暫停留。',
@@ -308,31 +308,31 @@
     },
     {
       id: 'taiwan_sika', name: '台灣梅花鹿', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'evening',
-      perch: { x: 80, y: 66 },
+      bonusGrowth: true, timePref: 'evening', sizePx: 50,
+      perch: { x: 80, y: 64 },
       greeting: '溫柔眨著黑亮大眼輕輕「咪」了一聲，送上來自草原的安寧祝福與一天成長。',
       intro: '台灣特有亞種，身披溫潤白色梅花斑點的小鹿，性情溫馴優雅，是許多人心中最親切的寶島精靈。',
       unlockHint: '傍晚或夜間打開花間時光且清單零過期時有機會遇見'
     },
     {
       id: 'taiwan_bear', name: '台灣黑熊', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'any',
-      perch: { x: 82, y: 64 },
+      bonusGrowth: true, timePref: 'any', sizePx: 52,
+      perch: { x: 82, y: 62 },
       greeting: '拍拍胸前雪白的 V 字毛斑，軟萌低哼著替你的生活打氣，成長推進一天。',
       intro: '台灣最具代表性的特有亞種，胸前醒目的白色 V 字領結是牠的可愛標記，象徵堅定、守護與豐沛的自然生機。',
       unlockHint: '保持清單零過期並持續照料植物，機率大幅提升'
     },
     {
       id: 'formosan_serow', name: '台灣長鬃山羊', rarity: 'uncommon', rarityLabel: '偶遇訪客',
-      bonusGrowth: false, timePref: 'afternoon',
-      perch: { x: 84, y: 60 },
+      bonusGrowth: false, timePref: 'afternoon', sizePx: 49,
+      perch: { x: 82, y: 60 },
       greeting: '輕巧踏上花盆邊緣「咩」了一聲，提醒你今天也要穩穩照顧自己。',
       intro: '台灣特有種，身手矯健又帶點害羞氣質的山林小羊，喜歡在微涼的午後靜靜站在一旁陪伴。',
       unlockHint: '午後打開應用程式並留意花盆周圍，有機會發現牠的身影'
     },
     {
       id: 'swallowtail_tw', name: '台灣寬尾鳳蝶', rarity: 'rare', rarityLabel: '稀有訪客',
-      bonusGrowth: true, timePref: 'afternoon',
+      bonusGrowth: true, timePref: 'afternoon', sizePx: 43,
       perch: { x: 68, y: 16 },
       greeting: '揮動綴有紅白斑紋的寬尾雙翼完成授粉，替植物額外增添一天成長。',
       intro: '台灣特有種國寶級蝴蝶，後翅帶著獨特的寬大尾突與紅白亮麗斑紋，翩然飛舞時宛如會移動的藝術品。',
@@ -2955,12 +2955,23 @@
       </g>`;
     } else if (visitorId === 'taiwan_sika') {
       inner = `<g>
-        <path d="M18 17 L15 11 M16 13 L18.5 12 M26 17 L29 11 M28 13 L25.5 12" stroke="#78583c" stroke-width="1.2" stroke-linecap="round"/>
-        <ellipse cx="26" cy="29" rx="10.5" ry="7.2" fill="#c99055" stroke="#6e4823" stroke-width=".95"/>
-        <circle cx="24" cy="26.5" r="1.4" fill="#fff5e4"/><circle cx="29" cy="27" r="1.5" fill="#fff5e4"/><circle cx="27" cy="30.5" r="1.3" fill="#fff5e4"/><circle cx="32" cy="29.5" r="1.2" fill="#fff5e4"/>
-        <circle cx="17.5" cy="22.5" r="5.2" fill="#c99055" stroke="#6e4823" stroke-width=".95"/>
-        <circle cx="15.8" cy="21.8" r="1.3" fill="#1f1914"/><circle cx="12.8" cy="23.5" r="1.2" fill="#3b2619"/>
-        <path d="M20 35.5 V40 M30 35.5 V40" stroke="#6e4823" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M22.5 34.5 V40 M31.5 34.5 V40" stroke="#8a5a2d" stroke-width="1.7" stroke-linecap="round"/>
+        <path d="M35.5 26.5 C38.5 25.2 39.8 27.5 38 29.6 C36.8 29.8 35.8 29 35.2 28 Z" fill="#fff7e8" stroke="#6e4823" stroke-width=".8"/>
+        <path d="M17 17 L14.5 11 M15.6 13.5 L18 12.2 M21.5 16.5 L24 11 M23 13.5 L20.6 12.2" stroke="#78583c" stroke-width="1.25" stroke-linecap="round"/>
+        <ellipse cx="26" cy="29.2" rx="10.4" ry="7" fill="#cc9256" stroke="#6e4823" stroke-width=".95"/>
+        <path d="M20.5 33.2 C24 35.4 30 35.4 33 33.2 C30 31.8 23.5 31.8 20.5 33.2 Z" fill="#f7ebd6" opacity=".82"/>
+        <circle cx="23.5" cy="26.4" r="1.4" fill="#fff6e6"/><circle cx="28.5" cy="26.8" r="1.5" fill="#fff6e6"/>
+        <circle cx="26.5" cy="30.2" r="1.35" fill="#fff6e6"/><circle cx="32" cy="29.2" r="1.25" fill="#fff6e6"/>
+        <circle cx="30.8" cy="25.2" r="1.05" fill="#fff6e6"/>
+        <path d="M20 35 V40.8 M29.5 35 V40.8" stroke="#6e4823" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M19.3 41 H20.8 M28.8 41 H30.3" stroke="#2e2117" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="17.5" cy="22.4" r="5.2" fill="#d1975b" stroke="#6e4823" stroke-width=".95"/>
+        <path d="M20.8 18.8 C23.2 16.2 26 15.8 26.4 17.2 C26.6 18.6 24.2 20.2 21.6 20.5 Z" fill="#c98d51" stroke="#6e4823" stroke-width=".85"/>
+        <path d="M22 18.9 C23.6 17.2 25.2 17 25.5 17.6 C25.2 18.4 23.8 19.4 22.4 19.6 Z" fill="#f5dfcc"/>
+        <circle cx="15.7" cy="21.7" r="1.45" fill="#1f1914"/>
+        <circle cx="15.2" cy="21.2" r=".52" fill="#ffffff"/>
+        <circle cx="12.6" cy="23.5" r="1.15" fill="#3b2619"/>
+        <ellipse cx="16.8" cy="23.8" rx="1.1" ry=".65" fill="#e08b7b" opacity=".42"/>
       </g>`;
     } else if (visitorId === 'taiwan_bear') {
       inner = `<g>
@@ -2975,12 +2986,26 @@
       </g>`;
     } else if (visitorId === 'formosan_serow') {
       inner = `<g>
-        <path d="M20 15 Q19 9 16 11 M28 15 Q29 9 32 11" stroke="#3b3530" stroke-width="1.6" stroke-linecap="round" fill="none"/>
-        <ellipse cx="26" cy="29" rx="10" ry="7.2" fill="#6b5e54" stroke="#362e29" stroke-width=".95"/>
-        <circle cx="18" cy="21.5" r="5.5" fill="#6b5e54" stroke="#362e29" stroke-width=".95"/>
-        <path d="M16 25 Q18 28 21 26" stroke="#d9cfc4" stroke-width="2" stroke-linecap="round" fill="none"/>
-        <circle cx="16.2" cy="20.8" r="1.3" fill="#1c1916"/><circle cx="13.2" cy="22.8" r="1.15" fill="#26221e"/>
-        <path d="M20 35.5 V40 M30 35.5 V40" stroke="#362e29" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M21 34 V40.5 M31.5 34 V40.5" stroke="#4a3e36" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M20.2 40.8 H22 M30.7 40.8 H32.5" stroke="#26201c" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M36.5 26.5 C39.5 25.8 41 28 39.2 30.2 C38 30.5 36.8 29.5 36 28.5 Z" fill="#52453d" stroke="#332a24" stroke-width=".85"/>
+        <path d="M16 25.5 C17.5 21 23 20.5 29.5 21.8 C35 22.8 38 26 37 30.5 C36 34.5 30.5 35.8 24 35.5 C18.5 35.2 15 32.5 16 25.5 Z" fill="#78675b" stroke="#362d27" stroke-width=".95"/>
+        <path d="M20.5 32.5 C24 34.5 30.5 34.5 33.5 32.5 C30.5 31.2 24 31.2 20.5 32.5 Z" fill="#bfb0a1" opacity=".68"/>
+        <path d="M19.5 19.8 C21.5 19 24.5 19.6 26.8 21.4 C24.5 22.4 21.5 22.5 19.5 21.5 Z" fill="#473c35"/>
+        <path d="M18.8 34 V41 M33.8 33.8 V41" stroke="#6b594d" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M17.8 41.2 H19.8 M32.8 41.2 H34.8" stroke="#241e1a" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M16.2 15.2 C16.5 11.8 18.8 10.5 19.8 11.8 C20.2 13.4 18.8 15.2 17.5 16 Z" fill="#635449" stroke="#362d27" stroke-width=".85"/>
+        <path d="M14.5 15.2 C15.2 11 17.5 8.5 20.5 8.4 C19.4 10.4 18 12.6 17 15.5 Z" fill="#3a332e" stroke="#211d1a" stroke-width=".8" stroke-linejoin="round"/>
+        <path d="M16.5 14.8 C17.8 11.2 20.4 9.2 23 9.6 C21.5 11.4 19.8 13.5 18.8 15.8 Z" fill="#4a423c" stroke="#211d1a" stroke-width=".8" stroke-linejoin="round"/>
+        <path d="M13 24.5 C15 26.8 17.8 28.2 20 29 C18.8 30.2 15.8 29.2 13.8 27.2 Z" fill="#ebe0cf"/>
+        <path d="M19.8 17 C18.2 14.6 14.5 14.5 12.2 16.8 C10 19 8.5 21.2 8.8 23.2 C9.2 24.8 11.2 25.5 13.8 25.4 C16.8 25.2 19.6 24 20.6 21.6 C21.2 20 20.8 18.2 19.8 17 Z" fill="#827063" stroke="#362d27" stroke-width=".95" stroke-linejoin="round"/>
+        <path d="M10.2 24.4 C12 25.3 14.8 25.2 16.8 24.2 C15 23.6 12.2 23.5 10.2 24.4 Z" fill="#ebe0cf"/>
+        <path d="M18.2 16.5 C20.6 13.6 24 12.6 24.8 14 C25 15.6 22.4 17.8 19.5 18.4 Z" fill="#756458" stroke="#362d27" stroke-width=".85" stroke-linejoin="round"/>
+        <path d="M19.6 16.7 C21.2 14.8 23.2 14.2 23.8 14.8 C23.6 15.8 22 17 20.2 17.4 Z" fill="#dec8b4"/>
+        <circle cx="13.8" cy="19.5" r="1.55" fill="#1f1a17"/>
+        <circle cx="13.3" cy="19" r=".55" fill="#ffffff"/>
+        <circle cx="9.6" cy="22.5" r="1.05" fill="#2b2420"/>
+        <ellipse cx="14.8" cy="21.8" rx="1.2" ry=".7" fill="#d99a8b" opacity=".42"/>
       </g>`;
     } else if (visitorId === 'swallowtail_tw') {
       inner = `<g>

@@ -157,6 +157,8 @@
     if (event.target.closest?.(pillSelector)) schedule();
   }, true);
   reducedMotion.addEventListener('change', () => states.forEach(state => update(state, false)));
+  window.addEventListener('resize', schedule, { passive: true });
+  window.addEventListener('orientationchange', schedule, { passive: true });
   document.fonts.ready.then(schedule);
   schedule();
 })();

@@ -189,15 +189,17 @@ html {
 }
 :is(#segmentedPillsBar, #sharedSegmentedPillsBar) .filter-btn-badge {
   display: inline-flex;
-  flex: 0 0 1.5rem;
+  flex: 0 0 auto;
   align-self: center;
   box-sizing: border-box;
-  min-width: 1.5rem;
-  height: 1.5rem;
-  padding: 0;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  padding: 0 5px 0.16em;
   line-height: 1 !important;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 :is(#segmentedPillsBar, #sharedSegmentedPillsBar) .filter-btn-badge-value { position: static; }
@@ -3244,19 +3246,20 @@ body::-webkit-scrollbar,
 @media (max-width: 345px) {
   :root body .home-overview-frame #segmentedPillsBar .home-filter-btn {
     flex-direction: column;
+    align-items: center;
     justify-content: center;
-    height: 44px;
-    min-height: 44px;
+    height: 46px;
+    min-height: 46px;
     padding-block: 3px;
     padding-inline: 2px;
-    gap: 1px;
+    gap: 2px;
     font-size: 11.8px;
     line-height: 1.1;
   }
   :root body .home-overview-frame #segmentedPillsBar .filter-btn-badge {
     min-width: 18px;
-    height: 16px;
-    padding-inline: 5px;
+    height: 18px;
+    padding: 0 4px 0.16em;
     font-size: 10.8px;
   }
 }
@@ -3858,4 +3861,88 @@ body::-webkit-scrollbar,
 .trips-stop-card,
 .trips-event-card {
   contain: layout style;
+}
+
+/* =========================================================
+   全站膠囊按鈕與數字徽章上下左右視覺置中（跨螢幕尺寸穩定不跑版）
+   補償 jf-openhuninn 粉圓體基線偏低（約 0.08em）
+   ========================================================= */
+:root body :is(
+  .home-filter-btn,
+  .pill-segment,
+  .category-chip,
+  .mode-pill,
+  .nlp-mode-pill,
+  .nlp-day-pill,
+  .nlp-time-pill,
+  .btn-add-pending-quick
+) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1;
+}
+
+:root body :is(.home-filter-btn, .pill-segment) .filter-btn-text,
+:root body .category-chip .chip-label {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  transform: translateY(-0.06em);
+}
+
+:root body .category-chip .chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transform: translateY(-0.06em);
+}
+
+:root body :is(.filter-btn-badge, .pill-counter) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  line-height: 1 !important;
+  text-align: center;
+  letter-spacing: 0;
+  padding-top: 0;
+  padding-bottom: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+
+:root body .mode-pill {
+  padding-top: 0.56rem;
+  padding-bottom: calc(0.56rem + 0.14em);
+}
+
+:root body .nlp-mode-pill {
+  padding-top: 0.52rem;
+  padding-bottom: calc(0.52rem + 0.14em);
+}
+
+:root body .nlp-day-pill {
+  padding-top: 0.24rem;
+  padding-bottom: calc(0.24rem + 0.14em);
+}
+
+:root body .nlp-time-pill {
+  padding-top: 4px;
+  padding-bottom: calc(4px + 0.14em);
+}
+
+:root body .btn-add-pending-quick {
+  padding: 0 10px 0.14em;
+}
+
+:root body .subcat-pill {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }

@@ -2034,9 +2034,12 @@ window.installExpiry110 = function (app) {
         visitorBtn.dataset.visitorId=vInfo.visitor.id;
         const headingW=heading?.offsetWidth||362;
         const botH=bg?.offsetHeight||118;
+        const sizePx=Math.max(30,Math.min(58,Number(vInfo.visitor.sizePx)||40));
+        const halfPx=Math.ceil(sizePx/2);
         const scaleX=Math.min(1,headingW/362);
-        const perchRightPx=Math.max(18,Math.min(Math.round(headingW*0.42),Math.round(((100-vInfo.perch.x)/100)*362*scaleX)));
-        const perchTopPx=Math.max(10,Math.min(botH-10,16+Math.round((vInfo.perch.y/100)*botH)));
+        const perchRightPx=Math.max(halfPx+6,Math.min(Math.round(headingW*0.42),Math.round(((100-vInfo.perch.x)/100)*362*scaleX)));
+        const perchTopPx=Math.max(10,Math.min(botH-Math.max(10,halfPx-10),16+Math.round((vInfo.perch.y/100)*botH)));
+        visitorBtn.style.setProperty('--visitor-size',sizePx+'px');
         visitorBtn.style.left='auto';
         visitorBtn.style.bottom='auto';
         visitorBtn.style.right=perchRightPx+'px';
@@ -3345,49 +3348,166 @@ window.installExpiry110 = function (app) {
       sub.stop(startTime+subDur+0.022);
     }
   }
+  function warmAcousticFreq(freq, maxF = 560) {
+    let f = Math.max(110, Number(freq) || 261.63) * 0.75;
+    while (f > maxF) f *= 0.5;
+    while (f < 130) f *= 2;
+    return f;
+  }
+  function createKSStringBuffer(ctx, freq, dur, opts = {}) {
+    const sr = ctx.sampleRate;
+    const totalSamples = Math.max(256, Math.floor(sr * Math.min(2.4, Math.max(0.25, dur))));
+    const buf = ctx.createBuffer(1, totalSamples, sr);
+    const out = buf.getChannelData(0);
+    const N = Math.max(16, Math.round(sr / Math.max(90, freq)));
+    const ring = new Float32Array(N);
+    const pluckPos = opts.pluckPos ?? 0.28;
+    const smoothPasses = opts.smoothPasses ?? 8;
+    const damping = opts.damping ?? 0.9968;
+    const stretch = opts.stretch ?? 0.5;
+    for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+    for (let p = 0; p < smoothPasses; p++) {
+      let prev = ring[N - 1];
+      for (let i = 0; i < N; i++) {
+        const cur = ring[i];
+        ring[i] = 0.5 * cur + 0.5 * prev;
+        prev = cur;
+      }
+    }
+    const pluckIdx = Math.max(1, Math.floor(N * pluckPos));
+    const shaped = new Float32Array(N);
+    let mean = 0;
+    for (let i = 0; i < N; i++) {
+      shaped[i] = ring[i] - ring[(i + N - pluckIdx) % N] * 0.62;
+      mean += shaped[i];
+    }
+    mean /= N;
+    let peak = 0.001;
+    for (let i = 0; i < N; i++) {
+      shaped[i] -= mean;
+      const a = Math.abs(shaped[i]);
+      if (a > peak) peak = a;
+    }
+    for (let i = 0; i < N; i++) ring[i] = shaped[i] / peak;
+    let ptr = 0, prevSample = 0;
+    const attackSamples = Math.max(1, Math.floor(sr * (opts.attackSec ?? 0.016)));
+    const fadeTail = Math.min(1200, Math.floor(totalSamples * 0.2));
+    for (let i = 0; i < totalSamples; i++) {
+      const cur = ring[ptr];
+      const nextPtr = (ptr + 1) % N;
+      const next = ring[nextPtr];
+      ring[ptr] = damping * (stretch * cur + (1 - stretch) * next);
+      ptr = nextPtr;
+      let env = 1.0;
+      if (i < attackSamples) env = i / attackSamples;
+      if (i > totalSamples - fadeTail) env *= (totalSamples - i) / fadeTail;
+      prevSample = prevSample * 0.22 + cur * 0.78;
+      out[i] = prevSample * env;
+    }
+    return buf;
+  }
+  function playKSStringNote(ctx, out, freq, startTime, dur, vol, opts = {}) {
+    const mobile = isAndroidAudioMode();
+    const safeDur = Math.min(mobile ? 1.35 : 1.9, Math.max(0.45, dur));
+    const src = ctx.createBufferSource();
+    src.buffer = createKSStringBuffer(ctx, freq, safeDur, opts);
+    const body = ctx.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.value = opts.bodyFreq ?? 230;
+    body.Q.value = 1.3;
+    body.gain.value = opts.bodyGain ?? 4.2;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = opts.lpFreq ?? 1050;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol * 1.45, startTime);
+    src.connect(body); body.connect(lp); lp.connect(g); g.connect(out);
+    src.start(startTime);
+    if (opts.unison && !mobile) {
+      const src2 = ctx.createBufferSource();
+      src2.buffer = createKSStringBuffer(ctx, freq * 1.0014, safeDur, opts);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(vol * 0.62, startTime + 0.005);
+      src2.connect(body);
+      src2.start(startTime + 0.005);
+    }
+  }
+  function playPhysicalMarimbaNote(ctx, out, freq, startTime, dur = 0.78, vol = 0.085) {
+    const f = warmAcousticFreq(freq, 560);
+    const sr = ctx.sampleRate;
+    const knockLen = Math.max(32, Math.floor(sr * 0.02));
+    const kBuf = ctx.createBuffer(1, knockLen, sr);
+    const kd = kBuf.getChannelData(0);
+    for (let i = 0; i < knockLen; i++) kd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / knockLen, 3.6);
+    const kSrc = ctx.createBufferSource(); kSrc.buffer = kBuf;
+    const kBp = ctx.createBiquadFilter();
+    kBp.type = 'bandpass'; kBp.frequency.value = Math.min(1050, f * 1.8 + 200); kBp.Q.value = 1.8;
+    const kG = ctx.createGain(); kG.gain.value = vol * 0.42;
+    kSrc.connect(kBp); kBp.connect(kG); kG.connect(out);
+    kSrc.start(startTime);
+
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 980;
+    const g1 = ctx.createGain(), g2 = ctx.createGain();
+    o1.type = 'sine'; o2.type = 'sine';
+    o1.frequency.setValueAtTime(f, startTime);
+    o2.frequency.setValueAtTime(f * 3.98, startTime);
+    g1.gain.setValueAtTime(0.0001, startTime);
+    g1.gain.linearRampToValueAtTime(vol * 1.2, startTime + 0.014);
+    g1.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
+    g1.gain.linearRampToValueAtTime(0, startTime + dur + 0.015);
+    g2.gain.setValueAtTime(0.0001, startTime);
+    g2.gain.linearRampToValueAtTime(vol * 0.08, startTime + 0.005);
+    g2.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.06);
+    g2.gain.linearRampToValueAtTime(0, startTime + 0.072);
+    o1.connect(g1); o2.connect(g2); g1.connect(lp); g2.connect(lp); lp.connect(out);
+    o1.start(startTime); o2.start(startTime);
+    o1.stop(startTime + dur + 0.025); o2.stop(startTime + 0.08);
+  }
   function playWaterSound(fullWatering = true) {
     const ctx=getAudioCtx();
     if(!ctx)return;
     try {
       const now=getAudioScheduleNow(ctx), out=getSoundMaster(ctx);
-      // 1. 晨露細霧灑水氣流聲（粉紅噪音溫潤濾波）
-      const noiseDur=fullWatering?0.36:0.20;
+      // 方案 A（溫暖中低音）：林間晨露細霧 × 圓潤水滴 × 暖木琴
+      const noiseDur=fullWatering?0.50:0.28;
       const noise=ctx.createBufferSource();
-      noise.buffer=createNoiseBuffer(ctx,noiseDur,true);
-      const bp=ctx.createBiquadFilter();
-      bp.type='bandpass';
-      bp.frequency.setValueAtTime(720,now);
-      bp.frequency.exponentialRampToValueAtTime(2400,now+noiseDur*0.78);
-      bp.Q.value=1.5;
+      noise.buffer=createNoiseBuffer(ctx,noiseDur+0.06,true);
+      const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=180;
+      const lp=ctx.createBiquadFilter(); lp.type='lowpass';
+      lp.frequency.setValueAtTime(580,now);
+      lp.frequency.exponentialRampToValueAtTime(980,now+noiseDur*0.72);
       const nGain=ctx.createGain();
       nGain.gain.setValueAtTime(0.0001,now);
-      nGain.gain.linearRampToValueAtTime(fullWatering?0.095:0.06,now+0.045);
+      nGain.gain.linearRampToValueAtTime(fullWatering?0.095:0.062,now+noiseDur*0.24);
       nGain.gain.exponentialRampToValueAtTime(0.0001,now+noiseDur);
-      nGain.gain.linearRampToValueAtTime(0,now+noiseDur+0.012);
-      noise.connect(bp);bp.connect(nGain);nGain.connect(out);
-      noise.start(now,0,noiseDur+0.02);
+      nGain.gain.linearRampToValueAtTime(0,now+noiseDur+0.015);
+      noise.connect(hp);hp.connect(lp);lp.connect(nGain);nGain.connect(out);
+      noise.start(now,0,noiseDur+0.03);
 
-      // 2. 陶壺水珠共鳴聲（微幅音高滑升 + 泛音）
+      // 圓潤低沉自然水珠（低通柔化、無尖銳哨音）
       const drops=fullWatering
-        ? [{t:0.03,f0:490,f1:1120,g:0.095},{t:0.13,f0:620,f1:1380,g:0.088},{t:0.24,f0:780,f1:1680,g:0.075}]
-        : [{t:0.03,f0:580,f1:1260,g:0.08},{t:0.12,f0:720,f1:1490,g:0.06}];
+        ? [{t:0.05,f0:300,f1:470,g:0.072},{t:0.17,f0:355,f1:560,g:0.065},{t:0.29,f0:400,f1:615,g:0.055}]
+        : [{t:0.05,f0:340,f1:530,g:0.062},{t:0.15,f0:395,f1:605,g:0.048}];
       for(const d of drops){
-        const osc=ctx.createOscillator(), g=ctx.createGain();
+        const osc=ctx.createOscillator(), dlp=ctx.createBiquadFilter(), g=ctx.createGain();
         osc.type='sine';
         osc.frequency.setValueAtTime(d.f0,now+d.t);
-        osc.frequency.exponentialRampToValueAtTime(d.f1,now+d.t+0.078);
+        osc.frequency.exponentialRampToValueAtTime(d.f1,now+d.t+0.058);
+        dlp.type='lowpass'; dlp.frequency.value=920;
         g.gain.setValueAtTime(0.0001,now+d.t);
-        g.gain.linearRampToValueAtTime(d.g,now+d.t+0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001,now+d.t+0.11);
-        g.gain.linearRampToValueAtTime(0,now+d.t+0.122);
-        osc.connect(g);g.connect(out);
-        osc.start(now+d.t);osc.stop(now+d.t+0.13);
+        g.gain.linearRampToValueAtTime(d.g,now+d.t+0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001,now+d.t+0.092);
+        g.gain.linearRampToValueAtTime(0,now+d.t+0.105);
+        osc.connect(dlp);dlp.connect(g);g.connect(out);
+        osc.start(now+d.t);osc.stop(now+d.t+0.115);
       }
 
-      // 3. 完整澆水時的木質拇指琴滋養雙音（G5 + B5）
+      // 完整澆水時的暖玫瑰木馬林巴滋養雙音（中低音域）
       if(fullWatering){
-        playBellPartial(ctx,out,783.99,now+0.25,0.44,0.042,2.0);
-        playBellPartial(ctx,out,987.77,now+0.31,0.48,0.038,2.0);
+        playPhysicalMarimbaNote(ctx,out,440.0,now+0.32,0.62,0.065);
+        playPhysicalMarimbaNote(ctx,out,587.33,now+0.43,0.74,0.062);
       }
     } catch {}
   }
@@ -3396,25 +3516,40 @@ window.installExpiry110 = function (app) {
     if(!ctx)return;
     try {
       const now=getAudioScheduleNow(ctx,0.04), out=getSoundMaster(ctx);
-      // 原創植物盛開旋律（Lydian 利底亞調式：C5 - E5 - G5 - B5 - D6 - F#6 - G6 - C7）
+      // 方案 A（溫暖中低音）：林間微風 × 玫瑰木馬林巴 Dmaj9 柔和盛開樂句
+      const mistDur=grand?0.95:0.45;
+      const mist=ctx.createBufferSource();
+      mist.buffer=createNoiseBuffer(ctx,mistDur+0.06,true);
+      const mlp=ctx.createBiquadFilter(); mlp.type='lowpass';
+      mlp.frequency.setValueAtTime(420,now);
+      mlp.frequency.exponentialRampToValueAtTime(780,now+mistDur*0.65);
+      const mg=ctx.createGain();
+      mg.gain.setValueAtTime(0.0001,now);
+      mg.gain.linearRampToValueAtTime(grand?0.048:0.032,now+0.22);
+      mg.gain.exponentialRampToValueAtTime(0.0001,now+mistDur);
+      mist.connect(mlp);mlp.connect(mg);mg.connect(out);
+      mist.start(now,0,mistDur+0.03);
+
       const arp=grand
-        ? [523.25,659.25,783.99,987.77,1174.66,1479.98,1567.98,2093.0]
-        : [659.25,987.77,1479.98,1567.98];
+        ? [293.66,369.99,440.0,554.37,587.33,739.99]
+        : [369.99,440.0,587.33,739.99];
       arp.forEach((freq,i)=>{
-        const t=now+i*(grand?0.065:0.058);
-        const peak=(grand?0.064:0.044)*(i===arp.length-1?1.18:1);
-        playBellPartial(ctx,out,freq,t,grand?0.92:0.55,peak,2.003);
+        const jitter=(Math.random()-0.5)*0.012;
+        const t=now+i*(grand?0.125:0.105)+jitter;
+        const peak=(grand?0.072:0.055)*(i===arp.length-1?1.15:1);
+        playPhysicalMarimbaNote(ctx,out,freq,t,grand?1.15:0.75,peak);
       });
       if(grand){
-        [261.63,392.0,659.25].forEach(freq=>{
-          const pad=ctx.createOscillator(), pg=ctx.createGain();
+        [220.0,329.63,440.0].forEach(freq=>{
+          const pad=ctx.createOscillator(), plp=ctx.createBiquadFilter(), pg=ctx.createGain();
           pad.type='sine';
-          pad.frequency.setValueAtTime(freq,now+0.05);
-          pg.gain.setValueAtTime(0.0001,now+0.05);
-          pg.gain.linearRampToValueAtTime(0.03,now+0.32);
-          pg.gain.exponentialRampToValueAtTime(0.0001,now+1.55);
-          pad.connect(pg);pg.connect(out);
-          pad.start(now+0.05);pad.stop(now+1.6);
+          pad.frequency.setValueAtTime(freq,now+0.1);
+          plp.type='lowpass'; plp.frequency.value=780;
+          pg.gain.setValueAtTime(0.0001,now+0.1);
+          pg.gain.linearRampToValueAtTime(0.028,now+0.46);
+          pg.gain.exponentialRampToValueAtTime(0.0001,now+2.1);
+          pad.connect(plp);plp.connect(pg);pg.connect(out);
+          pad.start(now+0.1);pad.stop(now+2.16);
         });
       }
     } catch {}
@@ -3450,29 +3585,29 @@ window.installExpiry110 = function (app) {
   function playSleighShake(ctx, out, startTime, vol = 0.048, dur = 0.12) {
     const mobile=isAndroidAudioMode();
     const noise=ctx.createBufferSource();
-    noise.buffer=createNoiseBuffer(ctx,dur,false);
+    noise.buffer=createNoiseBuffer(ctx,dur,true);
     const bp=ctx.createBiquadFilter();
     bp.type='bandpass';
-    bp.frequency.setValueAtTime(mobile?4800:6400,startTime);
-    bp.Q.value=1.4;
+    bp.frequency.setValueAtTime(mobile?1400:1800,startTime);
+    bp.Q.value=1.2;
     const g=ctx.createGain();
     g.gain.setValueAtTime(0.0001,startTime);
-    g.gain.linearRampToValueAtTime(vol*(mobile?0.78:1),startTime+0.012);
+    g.gain.linearRampToValueAtTime(vol*0.42,startTime+0.018);
     g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
     g.gain.linearRampToValueAtTime(0,startTime+dur+0.012);
     noise.connect(bp);bp.connect(g);g.connect(out);
     noise.start(startTime,0,dur+0.02);
-    const freqs=mobile?[3135.96,4186.01]:[3135.96,4186.01,5274.04];
+    const freqs=[1046.5,1318.51];
     freqs.forEach((f,idx)=>{
       const o=ctx.createOscillator(), og=ctx.createGain();
       o.type='sine';
-      o.frequency.setValueAtTime(f+idx*140,startTime);
+      o.frequency.setValueAtTime(f+idx*45,startTime);
       og.gain.setValueAtTime(0.0001,startTime);
-      og.gain.linearRampToValueAtTime(vol*(mobile?0.13:0.18),startTime+0.006);
-      og.gain.exponentialRampToValueAtTime(0.0001,startTime+dur*1.15);
-      og.gain.linearRampToValueAtTime(0,startTime+dur*1.15+0.012);
+      og.gain.linearRampToValueAtTime(vol*0.09,startTime+0.012);
+      og.gain.exponentialRampToValueAtTime(0.0001,startTime+dur*1.2);
+      og.gain.linearRampToValueAtTime(0,startTime+dur*1.2+0.012);
       o.connect(og);og.connect(out);
-      o.start(startTime);o.stop(startTime+dur*1.2+0.02);
+      o.start(startTime);o.stop(startTime+dur*1.25+0.02);
     });
   }
   let holidayActivePadMode='warm';
@@ -3628,339 +3763,168 @@ window.installExpiry110 = function (app) {
   function playWarmPad(ctx, out, freqs, startTime, dur = 1.4, vol = 0.025, mode) {
     const m=mode||holidayActivePadMode||'warm';
     freqs.forEach(f=>{
-      const o=ctx.createOscillator(), g=ctx.createGain();
-      if(m==='strings'){
-        o.type='sawtooth';
-        o.frequency.setValueAtTime(f*0.5,startTime);
-        const lp=ctx.createBiquadFilter();
-        lp.type='lowpass';
-        lp.frequency.value=680;
-        g.gain.setValueAtTime(0.0001,startTime);
-        g.gain.linearRampToValueAtTime(vol*0.72,startTime+0.28);
-        g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
-        o.connect(lp);lp.connect(g);g.connect(out);
-      } else if(m==='organ'){
-        o.type='triangle';
-        o.frequency.setValueAtTime(f,startTime);
-        const lp=ctx.createBiquadFilter();
-        lp.type='lowpass';
-        lp.frequency.value=1200;
-        g.gain.setValueAtTime(0.0001,startTime);
-        g.gain.linearRampToValueAtTime(vol*0.8,startTime+0.12);
-        g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
-        o.connect(lp);lp.connect(g);g.connect(out);
-      } else {
-        o.type='sine';
-        o.frequency.setValueAtTime(f,startTime);
-        g.gain.setValueAtTime(0.0001,startTime);
-        g.gain.linearRampToValueAtTime(vol,startTime+0.14);
-        g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
-        o.connect(g);g.connect(out);
-      }
+      const o=ctx.createOscillator(), lp=ctx.createBiquadFilter(), g=ctx.createGain();
+      const tone=Math.max(110,f*0.75);
+      o.type=m==='organ'?'triangle':'sine';
+      o.frequency.setValueAtTime(tone,startTime);
+      lp.type='lowpass';
+      lp.frequency.value=m==='strings'?620:760;
+      g.gain.setValueAtTime(0.0001,startTime);
+      g.gain.linearRampToValueAtTime(vol*0.85,startTime+0.32);
+      g.gain.exponentialRampToValueAtTime(0.0001,startTime+dur);
+      o.connect(lp);lp.connect(g);g.connect(out);
       o.start(startTime);o.stop(startTime+dur+0.06);
     });
   }
   function playHolidayInstrumentNote(ctx, out, inst, freq, startTime, dur = 0.58, vol = 0.056, opts = {}) {
-    const f = Math.max(80, Math.min(4800, freq));
     const mobile = isAndroidAudioMode();
+    // 全體節日專屬樂器套用「溫暖中低音 × 物理建模原聲」
     if(inst==='violin'){
-      const attack=Math.min(0.11,Math.max(0.05,dur*0.18));
-      const release=Math.min(0.24,Math.max(0.10,dur*0.26));
-      if(mobile){
-        const o1=ctx.createOscillator(), sub=ctx.createOscillator();
-        const g1=ctx.createGain(), gs=ctx.createGain(), lp=ctx.createBiquadFilter(), env=ctx.createGain();
-        o1.type='triangle'; sub.type='sine';
-        o1.frequency.setValueAtTime(f,startTime);
-        sub.frequency.setValueAtTime(f,startTime);
-        sub.detune.setValueAtTime(3.2,startTime);
-        g1.gain.value=0.58; gs.gain.value=0.42;
-        lp.type='lowpass'; lp.Q.value=0.7;
-        lp.frequency.setValueAtTime(Math.min(3200,Math.max(1500,f*2.8)),startTime);
-        env.gain.setValueAtTime(0.0001,startTime);
-        env.gain.linearRampToValueAtTime(vol*1.05,startTime+attack);
-        env.gain.exponentialRampToValueAtTime(vol*0.85,startTime+dur);
-        env.gain.exponentialRampToValueAtTime(0.0001,startTime+dur+release);
-        env.gain.linearRampToValueAtTime(0,startTime+dur+release+0.015);
-        o1.connect(g1); sub.connect(gs); g1.connect(lp); gs.connect(lp); lp.connect(env); env.connect(out);
-        const stopAt=startTime+dur+release+0.025;
-        o1.start(startTime); sub.start(startTime);
-        o1.stop(stopAt); sub.stop(stopAt);
-        return;
-      }
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator(), sub=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain(), gs=ctx.createGain();
-      o1.type='sawtooth'; o2.type='sawtooth'; sub.type='sine';
+      // 情人節：天鵝絨中提琴（柔和揉弦，無鋸齒波）
+      const f=warmAcousticFreq(freq,480);
+      const attack=Math.min(0.11,Math.max(0.065,dur*0.20));
+      const release=Math.min(0.28,Math.max(0.14,dur*0.30));
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const lp=ctx.createBiquadFilter(), env=ctx.createGain();
+      o1.type='triangle'; o2.type='sine';
       o1.frequency.setValueAtTime(f,startTime);
-      o2.frequency.setValueAtTime(f,startTime);
-      o2.detune.setValueAtTime(4.5,startTime);
-      sub.frequency.setValueAtTime(f,startTime);
-      g1.gain.value=0.52; g2.gain.value=0.24; gs.gain.value=0.38;
-      const lfo=ctx.createOscillator(), lg=ctx.createGain();
-      lfo.type='sine';
-      lfo.frequency.setValueAtTime(5.4+(Math.random()-0.5)*0.25,startTime);
-      lg.gain.setValueAtTime(0.0001,startTime);
-      if(dur>0.34){
-        const vd=Math.min(0.16,dur*0.24), vf=Math.min(0.26,dur*0.36);
-        lg.gain.setValueAtTime(0.0001,startTime+vd);
-        lg.gain.linearRampToValueAtTime(f*0.0068,startTime+vd+vf);
-      }
-      lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency); lg.connect(sub.frequency);
-      const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=190;
-      const b1=ctx.createBiquadFilter(); b1.type='peaking'; b1.frequency.value=470; b1.Q.value=1.6; b1.gain.value=4.0;
-      const b2=ctx.createBiquadFilter(); b2.type='peaking'; b2.frequency.value=2150; b2.Q.value=1.9; b2.gain.value=2.6;
-      const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.Q.value=0.8;
-      const bpFreq=Math.min(4300,Math.max(2100,f*3.6));
-      lp.frequency.setValueAtTime(bpFreq*0.58,startTime);
-      lp.frequency.linearRampToValueAtTime(bpFreq,startTime+attack+dur*0.18);
-      lp.frequency.exponentialRampToValueAtTime(bpFreq*0.65,startTime+dur+release);
-      const env=ctx.createGain();
+      o2.frequency.setValueAtTime(f,startTime); o2.detune.setValueAtTime(4.2,startTime);
+      lp.type='lowpass'; lp.Q.value=0.7;
+      lp.frequency.setValueAtTime(880,startTime);
       env.gain.setValueAtTime(0.0001,startTime);
       env.gain.linearRampToValueAtTime(vol*1.12,startTime+attack);
-      env.gain.linearRampToValueAtTime(vol*1.28,startTime+attack+(dur-attack)*0.35);
-      env.gain.exponentialRampToValueAtTime(vol*0.92,startTime+dur);
+      env.gain.exponentialRampToValueAtTime(vol*0.82,startTime+dur);
       env.gain.exponentialRampToValueAtTime(0.0001,startTime+dur+release);
-      const bowDur=Math.min(0.10,attack*1.2);
-      const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,bowDur,true);
-      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass'; nbp.frequency.value=Math.min(3400,Math.max(1500,f*2.4)); nbp.Q.value=1.9;
-      const ng=ctx.createGain();
-      ng.gain.setValueAtTime(0.0001,startTime);
-      ng.gain.linearRampToValueAtTime(vol*0.18,startTime+0.02);
-      ng.gain.exponentialRampToValueAtTime(0.0001,startTime+bowDur);
-      o1.connect(g1); o2.connect(g2); sub.connect(gs);
-      g1.connect(hp); g2.connect(hp); gs.connect(hp);
-      hp.connect(b1); b1.connect(b2); b2.connect(lp); lp.connect(env); env.connect(out);
-      n.connect(nbp); nbp.connect(ng); ng.connect(out);
-      const stopAt=startTime+dur+release+0.04;
-      o1.start(startTime); o2.start(startTime); sub.start(startTime); lfo.start(startTime); n.start(startTime);
-      o1.stop(stopAt); o2.stop(stopAt); sub.stop(stopAt); lfo.stop(stopAt); n.stop(startTime+bowDur+0.02);
+      env.gain.linearRampToValueAtTime(0,startTime+dur+release+0.015);
+      o1.connect(lp); o2.connect(lp); lp.connect(env); env.connect(out);
+      const stopAt=startTime+dur+release+0.025;
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(stopAt); o2.stop(stopAt);
       return;
     }
     if(inst==='celesta'){
+      // 聖誕節：柔錘暖鋼片琴（羊毛軟錘低通暖音）
+      const f=warmAcousticFreq(freq,580);
       const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain();
+      const lp=ctx.createBiquadFilter(), g1=ctx.createGain(), g2=ctx.createGain();
       o1.type='sine'; o2.type='sine';
       o1.frequency.setValueAtTime(f,startTime);
       o2.frequency.setValueAtTime(f*2.002,startTime);
-      const d=Math.max(0.55,dur*1.25);
-      const o2Gain=f*2>4200?vol*0.20:vol*0.36;
-      g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.08,startTime+0.009); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d); g1.gain.linearRampToValueAtTime(0,startTime+d+0.015);
-      g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(o2Gain,startTime+0.007); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+d*0.58); g2.gain.linearRampToValueAtTime(0,startTime+d*0.58+0.015);
-      o1.connect(g1); o2.connect(g2);
-      g1.connect(out); g2.connect(out);
-      const stopAt=startTime+d+0.03;
+      const d=Math.max(0.65,dur*1.35);
+      lp.type='lowpass'; lp.frequency.value=1080;
+      g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.12,startTime+0.022); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d); g1.gain.linearRampToValueAtTime(0,startTime+d+0.015);
+      g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(vol*0.14,startTime+0.014); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+d*0.48); g2.gain.linearRampToValueAtTime(0,startTime+d*0.48+0.015);
+      o1.connect(g1); o2.connect(g2); g1.connect(lp); g2.connect(lp); lp.connect(out);
       o1.start(startTime); o2.start(startTime);
-      o1.stop(stopAt); o2.stop(startTime+d*0.58+0.03);
-      if(!mobile && f*4.0<=6500){
-        const o3=ctx.createOscillator(), g3=ctx.createGain();
-        o3.type='sine';
-        o3.frequency.setValueAtTime(f*4.0,startTime);
-        g3.gain.setValueAtTime(0.0001,startTime); g3.gain.linearRampToValueAtTime(vol*0.12,startTime+0.005); g3.gain.exponentialRampToValueAtTime(0.0001,startTime+0.14); g3.gain.linearRampToValueAtTime(0,startTime+0.155);
-        o3.connect(g3); g3.connect(out);
-        o3.start(startTime); o3.stop(startTime+0.17);
-      }
+      o1.stop(startTime+d+0.03); o2.stop(startTime+d*0.52+0.03);
       return;
     }
     if(inst==='chime'){
-      const ratios=[1,2.0,2.41,3.0];
-      const weights=[1.0,0.42,0.22,0.16];
-      const decays=[1.45,1.0,0.72,0.48];
-      const baseD=Math.max(0.75,dur*1.3);
-      ratios.forEach((r,idx)=>{
-        const o=ctx.createOscillator(), g=ctx.createGain();
-        o.type=idx===0?'sine':'triangle';
-        o.frequency.setValueAtTime(f*r,startTime);
-        const nd=baseD*decays[idx];
-        g.gain.setValueAtTime(0.0001,startTime);
-        g.gain.linearRampToValueAtTime(vol*weights[idx],startTime+0.006);
-        g.gain.exponentialRampToValueAtTime(0.0001,startTime+nd);
-        o.connect(g); g.connect(out);
-        o.start(startTime); o.stop(startTime+nd+0.03);
-      });
+      // 元旦新年：溫厚遠距銅鐘管鐘
+      const f=warmAcousticFreq(freq,480);
+      const baseD=Math.max(0.85,dur*1.45);
+      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+      const lp=ctx.createBiquadFilter(), g1=ctx.createGain(), g2=ctx.createGain();
+      o1.type='sine'; o2.type='sine';
+      o1.frequency.setValueAtTime(f,startTime);
+      o2.frequency.setValueAtTime(f*2.41,startTime);
+      lp.type='lowpass'; lp.frequency.value=950;
+      g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.15,startTime+0.026); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+baseD);
+      g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(vol*0.12,startTime+0.018); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+baseD*0.46);
+      o1.connect(g1); o2.connect(g2); g1.connect(lp); g2.connect(lp); lp.connect(out);
+      o1.start(startTime); o2.start(startTime);
+      o1.stop(startTime+baseD+0.03); o2.stop(startTime+baseD*0.5+0.03);
       return;
     }
     if(inst==='guzheng'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const lp=ctx.createBiquadFilter(), body=ctx.createBiquadFilter(), env=ctx.createGain();
-      o1.type='sawtooth'; o2.type='triangle';
-      // 輕微撥弦音高回滑（韻味）
-      o1.frequency.setValueAtTime(f*1.016,startTime);
-      o1.frequency.exponentialRampToValueAtTime(f,startTime+0.055);
-      o2.frequency.setValueAtTime(f*2.0,startTime);
-      const d=Math.max(0.65,dur*1.45);
-      lp.type='lowpass'; lp.Q.value=1.2;
-      lp.frequency.setValueAtTime(Math.min(5200,f*6.0),startTime);
-      lp.frequency.exponentialRampToValueAtTime(Math.max(680,f*1.5),startTime+d*0.75);
-      body.type='peaking'; body.frequency.value=880; body.Q.value=1.4; body.gain.value=3.0;
-      const g2=ctx.createGain(); g2.gain.value=0.35;
-      env.gain.setValueAtTime(0.0001,startTime);
-      env.gain.linearRampToValueAtTime(vol*1.2,startTime+0.005);
-      env.gain.exponentialRampToValueAtTime(vol*0.26,startTime+0.24);
-      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      o1.connect(lp); o2.connect(g2); g2.connect(lp);
-      lp.connect(body); body.connect(env); env.connect(out);
-      // 撥片瞬態
-      const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,0.032,false);
-      const nbp=ctx.createBiquadFilter(); nbp.type='bandpass'; nbp.frequency.value=Math.min(4200,f*3.2); nbp.Q.value=1.8;
-      const ng=ctx.createGain();
-      ng.gain.setValueAtTime(0.0001,startTime);
-      ng.gain.linearRampToValueAtTime(vol*0.28,startTime+0.004);
-      ng.gain.exponentialRampToValueAtTime(0.0001,startTime+0.03);
-      ng.gain.linearRampToValueAtTime(0,startTime+0.038);
-      n.connect(nbp); nbp.connect(ng); ng.connect(out);
-      o1.start(startTime); o2.start(startTime); n.start(startTime,0,0.042);
-      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04);
+      // 農曆春節：物理建模絲弦古箏（溫暖中低音）
+      const f=warmAcousticFreq(freq,540);
+      playKSStringNote(ctx,out,f,startTime,Math.max(0.85,dur*1.45),vol*1.15,{
+        pluckPos:0.16, smoothPasses:7, damping:0.9972, attackSec:0.015, bodyFreq:300, bodyGain:4.2, lpFreq:1350
+      });
       return;
     }
     if(inst==='flute'||inst==='xiao'){
+      // 元宵節竹笛 / 中秋節洞簫：柔和氣息木管
       const isXiao=inst==='xiao';
-      const tone=isXiao?f*0.5:f; // 洞簫低八度更沉靜溫潤
-      const attack=isXiao?0.095:0.055;
-      const release=isXiao?0.22:0.15;
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain();
-      o1.type='sine'; o2.type='triangle';
-      o1.frequency.setValueAtTime(tone,startTime);
-      o2.frequency.setValueAtTime(tone*2.0,startTime);
-      g1.gain.value=isXiao?0.95:0.88;
-      g2.gain.value=isXiao?0.11:0.20;
-      const lfo=ctx.createOscillator(), lg=ctx.createGain();
-      lfo.type='sine';
-      lfo.frequency.setValueAtTime(isXiao?4.4:5.3,startTime);
-      lg.gain.setValueAtTime(0.0001,startTime);
-      if(dur>0.30){
-        lg.gain.setValueAtTime(0.0001,startTime+Math.min(0.14,dur*0.26));
-        lg.gain.linearRampToValueAtTime(tone*(isXiao?0.0045:0.0055),startTime+Math.min(0.32,dur*0.55));
-      }
-      lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
-      const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=isXiao?1850:3400;
-      const env=ctx.createGain();
+      const tone=warmAcousticFreq(freq,isXiao?440:560);
+      const attack=isXiao?0.095:0.068;
+      const release=isXiao?0.26:0.18;
+      const o1=ctx.createOscillator(), lp=ctx.createBiquadFilter(), env=ctx.createGain();
+      o1.type='sine';
+      o1.frequency.setValueAtTime(tone*0.992,startTime);
+      o1.frequency.exponentialRampToValueAtTime(tone,startTime+0.06);
+      lp.type='lowpass'; lp.frequency.value=isXiao?820:1080;
       env.gain.setValueAtTime(0.0001,startTime);
-      env.gain.linearRampToValueAtTime(vol*(isXiao?1.55:1.25),startTime+attack);
-      env.gain.exponentialRampToValueAtTime(vol*(isXiao?1.15:0.95),startTime+dur);
+      env.gain.linearRampToValueAtTime(vol*(isXiao?1.45:1.2),startTime+attack);
+      env.gain.exponentialRampToValueAtTime(vol*(isXiao?1.05:0.9),startTime+dur);
       env.gain.exponentialRampToValueAtTime(0.0001,startTime+dur+release);
-      // 氣息聲（竹笛亮一點、洞簫溫厚一點）
-      const breathDur=Math.min(0.16,dur*0.45+0.05);
+      o1.connect(lp); lp.connect(env); env.connect(out);
+      const breathDur=Math.min(0.18,dur*0.48+0.05);
       const n=ctx.createBufferSource(); n.buffer=createNoiseBuffer(ctx,breathDur,true);
       const nbp=ctx.createBiquadFilter(); nbp.type='bandpass';
-      nbp.frequency.value=isXiao?Math.min(1800,tone*2.2):Math.min(3600,tone*2.8);
-      nbp.Q.value=isXiao?1.4:2.2;
+      nbp.frequency.value=Math.min(1100,tone*1.7); nbp.Q.value=2.6;
       const ng=ctx.createGain();
       ng.gain.setValueAtTime(0.0001,startTime);
-      ng.gain.linearRampToValueAtTime(vol*(isXiao?0.24:0.18),startTime+0.03);
+      ng.gain.linearRampToValueAtTime(vol*(isXiao?0.16:0.12),startTime+0.04);
       ng.gain.exponentialRampToValueAtTime(0.0001,startTime+breathDur);
-      o1.connect(g1); o2.connect(g2); g1.connect(lp); g2.connect(lp); lp.connect(env); env.connect(out);
       n.connect(nbp); nbp.connect(ng); ng.connect(out);
       const stopAt=startTime+dur+release+0.04;
-      o1.start(startTime); o2.start(startTime); lfo.start(startTime); n.start(startTime);
-      o1.stop(stopAt); o2.stop(stopAt); lfo.stop(stopAt); n.stop(startTime+breathDur+0.02);
+      o1.start(startTime); n.start(startTime);
+      o1.stop(stopAt); n.stop(startTime+breathDur+0.02);
       return;
     }
     if(inst==='harp'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const lp=ctx.createBiquadFilter(), env=ctx.createGain(), g2=ctx.createGain();
-      o1.type='triangle'; o2.type='sine';
-      o1.frequency.setValueAtTime(f,startTime);
-      o2.frequency.setValueAtTime(f*2.0,startTime);
-      g2.gain.value=0.32;
-      const d=Math.max(0.85,dur*1.65);
-      lp.type='lowpass'; lp.Q.value=0.6;
-      lp.frequency.setValueAtTime(Math.min(4400,f*4.5),startTime);
-      lp.frequency.exponentialRampToValueAtTime(Math.max(580,f*1.35),startTime+d*0.7);
-      env.gain.setValueAtTime(0.0001,startTime);
-      env.gain.linearRampToValueAtTime(vol*1.28,startTime+0.010);
-      env.gain.exponentialRampToValueAtTime(vol*0.28,startTime+0.32);
-      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(env); env.connect(out);
-      o1.start(startTime); o2.start(startTime);
-      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04);
+      // 清明節：物理建模林間木豎琴
+      const f=warmAcousticFreq(freq,540);
+      playKSStringNote(ctx,out,f,startTime,Math.max(1.0,dur*1.6),vol*1.12,{
+        pluckPos:0.36, smoothPasses:10, damping:0.9978, attackSec:0.018, bodyFreq:260, bodyGain:3.8, lpFreq:1120
+      });
       return;
     }
     if(inst==='piano'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator(), o3=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain(), g3=ctx.createGain();
-      const lp=ctx.createBiquadFilter(), env=ctx.createGain();
-      o1.type='triangle'; o2.type='sine'; o3.type='sawtooth';
-      o1.frequency.setValueAtTime(f,startTime);
-      o2.frequency.setValueAtTime(f,startTime); o2.detune.setValueAtTime(1.8,startTime);
-      o3.frequency.setValueAtTime(f,startTime);
-      g1.gain.value=0.68; g2.gain.value=0.45; g3.gain.value=0.18;
-      const d=Math.max(0.75,dur*1.55);
-      lp.type='lowpass'; lp.Q.value=0.7;
-      lp.frequency.setValueAtTime(Math.min(3600,f*4.2),startTime);
-      lp.frequency.exponentialRampToValueAtTime(Math.max(480,f*1.2),startTime+d*0.65);
-      env.gain.setValueAtTime(0.0001,startTime);
-      env.gain.linearRampToValueAtTime(vol*1.32,startTime+0.009);
-      env.gain.exponentialRampToValueAtTime(vol*0.36,startTime+0.26);
-      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      o1.connect(g1); o2.connect(g2); o3.connect(g3);
-      g1.connect(lp); g2.connect(lp); g3.connect(lp); lp.connect(env); env.connect(out);
-      o1.start(startTime); o2.start(startTime); o3.start(startTime);
-      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04); o3.stop(startTime+d+0.04);
+      // 母親節：物理建模雙弦毛氈柔音鋼琴
+      const f=warmAcousticFreq(freq,500);
+      playKSStringNote(ctx,out,f,startTime,Math.max(0.95,dur*1.55),vol*1.15,{
+        pluckPos:0.42, smoothPasses:13, damping:0.9978, attackSec:0.024, bodyFreq:240, bodyGain:4.0, lpFreq:860, unison:!mobile
+      });
       return;
     }
     if(inst==='marimba'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain();
-      o1.type='sine'; o2.type='sine';
-      o1.frequency.setValueAtTime(f,startTime);
-      o2.frequency.setValueAtTime(f*4.0,startTime); // 木片典型四倍泛音
-      const d=Math.max(0.28,Math.min(0.65,dur*0.95));
-      g1.gain.setValueAtTime(0.0001,startTime);
-      g1.gain.linearRampToValueAtTime(vol*1.45,startTime+0.004);
-      g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      g2.gain.setValueAtTime(0.0001,startTime);
-      g2.gain.linearRampToValueAtTime(vol*0.38,startTime+0.003);
-      g2.gain.exponentialRampToValueAtTime(0.0001,startTime+0.075);
-      o1.connect(g1); o2.connect(g2); g1.connect(out); g2.connect(out);
-      o1.start(startTime); o2.start(startTime);
-      o1.stop(startTime+d+0.03); o2.stop(startTime+0.1);
+      // 端午節：物理木槌玫瑰木馬林巴
+      playPhysicalMarimbaNote(ctx,out,freq,startTime,Math.max(0.42,Math.min(0.88,dur*1.1)),vol*1.25);
       return;
     }
     if(inst==='guitar'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const g2=ctx.createGain(), lp=ctx.createBiquadFilter(), body=ctx.createBiquadFilter(), env=ctx.createGain();
-      o1.type='sawtooth'; o2.type='triangle';
-      const tone=f>900?f*0.5:f;
-      o1.frequency.setValueAtTime(tone,startTime);
-      o2.frequency.setValueAtTime(tone,startTime);
-      g2.gain.value=0.45;
-      const d=Math.max(0.65,dur*1.45);
-      lp.type='lowpass'; lp.Q.value=0.9;
-      lp.frequency.setValueAtTime(Math.min(4200,tone*5.2),startTime);
-      lp.frequency.exponentialRampToValueAtTime(Math.max(520,tone*1.4),startTime+0.35);
-      body.type='peaking'; body.frequency.value=230; body.Q.value=1.5; body.gain.value=3.2;
-      env.gain.setValueAtTime(0.0001,startTime);
-      env.gain.linearRampToValueAtTime(vol*1.22,startTime+0.006);
-      env.gain.exponentialRampToValueAtTime(vol*0.32,startTime+0.22);
-      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(body); body.connect(env); env.connect(out);
-      o1.start(startTime); o2.start(startTime);
-      o1.stop(startTime+d+0.04); o2.stop(startTime+d+0.04);
+      // 父親節：物理建模暖陽尼龍木吉他
+      const f=warmAcousticFreq(freq,460);
+      playKSStringNote(ctx,out,f,startTime,Math.max(0.9,dur*1.45),vol*1.2,{
+        pluckPos:0.28, smoothPasses:9, damping:0.9968, attackSec:0.016, bodyFreq:210, bodyGain:5.0, lpFreq:1020
+      });
       return;
     }
     if(inst==='harpsichord'){
-      const o1=ctx.createOscillator(), o2=ctx.createOscillator();
-      const g1=ctx.createGain(), g2=ctx.createGain();
-      const bp=ctx.createBiquadFilter(), lp=ctx.createBiquadFilter(), env=ctx.createGain();
-      o1.type='sawtooth'; o2.type='square';
-      o1.frequency.setValueAtTime(f,startTime);
-      o2.frequency.setValueAtTime(f*2.0,startTime);
-      g1.gain.value=0.58; g2.gain.value=0.18;
-      bp.type='peaking'; bp.frequency.value=1450; bp.Q.value=1.8; bp.gain.value=4.0;
-      lp.type='lowpass'; lp.frequency.value=Math.min(5400,f*6.0);
-      const d=Math.max(0.38,dur*1.05);
-      env.gain.setValueAtTime(0.0001,startTime);
-      env.gain.linearRampToValueAtTime(vol*0.95,startTime+0.003);
-      env.gain.exponentialRampToValueAtTime(vol*0.24,startTime+0.14);
-      env.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
-      o1.connect(g1); o2.connect(g2); g1.connect(bp); g2.connect(bp); bp.connect(lp); lp.connect(env); env.connect(out);
-      o1.start(startTime); o2.start(startTime);
-      o1.stop(startTime+d+0.03); o2.stop(startTime+d+0.03);
+      // 萬聖節：物理建模古典原木魯特琴（取代刺耳鋸齒大鍵琴）
+      const f=warmAcousticFreq(freq,480);
+      playKSStringNote(ctx,out,f,startTime,Math.max(0.7,dur*1.25),vol*1.1,{
+        pluckPos:0.20, smoothPasses:7, damping:0.9962, attackSec:0.014, bodyFreq:260, bodyGain:4.2, lpFreq:1150
+      });
       return;
     }
-    // 預設：星光八音盒 (musicbox)
-    playBellPartial(ctx,out,f,startTime,Math.max(0.6,dur*1.2),vol*1.05,opts.ratio||2.003);
-    playBellPartial(ctx,out,f*3.0,startTime,Math.max(0.25,dur*0.45),vol*0.18,2.0);
+    // 七夕預設：木質拇指琴（取代高頻金屬八音盒）
+    const f=warmAcousticFreq(freq,560);
+    const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+    const lp=ctx.createBiquadFilter(), g1=ctx.createGain(), g2=ctx.createGain();
+    const d=Math.max(0.75,dur*1.3);
+    o1.type='sine'; o2.type='sine';
+    o1.frequency.setValueAtTime(f,startTime);
+    o2.frequency.setValueAtTime(f*2.95,startTime);
+    lp.type='lowpass'; lp.frequency.value=1020;
+    g1.gain.setValueAtTime(0.0001,startTime); g1.gain.linearRampToValueAtTime(vol*1.12,startTime+0.018); g1.gain.exponentialRampToValueAtTime(0.0001,startTime+d);
+    g2.gain.setValueAtTime(0.0001,startTime); g2.gain.linearRampToValueAtTime(vol*0.08,startTime+0.010); g2.gain.exponentialRampToValueAtTime(0.0001,startTime+0.12);
+    o1.connect(g1); o2.connect(g2); g1.connect(lp); g2.connect(lp); lp.connect(out);
+    o1.start(startTime); o2.start(startTime);
+    o1.stop(startTime+d+0.03); o2.stop(startTime+0.15);
   }
   function playLowPercussion(ctx, out, startTime, f0 = 135, f1 = 58, dur = 0.22, vol = 0.095) {
     const o=ctx.createOscillator(), g=ctx.createGain();
@@ -4017,22 +3981,22 @@ window.installExpiry110 = function (app) {
       const volScale=(isPeak?1:0.78)*(mobileAudio?0.86:1);
       holidayActivePadMode=instCfg.id==='violin'?'strings':(instCfg.id==='chime'||instCfg.id==='harpsichord')?'organ':'warm';
       const playSeq=(notes,opts={})=>{
-        const defDur=opts.dur||0.58, defVol=(opts.vol||0.056)*volScale, ratio=opts.ratio||2.0, oct=opts.oct||1;
+        const defDur=opts.dur||0.62, defVol=(opts.vol||0.056)*volScale, ratio=opts.ratio||2.0;
         const allLayers=instCfg.layers||[{id:instCfg.id,gain:1,oct:1}];
         const layers=mobileAudio?allLayers.slice(0,2):allLayers;
         notes.forEach((n,i)=>{
-          const baseF=(Array.isArray(n)?n[0]:n.f)*oct;
-          const t=Array.isArray(n)?n[1]:n.t;
+          const baseF=Array.isArray(n)?n[0]:n.f;
+          const t=(Array.isArray(n)?n[1]:n.t)*1.06;
           const d=Array.isArray(n)?(n[2]||defDur):(n.d||defDur);
           const v=Array.isArray(n)?(n[3]?n[3]*volScale:defVol*(i===notes.length-1?1.15:1)):(n.v?n.v*volScale:defVol*(i===notes.length-1?1.15:1));
+          const jitter=(Math.random()-0.5)*0.012;
           layers.forEach(layer=>{
             if(layer.minDur&&d<layer.minDur)return;
-            const lf=baseF*(layer.oct||1);
-            const lt=now+t+(layer.delay||0);
+            const lf=baseF*Math.min(1,layer.oct||1);
+            const lt=Math.max(now,now+t+(layer.delay||0)+jitter);
             const lv=v*(layer.gain||1);
             playHolidayInstrumentNote(ctx,out,layer.id,lf,lt,d,lv,{ratio});
           });
-          if(opts.doubleOct&&!mobileAudio)playHolidayInstrumentNote(ctx,out,instCfg.id,baseF*2,now+t,d*0.95,v*0.28,{ratio});
         });
       };
 

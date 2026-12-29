@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zIOWMasVAFsVNEgjoGoIiofyd68RBulgp9DN8T+LjlI=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-u1shfwjRml05Y5C0VpN9100LJIAP+2TxmcUQCumI7eU=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zIOWMasVAFsVNEgjoGoIiofyd68RBulgp9DN8T+LjlI=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-3/GaG/wC038Yk8W4aYVIc29km++PBMXRU2QYSh/nluw=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -13844,7 +13844,8 @@
       updateArchiveBadge();
       updateSmartLensQuotaDisplays();
       loadCustomCategories();
-      currentCategoryChip = getFirstPageCategory();
+      currentPillFilter = 'all';
+      currentCategoryChip = 'all';
 
       try {
         features110 = window.installExpiry110({
@@ -13893,7 +13894,8 @@
         replace: data => {
           items = data.items; archivedItems = data.archivedItems; recentlyDeletedItems = data.recentlyDeletedItems;
           loadCustomCategories(); currentSortMode = localStorage.getItem(HOME_SORT_KEY) || 'expiry_asc';
-          currentCategoryChip = getFirstPageCategory(); setTheme(localStorage.getItem(THEME_KEY) || 'light', false);
+          currentPillFilter = 'all';
+          currentCategoryChip = 'all'; setTheme(localStorage.getItem(THEME_KEY) || 'light', false);
           setScreenFit(localStorage.getItem(SCREEN_FIT_KEY) || getDefaultScreenFit(), false);
           updateArchiveBadge(); updateTrashBadge();
         }
