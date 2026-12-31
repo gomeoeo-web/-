@@ -154,13 +154,15 @@ function bindSheetDrag(modal, onDismiss, scrollArea) {
     modal.removeEventListener('touchmove', onTouchMove, { passive: false });
     if (eligible) modal.addEventListener('touchmove', onTouchMove, { passive: false });
   }
+  const listenerAbort = new AbortController();
+  const sig = listenerAbort.signal;
   modal.addEventListener('touchstart', event => {
     if (event.touches.length !== 1) { attachTouchMove(false); end(event, true); return; }
     if (!gesture) {
       start(event.touches[0], event, 'touch');
       attachTouchMove(!!gesture?.eligible);
     }
-  }, { passive: true });
+  }, { passive: true, signal: sig });
   modal.addEventListener('touchend', event => {
     if (gesture?.kind !== 'touch') return;
     const point = Array.from(event.changedTouches).find(touch => touch.identifier === gesture.id);
@@ -169,8 +171,8 @@ function bindSheetDrag(modal, onDismiss, scrollArea) {
       attachTouchMove(false);
       end(event);
     }
-  }, { passive: false });
-  modal.addEventListener('touchcancel', event => { attachTouchMove(false); end(event, true); }, { passive: true });
+  }, { passive: true, signal: sig });
+  modal.addEventListener('touchcancel', event => { attachTouchMove(false); end(event, true); }, { passive: true, signal: sig });
 
   // Touch has one owner above; pointer events add mouse/pen support without double handling it.
   modal.addEventListener('pointerdown', event => {
@@ -178,13 +180,13 @@ function bindSheetDrag(modal, onDismiss, scrollArea) {
       start(event, event, 'pointer');
       if (gesture?.kind === 'pointer') attachWindowPointer(true);
     }
-  });
+  }, { signal: sig });
   card.addEventListener('lostpointercapture', event => {
     if (gesture?.kind === 'pointer' && gesture.id === event.pointerId) end(event, true);
-  });
+  }, { signal: sig });
   modal.addEventListener('click', event => {
     if (suppressClick && event.detail !== 0) { event.preventDefault(); event.stopImmediatePropagation(); suppressClick = false; }
-  }, true);
+  }, { capture: true, signal: sig });
 
   const styleObserver = new MutationObserver(() => { if (modal.style.display === 'none') reset(); });
   styleObserver.observe(modal, { attributes: true, attributeFilter: ['style'] });
@@ -193,6 +195,8 @@ function bindSheetDrag(modal, onDismiss, scrollArea) {
     reset,
     destroy() {
       attachTouchMove(false);
+      attachWindowPointer(false);
+      listenerAbort.abort();
       reset();
       styleObserver.disconnect();
       controllers.delete(modal);
@@ -238,9 +242,14 @@ function animateModalClose(modal, onClosed) {
   animations.push(...modal.getAnimations());
   // Completion follows the browser's animation timeline at any refresh rate.
   Promise.all(animations.map(animation => animation.finished.catch(() => {}))).then(() => {
-    if (!modal.classList.contains('modal-closing')) return;
+    if (!modal.classList.contains('modal-closing')) {
+      // Modal was reopened mid-close: cancel fill:'forwards' animations so scrim/card don't stay hidden.
+      animations.forEach(animation => { try { animation.cancel(); } catch {} });
+      controller?.reset();
+      return;
+    }
     modal.style.display = 'none';
-    animations.forEach(animation => animation.cancel());
+    animations.forEach(animation => { try { animation.cancel(); } catch {} });
     controller?.reset();
     modal.classList.remove('modal-closing');
     onClosed?.();
@@ -333,12 +342,14 @@ function syncStatusBar(deferVar = false) {
       applyStatusBarVar(root, color);
     }
   } finally {
-    syncingStatusBar = false;
+    // Keep syncingStatusBar true through the current microtask so MutationObserver on #metaThemeColor doesn't re-trigger synchronously.
+    queueMicrotask(() => { syncingStatusBar = false; });
   }
 }
 function observeStatusBar() {
+  const OVERLAY_SEL = '.ios-modal-backdrop, .ios-action-backdrop, .cloud-consent-overlay';
   const observer = new MutationObserver((records) => {
-    if (records.length === 1 && records[0].target.id === 'metaThemeColor' && syncingStatusBar) return;
+    if (syncingStatusBar && records.every(r => r.target.id === 'metaThemeColor')) return;
     syncStatusBar(true);
   });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -349,12 +360,18 @@ function observeStatusBar() {
     modal.addEventListener('animationend', e => { if (e.target === modal) syncStatusBar(false); });
     modal.addEventListener('transitionend', e => { if (e.target === modal) syncStatusBar(false); });
   };
-  document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop, .cloud-consent-overlay').forEach(watchOverlay);
+  document.querySelectorAll(OVERLAY_SEL).forEach(watchOverlay);
   new MutationObserver(records => {
-    for (const record of records) for (const node of record.addedNodes) {
-      if (node.nodeType === 1 && node.matches('.cloud-consent-overlay')) watchOverlay(node);
+    let relevant = false;
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType === 1 && node.matches(OVERLAY_SEL)) { watchOverlay(node); relevant = true; }
+      }
+      for (const node of record.removedNodes) {
+        if (node.nodeType === 1 && node.matches(OVERLAY_SEL)) relevant = true;
+      }
     }
-    syncStatusBar(true);
+    if (relevant) syncStatusBar(true);
   }).observe(document.body, { childList: true });
   syncStatusBar(false);
 }

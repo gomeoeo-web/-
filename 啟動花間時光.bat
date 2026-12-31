@@ -12,5 +12,5 @@ if "%NODE_BIN%"=="" (
   pause
   exit /b 1
 )
-"%NODE_BIN%" scripts\serve.mjs
+"%NODE_BIN%" scripts\serve.mjs %*
 pause

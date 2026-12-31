@@ -177,6 +177,29 @@
     for (const key of ['lifespan_tracker_custom_categories_v1','lifespan_preset_category_overrides']) {
       if (a.settings[key] && b.settings[key]) out.settings[key]=JSON.stringify({...JSON.parse(a.settings[key]),...JSON.parse(b.settings[key])});
     }
+    if (a.settings.lifespan_trips_v1 || b.settings.lifespan_trips_v1) {
+      const parseTripsStore = v => {
+        try {
+          const parsed = JSON.parse(v || 'null');
+          return parsed && Array.isArray(parsed.trips) ? parsed : { activeTripId: '', trips: [] };
+        } catch {
+          return { activeTripId: '', trips: [] };
+        }
+      };
+      const ta = parseTripsStore(a.settings.lifespan_trips_v1);
+      const tb = parseTripsStore(b.settings.lifespan_trips_v1);
+      const seenLocalIds = new Set(tb.trips.map(t => t?.localId).filter(Boolean));
+      const seenCloudIds = new Set(tb.trips.map(t => t?.cloud?.id).filter(Boolean));
+      const extraLocalTrips = ta.trips.filter(t => {
+        if (!t || typeof t !== 'object') return false;
+        if (t.cloud?.id && seenCloudIds.has(t.cloud.id)) return false;
+        if (t.localId && seenLocalIds.has(t.localId)) return false;
+        return true;
+      });
+      const mergedTrips = [...tb.trips, ...extraLocalTrips];
+      const activeTripId = tb.activeTripId || ta.activeTripId || mergedTrips[0]?.localId || '';
+      out.settings.lifespan_trips_v1 = JSON.stringify({ activeTripId, trips: mergedTrips });
+    }
     let seedSetFromSlip = false;
     if (a.settings.lifespan_daily_slips_v1 || b.settings.lifespan_daily_slips_v1) {
       const parseSlips = v => { try { const parsed = JSON.parse(v || '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return []; } };
@@ -208,11 +231,12 @@
     }
     return validateSnapshot(out);
   }
-  function mergeSharedGarden(ga, gb) {
+  function mergeSharedGarden(ga, gb, base = null) {
     if (!ga && !gb) return null;
     if (!ga) return validateSharedGarden(gb);
     if (!gb) return validateSharedGarden(ga);
     const a = validateSharedGarden(ga), b = validateSharedGarden(gb);
+    const baseValid = base ? validateSharedGarden(base) : null;
     const primary = b.totalWatered > a.totalWatered ? b : (a.totalWatered > b.totalWatered ? a : (b.progress >= a.progress ? b : a));
     const latestDate = [a.lastWateredDate, b.lastWateredDate].filter(Boolean).sort().at(-1) || null;
     const todayMembers = new Map();
@@ -231,6 +255,7 @@
       ? latestDate
       : ([a.doubleSunlightDate, b.doubleSunlightDate].filter(Boolean).sort().at(-1) || null);
     let progress = primary.progress;
+    const totalWatered = Math.max(a.totalWatered, b.totalWatered);
     if (a.speciesIndex === b.speciesIndex) {
       progress = Math.max(a.progress, b.progress);
       // If merging two different members watering on the same day triggered double sunlight for the first time
@@ -245,7 +270,7 @@
       lastWateredDate: latestDate,
       wateredByToday,
       doubleSunlightDate,
-      totalWatered: Math.max(a.totalWatered, b.totalWatered),
+      totalWatered,
       collection: [...colMap.values()].slice(0, 80)
     });
   }
@@ -284,24 +309,39 @@
       if(b.settings[key]===undefined)delete out.settings[key];else out.settings[key]=b.settings[key];
     }
     out.boardMessages = rebaseBoardMessages(a.boardMessages, b.boardMessages, c.boardMessages);
-    out.sharedGarden = mergeSharedGarden(b.sharedGarden, c.sharedGarden);
+    out.sharedGarden = mergeSharedGarden(b.sharedGarden, c.sharedGarden, a.sharedGarden);
+    if (JSON.stringify(b.shoppingList || []) !== JSON.stringify(a.shoppingList || []) && JSON.stringify(c.shoppingList || []) === JSON.stringify(a.shoppingList || [])) {
+      out.shoppingList = b.shoppingList;
+    }
     if(isBoardMirror(a.settings[BOARD_SETTING_KEY])||isBoardMirror(b.settings[BOARD_SETTING_KEY])||isBoardMirror(c.settings[BOARD_SETTING_KEY])||out.boardMessages.length||out.sharedGarden){
       out.settings[BOARD_SETTING_KEY] = packBoardSetting(out.boardMessages, out.sharedGarden);
     }
     return {snapshot:validateSnapshot(out),conflicts};
   }
   function rebaseBoardMessages(baseList = [], localList = [], remoteList = []) {
-    const baseIds = new Set(baseList.map(m => m.id));
+    const baseMap = new Map(baseList.map(m => [m.id, m]));
     const localMap = new Map(localList.map(m => [m.id, m]));
     const remoteMap = new Map(remoteList.map(m => [m.id, m]));
     const out = [];
     for (const id of new Set([...localMap.keys(), ...remoteMap.keys()])) {
-      const mine = localMap.get(id), theirs = remoteMap.get(id);
+      const base = baseMap.get(id), mine = localMap.get(id), theirs = remoteMap.get(id);
       // If a message existed in base and either device deleted it, keep it deleted.
-      if (baseIds.has(id) && (!mine || !theirs)) continue;
+      if (base && (!mine || !theirs)) continue;
       if (mine && theirs) {
-        const likes = [...new Set([...(theirs.likes || []), ...(mine.likes || [])])].slice(0, 64);
-        out.push({ ...(theirs.createdAt >= mine.createdAt ? theirs : mine), likes });
+        const baseLikes = new Set(base?.likes || []);
+        const mineLikes = new Set(mine.likes || []);
+        const theirLikes = new Set(theirs.likes || []);
+        const likes = [];
+        for (const uid of new Set([...baseLikes, ...mineLikes, ...theirLikes])) {
+          if (baseLikes.has(uid)) {
+            // Existed in base: keep only if neither side unliked it
+            if (mineLikes.has(uid) && theirLikes.has(uid)) likes.push(uid);
+          } else {
+            // Newly added on either side
+            if (mineLikes.has(uid) || theirLikes.has(uid)) likes.push(uid);
+          }
+        }
+        out.push({ ...(theirs.createdAt >= mine.createdAt ? theirs : mine), likes: likes.slice(0, 64) });
       } else {
         out.push({ ...(mine || theirs), likes: [...((mine || theirs).likes || [])] });
       }

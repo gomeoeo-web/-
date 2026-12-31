@@ -5,15 +5,30 @@ window.installExpiryGoogleAuth = function (app) {
   const OFFICIAL_ENDPOINT = 'https://expiry-ai.gomeoeo.workers.dev';
   const GOOGLE_WEB_CLIENT_ID = '985952595728-g46bahjkfo5h49d0bomam852iitfejjb.apps.googleusercontent.com';
   const AUTH_STORE_KEY = 'lifespan_google_auth_v1';
+  const ACTIVE_SESSION_DIRTY_KEY = 'lifespan_active_session_dirty_v1';
+  const LOGOUT_FADE_IN_KEY = 'lifespan_logout_fade_in_v1';
   const L = window.ExpiryLifecycle;
   const $ = (id) => document.getElementById(id);
 
   let authState = loadAuthState();
+  let authEpoch = 0;
+  let sessionAbort = new AbortController();
+  let hasPendingPersonalSync = false;
+  let logoutInFlight = null;
+  let sessionExpiredInFlight = null;
+  let loginInFlight = false;
+  let lastBoundSpaceSig = '';
   let syncTimer = null;
   let syncInFlight = null;
   let applyingRemote = false;
   let gisLoadPromise = null;
   let activeModal = null;
+  let activeModalDismissible = true;
+  let lastRenderedSignedIn = isSignedIn();
+
+  function prefersReducedMotion() {
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  }
 
   function loadAuthState() {
     try {
@@ -58,24 +73,78 @@ window.installExpiryGoogleAuth = function (app) {
     }
   }
 
-  function createTimeoutSignal(ms) {
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-      return { signal: AbortSignal.timeout(ms), cleanup() {} };
-    }
+  function createRequestSignal(ms, parentSignal = null) {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), ms);
-    return { signal: ctrl.signal, cleanup() { clearTimeout(t); } };
+    const onParentAbort = () => ctrl.abort();
+    if (parentSignal) {
+      if (parentSignal.aborted) ctrl.abort();
+      else parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    return {
+      signal: ctrl.signal,
+      cleanup() {
+        clearTimeout(t);
+        if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
+      }
+    };
   }
 
-  async function apiFetch(path, { method = 'GET', body, auth = true } = {}) {
+  async function handleSessionExpired(message) {
+    if (logoutInFlight) return logoutInFlight;
+    if (sessionExpiredInFlight) return sessionExpiredInFlight;
+    const msg = message || '登入狀態已過期，請重新登入 Google 帳號';
+    sessionExpiredInFlight = (async () => {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+      authEpoch++;
+      try { sessionAbort.abort(); } catch {}
+      sessionAbort = new AbortController();
+      hasPendingPersonalSync = false;
+      syncInFlight = null;
+      inboxInFlight = null;
+      lastBoundSpaceSig = '';
+      authState = null;
+      clearInboxState();
+      hashedSubCache.clear();
+      saveAuthState();
+      closeModal({ immediate: true, force: true });
+      closeFriendsModal(true);
+      app.toast?.(msg);
+      if (typeof app.resetToLoggedOutState === 'function') {
+        try { await app.resetToLoggedOutState(); } catch {}
+      } else {
+        try { await app.features110?.()?.resetForLogout?.(); } catch {}
+        try { app.trips?.()?.resetForLogout?.(); } catch {}
+        try { localStorage.removeItem(ACTIVE_SESSION_DIRTY_KEY); } catch {}
+      }
+      if (typeof app.reloadAfterLogout === 'function') {
+        try { sessionStorage.setItem(LOGOUT_FADE_IN_KEY, '1'); } catch {}
+        app.reloadAfterLogout();
+      }
+    })();
+    try {
+      return await sessionExpiredInFlight;
+    } finally {
+      sessionExpiredInFlight = null;
+    }
+  }
+
+  async function apiFetch(path, { method = 'GET', body, auth = true, timeoutMs = 20000 } = {}) {
+    const reqEpoch = authEpoch;
     const headers = {};
     if (auth) {
       const token = getSessionToken();
-      if (!token) throw new Error('請先登入 Google 帳號');
+      if (!token) {
+        if (authState && authState.expiresAt && authState.expiresAt <= Date.now()) {
+          handleSessionExpired('登入狀態已過期，請重新登入 Google 帳號').catch(() => {});
+        }
+        throw new Error('請先登入 Google 帳號');
+      }
       headers.Authorization = 'Bearer ' + token;
     }
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const reqTimeout = createTimeoutSignal(20000);
+    const reqSignal = createRequestSignal(timeoutMs, auth ? sessionAbort.signal : null);
     let res;
     try {
       res = await fetch(OFFICIAL_ENDPOINT + path, {
@@ -85,27 +154,41 @@ window.installExpiryGoogleAuth = function (app) {
         redirect: 'error',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
-        signal: reqTimeout.signal
+        signal: reqSignal.signal
       });
     } finally {
-      reqTimeout.cleanup();
+      reqSignal.cleanup();
     }
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && auth) {
-      authState = null;
-      saveAuthState();
-      throw new Error(data.message || '登入狀態已過期，請重新登入 Google 帳號');
+    if (res.status === 401 && auth && reqEpoch === authEpoch && !logoutInFlight) {
+      const msg = data.message || '登入狀態已過期，請重新登入 Google 帳號';
+      handleSessionExpired(msg).catch(() => {});
+      throw new Error(msg);
     }
     return { ok: res.ok, status: res.status, data };
   }
 
-  function snapshotHasContent(snap) {
+  function countSnapshotTrips(snap) {
+    try {
+      const raw = snap?.settings?.lifespan_trips_v1;
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.trips) ? parsed.trips.length : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function snapshotHasContent(snap, { ignoreSeedOnly = false } = {}) {
     if (!snap) return false;
+    const items = Array.isArray(snap.items) ? snap.items : [];
+    const realItems = ignoreSeedOnly ? items.filter((it) => it && it.id !== 'seed-milk') : items;
     return (
-      (snap.items?.length || 0) > 0 ||
+      realItems.length > 0 ||
       (snap.archivedItems?.length || 0) > 0 ||
       (snap.recentlyDeletedItems?.length || 0) > 0 ||
-      (snap.shoppingList?.length || 0) > 0
+      (snap.shoppingList?.length || 0) > 0 ||
+      countSnapshotTrips(snap) > 0
     );
   }
 
@@ -131,20 +214,24 @@ window.installExpiryGoogleAuth = function (app) {
     }
   }
 
-  async function pushPersonalSnapshot(expectedRevision, snapOverride = null) {
+  async function pushPersonalSnapshot(expectedRevision, snapOverride = null, { timeoutMs = 20000 } = {}) {
     const features = app.features110?.();
     if (!features || !isSignedIn()) return null;
+    const epoch = authEpoch;
     const snap = snapOverride || features.snapshot();
     const res = await apiFetch('/api/account/sync', {
       method: 'PUT',
-      body: { revision: expectedRevision, snapshot: snap }
+      body: { revision: expectedRevision, snapshot: snap },
+      timeoutMs
     });
+    if (epoch !== authEpoch || !isSignedIn()) return null;
     if (res.status === 409) {
       return { conflict: true, revision: res.data?.revision || 0, snapshot: res.data?.snapshot || null };
     }
     if (!res.ok) {
       throw new Error(res.data?.message || '雲端同步失敗，資料仍保留於本機');
     }
+    hasPendingPersonalSync = false;
     if (authState) {
       authState.personalRevision = res.data.revision;
       authState.lastSyncedAt = res.data.updatedAt || Date.now();
@@ -153,10 +240,48 @@ window.installExpiryGoogleAuth = function (app) {
     return { conflict: false, revision: res.data.revision, snapshot: res.data.snapshot };
   }
 
+  const BOUND_SHARED_STORE_KEY = 'lifespan_bound_shared_v1';
+  let boundSharedCache = null;
+
+  function loadBoundSharedCache() {
+    if (!authState?.user?.sub) return [];
+    if (boundSharedCache && boundSharedCache.sub === authState.user.sub) {
+      return boundSharedCache.list;
+    }
+    try {
+      const raw = localStorage.getItem(BOUND_SHARED_STORE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.sub !== authState.user.sub || !Array.isArray(parsed.list)) return [];
+      boundSharedCache = { sub: parsed.sub, list: parsed.list };
+      return parsed.list;
+    } catch {
+      return [];
+    }
+  }
+
+  function saveBoundSharedCache(list) {
+    if (!authState?.user?.sub || !Array.isArray(list)) return;
+    boundSharedCache = { sub: authState.user.sub, list };
+    try {
+      localStorage.setItem(BOUND_SHARED_STORE_KEY, JSON.stringify(boundSharedCache));
+    } catch {}
+  }
+
+  function clearBoundSharedCache() {
+    boundSharedCache = null;
+    try { localStorage.removeItem(BOUND_SHARED_STORE_KEY); } catch {}
+  }
+
+  function getCachedBoundSharedSpaces() {
+    if (!isSignedIn()) return [];
+    return [...loadBoundSharedCache()];
+  }
+
   async function syncSpaceBinding(kind, space) {
     if (!isSignedIn() || !space?.id || !space?.token) return;
     try {
-      await apiFetch('/api/account/spaces', {
+      const res = await apiFetch('/api/account/spaces', {
         method: 'POST',
         body: {
           kind,
@@ -171,6 +296,9 @@ window.installExpiryGoogleAuth = function (app) {
           }
         }
       });
+      if (kind === 'shared' && res.ok && Array.isArray(res.data?.shared)) {
+        saveBoundSharedCache(res.data.shared);
+      }
     } catch {}
   }
 
@@ -181,6 +309,9 @@ window.installExpiryGoogleAuth = function (app) {
         method: 'POST',
         body: { kind, action: 'remove', id }
       });
+      if (kind === 'shared' && res.ok && Array.isArray(res.data?.shared)) {
+        saveBoundSharedCache(res.data.shared);
+      }
       return res.ok;
     } catch {
       return false;
@@ -191,47 +322,69 @@ window.installExpiryGoogleAuth = function (app) {
     if (!isSignedIn()) return [];
     try {
       const res = await apiFetch('/api/account/spaces');
-      if (!res.ok || !Array.isArray(res.data?.shared)) return [];
+      if (!res.ok || !Array.isArray(res.data?.shared)) return loadBoundSharedCache();
+      saveBoundSharedCache(res.data.shared);
       return res.data.shared;
     } catch {
-      return [];
+      return loadBoundSharedCache();
     }
   }
 
-  async function syncBoundSpacesBidirectional() {
-    if (!isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
+  async function syncBoundSpacesBidirectional({ forceUpsert = false } = {}) {
+    if (!isSignedIn() || logoutInFlight) return { sharedRestored: false, tripsRestored: 0 };
+    const epoch = authEpoch;
     const features = app.features110?.();
     const tripsApi = app.trips?.();
 
     // 1. Auto-upload any solo local trips (without cloud space yet) and push bound spaces into account index
     await tripsApi?.syncLocalTripsToCloud?.();
+    if (epoch !== authEpoch || !isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
     const currentShared = features?.getSharedConnection?.();
-    if (currentShared?.id && currentShared?.token) {
-      await syncSpaceBinding('shared', currentShared);
-    }
     const localTrips = tripsApi?.getTrips?.() || [];
-    for (const t of localTrips) {
-      if (t?.cloud?.id && t?.cloud?.token) {
-        await syncSpaceBinding('trip', {
-          id: t.cloud.id,
-          token: t.cloud.token,
-          ownerToken: t.cloud.ownerToken || '',
-          editorToken: t.cloud.editorToken || '',
-          name: t.data?.title || ''
-        });
+    const boundSigParts = [
+      currentShared?.id && currentShared?.token
+        ? `s:${currentShared.id}:${currentShared.token}:${currentShared.ownerToken ? 1 : 0}:${currentShared.name || ''}`
+        : '',
+      ...localTrips
+        .filter((t) => t?.cloud?.id && t?.cloud?.token)
+        .map((t) => `t:${t.cloud.id}:${t.cloud.token}:${t.cloud.ownerToken ? 1 : 0}:${t.data?.title || ''}`)
+        .sort()
+    ];
+    const nextSig = boundSigParts.join('|');
+    if (forceUpsert || nextSig !== lastBoundSpaceSig) {
+      if (currentShared?.id && currentShared?.token) {
+        await syncSpaceBinding('shared', currentShared);
+        if (epoch !== authEpoch || !isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
       }
+      for (const t of localTrips) {
+        if (epoch !== authEpoch || !isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
+        if (t?.cloud?.id && t?.cloud?.token) {
+          await syncSpaceBinding('trip', {
+            id: t.cloud.id,
+            token: t.cloud.token,
+            ownerToken: t.cloud.ownerToken || '',
+            editorToken: t.cloud.editorToken || '',
+            name: t.data?.title || ''
+          });
+        }
+      }
+      if (epoch === authEpoch && isSignedIn()) lastBoundSpaceSig = nextSig;
     }
 
     // 2. Fetch account's bound spaces and restore missing ones locally
+    if (epoch !== authEpoch || !isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
     const res = await apiFetch('/api/account/spaces');
-    if (!res.ok) return { sharedRestored: false, tripsRestored: 0 };
+    if (epoch !== authEpoch || !isSignedIn() || !res.ok) return { sharedRestored: false, tripsRestored: 0 };
     let sharedRestored = false;
     const sharedList = Array.isArray(res.data?.shared) ? res.data.shared : [];
+    saveBoundSharedCache(sharedList);
     if (!features?.sharedConnected?.() && sharedList.length > 0) {
       sharedRestored = Boolean(await features?.restoreSharedFromAccount?.(sharedList[0]));
+      if (epoch !== authEpoch || !isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
     }
     const tripList = Array.isArray(res.data?.trips) ? res.data.trips : [];
     const tripsRestored = (await tripsApi?.restoreTripSpacesFromAccount?.(tripList)) || 0;
+    if (epoch !== authEpoch || !isSignedIn()) return { sharedRestored: false, tripsRestored: 0 };
     if (authState) {
       authState.boundCounts = { shared: sharedList.length, trips: tripList.length };
       saveAuthState();
@@ -240,21 +393,56 @@ window.installExpiryGoogleAuth = function (app) {
   }
 
   let activeModalOnClose = null;
-  function closeModal() {
+  let closingModal = null;
+  let closingModalTimer = null;
+  let closingModalFinish = null;
+  function flushClosingModal() {
+    if (!closingModalFinish) return;
+    clearTimeout(closingModalTimer);
+    closingModalTimer = null;
+    const fn = closingModalFinish;
+    closingModalFinish = null;
+    closingModal = null;
+    fn();
+  }
+  function closeModal({ immediate = false, force = false } = {}) {
     if (!activeModal) return;
+    if (!force && !activeModalDismissible) return;
     const m = activeModal;
     const onClose = activeModalOnClose;
     activeModal = null;
     activeModalOnClose = null;
-    try { m.remove(); } catch {}
-    app.unlockOverlay?.();
-    if (typeof onClose === 'function') {
-      try { onClose(); } catch {}
+    activeModalDismissible = true;
+    let done = false;
+    const finishRemove = () => {
+      if (done) return;
+      done = true;
+      try { m.remove(); } catch {}
+      app.unlockOverlay?.();
+      if (typeof onClose === 'function') {
+        try { onClose(); } catch {}
+      }
+    };
+    if (immediate || prefersReducedMotion()) {
+      finishRemove();
+      return;
     }
+    m.classList.add('modal-closing');
+    closingModal = m;
+    closingModalFinish = finishRemove;
+    closingModalTimer = setTimeout(() => {
+      if (closingModal === m) {
+        closingModal = null;
+        closingModalFinish = null;
+        closingModalTimer = null;
+      }
+      finishRemove();
+    }, 170);
   }
 
-  function openModal(title, bodyHtml, { onClose } = {}) {
-    closeModal();
+  function openModal(title, bodyHtml, { onClose, dismissible = true } = {}) {
+    flushClosingModal();
+    closeModal({ immediate: true, force: true });
     const featDlg = $('featuresDialog');
     if (featDlg?.open) {
       try { featDlg.close(); } catch {}
@@ -262,24 +450,59 @@ window.installExpiryGoogleAuth = function (app) {
     const backdrop = document.createElement('div');
     backdrop.className = 'ios-modal-backdrop';
     backdrop.id = 'googleAuthModalBackdrop';
-    backdrop.style.cssText = 'position:fixed;inset:0;z-index:26000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,0.52);';
+    backdrop.style.cssText = 'position:fixed;inset:0;z-index:26000;display:flex;align-items:center;justify-content:center;padding:16px;';
     backdrop.innerHTML = `
-      <div class="ios-modal-card" style="width:min(420px,100%);max-height:85vh;overflow:auto;border-radius:20px;padding:18px 18px 20px;background:var(--ios-surface);color:var(--ios-text-primary);border:1px solid var(--ios-border);box-shadow:0 20px 50px rgba(0,0,0,0.32);">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
-          <h3 style="margin:0;font-size:17px;font-weight:700;color:var(--ios-text-primary);">${esc(title)}</h3>
-          <button type="button" id="gAuthModalClose" aria-label="關閉" style="border:none;background:var(--ios-surface-elevated);color:var(--ios-text-primary);width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:14px;">✕</button>
+      <div class="ios-modal-card" style="width:min(420px,100%);max-height:85vh;overflow:auto;padding:20px 20px 22px;">
+        <div class="ios-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:0;border:none;">
+          <h3 id="gAuthModalTitle" style="margin:0;font-size:17px;font-weight:700;color:var(--ios-text-primary);">${esc(title)}</h3>
+          ${dismissible ? '<button type="button" id="gAuthModalClose" class="btn-modal-close" aria-label="關閉" style="width:34px;height:34px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;">✕</button>' : ''}
         </div>
         <div id="gAuthModalBody" style="color:var(--ios-text-primary);">${bodyHtml}</div>
       </div>`;
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal();
+      if (e.target === backdrop && activeModalDismissible) closeModal();
     });
     document.body.appendChild(backdrop);
     activeModal = backdrop;
+    activeModalDismissible = dismissible;
     activeModalOnClose = typeof onClose === 'function' ? onClose : null;
     app.lockOverlay?.();
-    $('gAuthModalClose')?.addEventListener('click', closeModal);
+    $('gAuthModalClose')?.addEventListener('click', () => closeModal());
     return backdrop;
+  }
+
+  function showModalStatus(title, subtitle, { success = false } = {}) {
+    const titleEl = $('gAuthModalTitle');
+    const bodyEl = $('gAuthModalBody');
+    const closeBtn = $('gAuthModalClose');
+    if (titleEl && title) titleEl.textContent = title;
+    if (closeBtn) closeBtn.hidden = true;
+    activeModalDismissible = false;
+    if (!bodyEl) return;
+    bodyEl.innerHTML = success
+      ? `<div class="g-auth-status-panel">
+          <div class="g-auth-success-ring" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>
+          </div>
+          <div style="font-size:15px;font-weight:700;color:var(--ios-text-primary);">${esc(subtitle || '登入完成')}</div>
+        </div>`
+      : `<div class="g-auth-status-panel">
+          <div class="g-auth-spinner" aria-hidden="true"></div>
+          <div style="font-size:14px;font-weight:600;color:var(--ios-text-secondary);">${esc(subtitle || '驗證並同步雲端資料中…')}</div>
+        </div>`;
+  }
+
+  function showLogoutCurtain() {
+    if (document.getElementById('gAuthLogoutCurtain')) return;
+    const curtain = document.createElement('div');
+    curtain.id = 'gAuthLogoutCurtain';
+    curtain.className = 'g-auth-logout-curtain';
+    curtain.innerHTML = `
+      <div class="g-auth-logout-curtain-icon" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </div>
+      <div class="g-auth-logout-curtain-text">已安全登出，正在恢復未登入狀態…</div>`;
+    document.body.appendChild(curtain);
   }
 
   function showFirstSyncConflictModal(localSnap, cloudSnap, cloudRevision) {
@@ -292,36 +515,55 @@ window.installExpiryGoogleAuth = function (app) {
       };
       const localCount = (localSnap.items?.length || 0) + (localSnap.archivedItems?.length || 0);
       const cloudCount = (cloudSnap.items?.length || 0) + (cloudSnap.archivedItems?.length || 0);
+      const localTrips = countSnapshotTrips(localSnap);
+      const cloudTrips = countSnapshotTrips(cloudSnap);
+      const formatSummary = (itemsN, tripsN) => {
+        const parts = [];
+        if (itemsN > 0) parts.push(`<strong>${itemsN}</strong> 筆物品`);
+        if (tripsN > 0) parts.push(`<strong>${tripsN}</strong> 個旅遊行程`);
+        return parts.length ? parts.join('、') : '<strong>0</strong> 筆資料';
+      };
       openModal(
         '發現本機與雲端皆有資料',
-        `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;opacity:0.9;">
-          此裝置目前有 <strong>${localCount}</strong> 筆資料，Google 帳號雲端有 <strong>${cloudCount}</strong> 筆資料。請選擇首次同步方式：
+        `<p class="g-auth-stagger" style="margin:0 0 12px;font-size:14px;line-height:1.5;opacity:0.9;">
+          此裝置目前有 ${formatSummary(localCount, localTrips)}，Google 帳號雲端有 ${formatSummary(cloudCount, cloudTrips)}。請選擇首次同步方式：
         </p>
         <div style="display:flex;flex-direction:column;gap:10px;">
-          <button type="button" id="gSyncMerge" style="padding:12px 14px;border-radius:12px;border:none;background:#0a84ff;color:#fff;font-weight:600;cursor:pointer;text-align:left;">
-            合併兩邊資料（建議）<div style="font-size:12px;opacity:0.9;font-weight:400;margin-top:2px;">保留本機與雲端所有物品，同識別碼以雲端為主</div>
+          <button type="button" id="gSyncMerge" class="g-auth-btn-primary g-auth-stagger" style="--g-stagger:30ms;padding:12px 14px;border-radius:14px;font-weight:600;cursor:pointer;text-align:left;">
+            合併兩邊資料（建議）<div style="font-size:12px;opacity:0.92;font-weight:400;margin-top:2px;">完整帶入本機物品與旅遊行程，並與雲端資料合併</div>
           </button>
-          <button type="button" id="gSyncUseLocal" style="padding:12px 14px;border-radius:12px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-weight:600;cursor:pointer;text-align:left;">
-            以本機覆蓋雲端<div style="font-size:12px;opacity:0.75;font-weight:400;margin-top:2px;">將此裝置的物品與設定上傳覆蓋雲端</div>
+          <button type="button" id="gSyncUseLocal" class="g-auth-btn-secondary g-auth-stagger" style="--g-stagger:60ms;padding:12px 14px;border-radius:14px;font-weight:600;cursor:pointer;text-align:left;">
+            以本機覆蓋雲端<div style="font-size:12px;opacity:0.75;font-weight:400;margin-top:2px;">將此裝置的物品、旅遊行程與設定上傳覆蓋雲端</div>
           </button>
-          <button type="button" id="gSyncUseCloud" style="padding:12px 14px;border-radius:12px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-weight:600;cursor:pointer;text-align:left;">
+          <button type="button" id="gSyncUseCloud" class="g-auth-btn-secondary g-auth-stagger" style="--g-stagger:90ms;padding:12px 14px;border-radius:14px;font-weight:600;cursor:pointer;text-align:left;">
             以雲端覆蓋本機<div style="font-size:12px;opacity:0.75;font-weight:400;margin-top:2px;">下載帳號雲端資料與設定取代本機</div>
           </button>
         </div>`,
-        { onClose: () => settle('cancelled') }
+        { onClose: () => settle('cancelled'), dismissible: false }
       );
+      let inFlight = false;
       const finish = async (choice) => {
+        if (inFlight) return;
+        inFlight = true;
         activeModalOnClose = null;
-        closeModal();
+        showModalStatus('同步資料中', '正在套用並同步至雲端…');
         try {
           if (choice === 'merge') {
             const merged = L.mergeSnapshots(localSnap, cloudSnap);
             await applyRemotePersonalSnapshot(merged);
-            await pushPersonalSnapshot(cloudRevision, merged);
-            app.toast?.('已合併本機與雲端資料');
+            let pushed = await pushPersonalSnapshot(cloudRevision, merged);
+            if (pushed?.conflict && pushed.snapshot) {
+              const mergedAgain = L.mergeSnapshots(merged, pushed.snapshot);
+              await applyRemotePersonalSnapshot(mergedAgain);
+              pushed = await pushPersonalSnapshot(pushed.revision, mergedAgain);
+              if (pushed?.conflict) throw new Error('雲端資料同時有更新，請重新登入再試');
+            }
           } else if (choice === 'local') {
-            await pushPersonalSnapshot(cloudRevision, localSnap);
-            app.toast?.('已將本機資料同步至雲端');
+            let pushed = await pushPersonalSnapshot(cloudRevision, localSnap);
+            if (pushed?.conflict) {
+              pushed = await pushPersonalSnapshot(pushed.revision, localSnap);
+              if (pushed?.conflict) throw new Error('雲端資料同時有更新，請重新登入再試');
+            }
           } else if (choice === 'cloud') {
             await applyRemotePersonalSnapshot(cloudSnap);
             if (authState) {
@@ -329,12 +571,13 @@ window.installExpiryGoogleAuth = function (app) {
               authState.lastSyncedAt = Date.now();
               saveAuthState();
             }
-            app.toast?.('已下載雲端資料至本機');
           }
           settle(choice);
         } catch (err) {
-          app.toast?.(err?.message || '首次同步失敗，本機資料已保留');
-          settle('error');
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
         }
       };
       $('gSyncMerge')?.addEventListener('click', () => finish('merge'));
@@ -351,85 +594,101 @@ window.installExpiryGoogleAuth = function (app) {
     const remoteRev = remoteRes.data?.revision || 0;
     const remoteSnap = remoteRes.data?.snapshot || null;
     const localSnap = features.snapshot();
-    const hasLocal = snapshotHasContent(localSnap);
+    const hasLocalUserContent = snapshotHasContent(localSnap, { ignoreSeedOnly: true });
     const hasCloud = snapshotHasContent(remoteSnap);
 
+    const pushWithConflictRetry = async (rev, snap) => {
+      const pushed = await pushPersonalSnapshot(rev, snap);
+      if (pushed?.conflict && pushed.snapshot) {
+        const merged = L.mergeSnapshots(snap, pushed.snapshot);
+        await applyRemotePersonalSnapshot(merged);
+        const retry = await pushPersonalSnapshot(pushed.revision, merged);
+        if (retry?.conflict) throw new Error('雲端資料同時有更新，請稍後再試');
+      }
+    };
+
     if (!hasCloud && remoteRev === 0) {
-      await pushPersonalSnapshot(0, localSnap);
-      app.toast?.('Google 帳號已登入，本機資料與設定已備份至雲端');
-    } else if (!hasLocal && hasCloud) {
+      await pushWithConflictRetry(0, localSnap);
+    } else if (!hasLocalUserContent && hasCloud) {
       await applyRemotePersonalSnapshot(remoteSnap);
       if (authState) {
         authState.personalRevision = remoteRev;
         authState.lastSyncedAt = remoteRes.data?.updatedAt || Date.now();
         saveAuthState();
       }
-      app.toast?.('Google 帳號已登入，已自動還原雲端物品與設定');
-    } else if (hasLocal && hasCloud) {
+    } else if (hasLocalUserContent && hasCloud) {
       await showFirstSyncConflictModal(localSnap, remoteSnap, remoteRev);
     } else {
-      await pushPersonalSnapshot(remoteRev, localSnap);
+      await pushWithConflictRetry(remoteRev, localSnap);
     }
 
-    const restored = await syncBoundSpacesBidirectional();
-    if (restored.sharedRestored || restored.tripsRestored > 0) {
-      const parts = [];
-      if (restored.sharedRestored) parts.push('共享空間');
-      if (restored.tripsRestored > 0) parts.push(`${restored.tripsRestored} 個旅遊行程`);
-      app.toast?.(`已從 Google 帳號自動還原：${parts.join('、')}`);
-    }
+    await syncBoundSpacesBidirectional({ forceUpsert: true });
+    app.features110?.()?.refresh?.();
+    app.trips?.()?.refreshAuthUi?.();
   }
 
   async function syncPersonalNow({ silent = false } = {}) {
     if (!isSignedIn() || applyingRemote || !navigator.onLine) return false;
     if (syncInFlight) return syncInFlight;
+    const epoch = authEpoch;
     syncInFlight = (async () => {
       try {
         const expectedRev = Number.isSafeInteger(authState?.personalRevision) ? authState.personalRevision : 0;
         const result = await pushPersonalSnapshot(expectedRev);
+        if (epoch !== authEpoch || !isSignedIn()) return false;
         if (result?.conflict && result.snapshot) {
           const features = app.features110?.();
           const localSnap = features.snapshot();
           const merged = L.mergeSnapshots(localSnap, result.snapshot);
           await applyRemotePersonalSnapshot(merged);
+          if (epoch !== authEpoch || !isSignedIn()) return false;
           await pushPersonalSnapshot(result.revision, merged);
+          if (epoch !== authEpoch || !isSignedIn()) return false;
         }
         await syncBoundSpacesBidirectional();
+        if (epoch !== authEpoch || !isSignedIn()) return false;
         if (!silent) app.toast?.('已同步至 Google 帳號雲端');
         return true;
       } catch (err) {
-        if (!silent) app.toast?.(err?.message || '雲端同步失敗，資料仍保留於本機');
+        if (epoch === authEpoch && !silent) app.toast?.(err?.message || '雲端同步失敗，資料仍保留於本機');
         return false;
       } finally {
-        syncInFlight = null;
+        if (epoch === authEpoch) syncInFlight = null;
       }
     })();
     return syncInFlight;
   }
 
   async function pullPersonalIfNewer() {
-    if (!isSignedIn() || applyingRemote || syncInFlight || !navigator.onLine) return;
+    if (!isSignedIn() || applyingRemote || syncInFlight || logoutInFlight || !navigator.onLine) return;
+    if (hasPendingPersonalSync || syncTimer) return;
+    const epoch = authEpoch;
     try {
       const res = await apiFetch('/api/account/sync');
-      if (!res.ok || !res.data?.snapshot) return;
+      if (epoch !== authEpoch || !isSignedIn() || logoutInFlight || !res.ok || !res.data?.snapshot) return;
+      if (hasPendingPersonalSync || syncTimer) return;
       const remoteRev = res.data.revision || 0;
       const localRev = Number.isSafeInteger(authState?.personalRevision) ? authState.personalRevision : 0;
       if (remoteRev > localRev) {
         await applyRemotePersonalSnapshot(res.data.snapshot);
+        if (epoch !== authEpoch || !isSignedIn() || logoutInFlight) return;
         if (authState) {
           authState.personalRevision = remoteRev;
           authState.lastSyncedAt = res.data.updatedAt || Date.now();
           saveAuthState();
         }
       }
+      if (epoch !== authEpoch || !isSignedIn() || logoutInFlight) return;
       await syncBoundSpacesBidirectional();
     } catch {}
   }
 
   function schedulePersonalSync() {
-    if (!isSignedIn() || applyingRemote) return;
+    if (!isSignedIn() || applyingRemote || logoutInFlight) return;
+    hasPendingPersonalSync = true;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
+      syncTimer = null;
       syncPersonalNow({ silent: true });
     }, 2500);
   }
@@ -443,6 +702,11 @@ window.installExpiryGoogleAuth = function (app) {
     if (!res.ok || !res.data?.sessionToken || !res.data?.user) {
       throw new Error(res.data?.message || 'Google 登入驗證失敗');
     }
+    authEpoch++;
+    try { sessionAbort.abort(); } catch {}
+    sessionAbort = new AbortController();
+    hasPendingPersonalSync = false;
+    lastBoundSpaceSig = '';
     authState = {
       sessionToken: res.data.sessionToken,
       expiresAt: res.data.expiresAt,
@@ -451,9 +715,27 @@ window.installExpiryGoogleAuth = function (app) {
       lastSyncedAt: null,
       boundCounts: { shared: 0, trips: 0 }
     };
+    try { localStorage.setItem(ACTIVE_SESSION_DIRTY_KEY, '1'); } catch {}
     saveAuthState();
+    try {
+      await runInitialLoginSync();
+    } catch (err) {
+      authEpoch++;
+      try { sessionAbort.abort(); } catch {}
+      sessionAbort = new AbortController();
+      hasPendingPersonalSync = false;
+      lastBoundSpaceSig = '';
+      authState = null;
+      clearInboxState();
+      try { localStorage.removeItem(ACTIVE_SESSION_DIRTY_KEY); } catch {}
+      saveAuthState();
+      app.features110?.()?.refresh?.();
+      app.trips?.()?.refreshAuthUi?.();
+      throw err;
+    }
     app.features110?.()?.ensureDefaultEditorFromGoogle?.(authState.user);
-    await runInitialLoginSync();
+    app.features110?.()?.refresh?.();
+    app.trips?.()?.refreshAuthUi?.();
     refreshInbox({ force: true, silent: true }).catch(() => {});
   }
 
@@ -489,23 +771,27 @@ window.installExpiryGoogleAuth = function (app) {
     if (window.Capacitor?.isNativePlatform?.()) {
       openModal(
         'Google 帳號登入',
-        `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;opacity:0.88;">
-          登入後可跨裝置自動同步本機物品、所有偏好與通知設定，以及綁定共享空間與旅遊行程空間。未登入仍可單機使用。
+        `<p class="g-auth-stagger" style="margin:0 0 14px;font-size:14px;line-height:1.5;opacity:0.88;">
+          登入後可啟用共享空間與旅遊行程邀請、跨裝置同步物品與設定；首次登入會自動帶入此裝置現有的本機物品與旅遊行程。未登入仍可單機管理物品與安排個人行程。
         </p>
-        <button type="button" id="gNativeSignInBtn" style="width:100%;padding:12px 16px;border-radius:12px;border:none;background:#0a84ff;color:#fff;font-size:15px;font-weight:600;cursor:pointer;">使用 Google 帳號登入</button>
-        <p id="gAuthErr" style="margin:10px 0 0;font-size:13px;color:#ff453a;"></p>`
+        <button type="button" id="gNativeSignInBtn" class="g-auth-btn-primary g-auth-stagger" style="--g-stagger:40ms;width:100%;padding:12px 16px;border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;">使用 Google 帳號登入</button>
+        <p id="gAuthErr" style="margin:10px 0 0;font-size:13px;color:var(--button-danger-ink, var(--expired-red, #b83c34));"></p>`
       );
       $('gNativeSignInBtn')?.addEventListener('click', async () => {
-        const btn = $('gNativeSignInBtn');
-        const errEl = $('gAuthErr');
-        if (btn) { btn.disabled = true; btn.textContent = '登入中…'; }
-        if (errEl) errEl.textContent = '';
+        if (loginInFlight) return;
+        loginInFlight = true;
         try {
+          showModalStatus('Google 帳號登入', '正在驗證並同步雲端資料…');
           await signInNativeAndroid();
-          closeModal();
+          showModalStatus('Google 帳號已登入', `歡迎回來，${authState?.user?.name || '已同步完成'}`, { success: true });
+          await new Promise((r) => setTimeout(r, prefersReducedMotion() ? 60 : 480));
+          closeModal({ force: true });
         } catch (err) {
-          if (errEl) errEl.textContent = err?.message || 'Google 登入已取消或失敗';
-          if (btn) { btn.disabled = false; btn.textContent = '使用 Google 帳號登入'; }
+          openLoginModal();
+          const newErr = $('gAuthErr');
+          if (newErr) newErr.textContent = err?.message || 'Google 登入已取消或失敗';
+        } finally {
+          loginInFlight = false;
         }
       });
       return;
@@ -513,11 +799,11 @@ window.installExpiryGoogleAuth = function (app) {
 
     openModal(
       'Google 帳號登入',
-      `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;opacity:0.88;">
-        登入後可跨裝置自動同步本機物品、全部偏好設定、共享空間與旅遊行程。未登入仍可正常使用本機與舊邀請碼。
+      `<p class="g-auth-stagger" style="margin:0 0 14px;font-size:14px;line-height:1.5;opacity:0.88;">
+        登入後可啟用共享空間與旅遊行程邀請、跨裝置同步物品與設定；首次登入會自動帶入此裝置現有的本機物品與旅遊行程。未登入仍可單機管理物品與安排個人行程。
       </p>
-      <div id="gWebBtnHost" style="display:flex;justify-content:center;min-height:46px;align-items:center;">載入 Google 登入按鈕中…</div>
-      <p id="gAuthErr" style="margin:10px 0 0;font-size:13px;color:#ff453a;"></p>`
+      <div id="gWebBtnHost" class="g-auth-stagger" style="--g-stagger:40ms;display:flex;justify-content:center;min-height:46px;align-items:center;"><span class="app-btn-spinner" aria-hidden="true"></span>載入 Google 登入按鈕中…</div>
+      <p id="gAuthErr" style="margin:10px 0 0;font-size:13px;color:var(--button-danger-ink, var(--expired-red, #b83c34));"></p>`
     );
 
     loadGoogleGisScript()
@@ -525,27 +811,35 @@ window.installExpiryGoogleAuth = function (app) {
         const host = $('gWebBtnHost');
         if (!host || !window.google?.accounts?.id) return;
         host.innerHTML = '';
+        const themeAttr = document.documentElement?.getAttribute('data-theme') || 'light';
+        const isDarkTheme = themeAttr === 'dark' || themeAttr === 'amoled';
         window.google.accounts.id.initialize({
           client_id: GOOGLE_WEB_CLIENT_ID,
           callback: async (response) => {
+            if (loginInFlight) return;
             const errEl = $('gAuthErr');
             if (!response?.credential) {
               if (errEl) errEl.textContent = '未收到 Google 登入憑證';
               return;
             }
-            host.textContent = '驗證並同步中…';
+            loginInFlight = true;
+            showModalStatus('Google 帳號登入', '正在驗證並同步雲端資料…');
             try {
               await exchangeGoogleIdToken(response.credential);
-              closeModal();
+              showModalStatus('Google 帳號已登入', `歡迎回來，${authState?.user?.name || '已同步完成'}`, { success: true });
+              await new Promise((r) => setTimeout(r, prefersReducedMotion() ? 60 : 480));
+              closeModal({ force: true });
             } catch (err) {
-              if (errEl) errEl.textContent = err?.message || '登入失敗，請稍後再試';
-              host.textContent = '';
-              window.google.accounts.id.renderButton(host, { theme: 'outline', size: 'large', width: 280, text: 'signin_with', locale: 'zh_TW' });
+              openLoginModal();
+              const newErr = $('gAuthErr');
+              if (newErr) newErr.textContent = err?.message || '登入失敗，請稍後再試';
+            } finally {
+              loginInFlight = false;
             }
           }
         });
         window.google.accounts.id.renderButton(host, {
-          theme: 'outline',
+          theme: isDarkTheme ? 'filled_black' : 'outline',
           size: 'large',
           width: 280,
           text: 'signin_with',
@@ -567,72 +861,154 @@ window.installExpiryGoogleAuth = function (app) {
     }
     const u = authState.user;
     const avatarHtml = u.picture
-      ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer" style="width:44px;height:44px;border-radius:50%;object-fit:cover;">`
-      : `<div style="width:44px;height:44px;border-radius:50%;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;">${esc((u.name || u.email || 'G')[0])}</div>`;
+      ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer" style="width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0;">`
+      : `<div class="g-auth-avatar-fallback">${esc((u.name || u.email || 'G')[0])}</div>`;
     const sharedCount = authState.boundCounts?.shared ?? 0;
     const tripsCount = authState.boundCounts?.trips ?? 0;
 
     openModal(
       'Google 帳號與雲端同步',
-      `<div style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--ios-surface-elevated);border:1px solid var(--ios-border);margin-bottom:14px;">
+      `<div class="g-auth-account-card g-auth-stagger">
         ${avatarHtml}
         <div style="min-width:0;flex:1;">
           <div style="font-weight:700;font-size:15px;color:var(--ios-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.name || 'Google 使用者')}</div>
           <div style="font-size:12px;color:var(--ios-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.email || '')}</div>
         </div>
       </div>
-      <div style="font-size:13px;color:var(--ios-text-secondary);line-height:1.65;margin-bottom:14px;">
+      <div class="g-auth-stagger" style="--g-stagger:30ms;font-size:13px;color:var(--ios-text-secondary);line-height:1.65;margin-bottom:14px;">
         <div>上次個人同步：<strong style="color:var(--ios-text-primary);">${esc(formatTime(authState.lastSyncedAt))}</strong></div>
         <div>已綁定雲端空間：共享空間 <strong style="color:var(--ios-text-primary);">${sharedCount}</strong> 個・旅遊行程 <strong style="color:var(--ios-text-primary);">${tripsCount}</strong> 個</div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:10px;">
-        <button type="button" id="gSyncNowBtn" style="padding:11px 14px;border-radius:12px;border:none;background:#0a84ff;color:#fff;font-weight:600;cursor:pointer;">立即同步個人資料與空間</button>
-        <button type="button" id="gLogoutBtn" style="padding:11px 14px;border-radius:12px;border:1px solid rgba(255,69,58,0.55);background:transparent;color:#d9382e;font-weight:600;cursor:pointer;">登出 Google 帳號（保留本機資料）</button>
+      <div class="g-auth-stagger" style="--g-stagger:60ms;display:flex;flex-direction:column;gap:10px;">
+        <button type="button" id="gSyncNowBtn" class="g-auth-btn-primary" style="padding:11px 14px;border-radius:14px;font-weight:600;cursor:pointer;">立即同步個人資料與空間</button>
+        <button type="button" id="gLogoutBtn" class="g-auth-btn-danger" style="padding:11px 14px;border-radius:14px;font-weight:600;cursor:pointer;">登出 Google 帳號</button>
       </div>
-      <p id="gAcctStatus" style="margin:10px 0 0;font-size:12px;color:var(--ios-text-secondary);"></p>`
+      <p class="g-auth-stagger" style="--g-stagger:90ms;margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--ios-text-secondary);">資料已儲存於 Google 帳號雲端；登出後此裝置將清除本機物品、共享空間與旅遊行程，恢復未登入的原始狀態，重新登入即可還原。</p>`
     );
 
+    const modalRef = activeModal;
     $('gSyncNowBtn')?.addEventListener('click', async () => {
       const btn = $('gSyncNowBtn');
-      if (btn) { btn.disabled = true; btn.textContent = '同步中…'; }
-      await syncPersonalNow({ silent: false });
-      closeModal();
+      const logoutBtn = $('gLogoutBtn');
+      const closeBtn = $('gAuthModalClose');
+      activeModalDismissible = false;
+      if (closeBtn) closeBtn.hidden = true;
+      if (logoutBtn) logoutBtn.disabled = true;
+      if (btn) { btn.disabled = true; btn.classList.add('is-loading'); btn.innerHTML = '<span class="app-btn-spinner" aria-hidden="true"></span>同步中…'; }
+      try {
+        await syncPersonalNow({ silent: false });
+      } finally {
+        if (activeModal === modalRef) {
+          closeModal({ force: true });
+        }
+      }
     });
 
     $('gLogoutBtn')?.addEventListener('click', async () => {
+      const btn = $('gLogoutBtn');
+      const syncBtn = $('gSyncNowBtn');
+      activeModalDismissible = false;
+      const closeBtn = $('gAuthModalClose');
+      if (closeBtn) closeBtn.hidden = true;
+      if (syncBtn) syncBtn.disabled = true;
+      if (btn) { btn.disabled = true; btn.classList.add('is-loading'); btn.innerHTML = '<span class="app-btn-spinner" aria-hidden="true"></span>登出中…'; }
       await logout();
-      closeModal();
     });
   }
 
   async function logout() {
-    clearTimeout(syncTimer);
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST', auth: false });
-    } catch {}
-    try {
-      if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.GoogleAuth?.signOut) {
-        await window.Capacitor.Plugins.GoogleAuth.signOut();
+    if (logoutInFlight) return logoutInFlight;
+    logoutInFlight = (async () => {
+      const hadPendingSync = Boolean(syncTimer || hasPendingPersonalSync);
+      clearTimeout(syncTimer);
+      syncTimer = null;
+
+      // 1. 僅在有尚未上傳的本機個人變更時，先等待既有的 syncInFlight 結束再做短逾時單向推送（絕不拉取或還原空間）
+      if (syncInFlight) {
+        await Promise.race([
+          syncInFlight.catch(() => {}),
+          new Promise((r) => setTimeout(r, 2000))
+        ]);
       }
-    } catch {}
-    authState = null;
-    clearInboxState();
-    saveAuthState();
-    app.toast?.('已登出 Google 帳號，本機資料已完整保留');
+      if (hadPendingSync && hasPendingPersonalSync && isSignedIn() && navigator.onLine) {
+        try {
+          const expectedRev = Number.isSafeInteger(authState?.personalRevision) ? authState.personalRevision : 0;
+          await pushPersonalSnapshot(expectedRev, null, { timeoutMs: 3000 });
+        } catch {}
+      }
+
+      // 2. 立即遞增 session epoch 並中止所有進行中的同步請求，防止舊回應寫回畫面
+      authEpoch++;
+      try { sessionAbort.abort(); } catch {}
+      sessionAbort = new AbortController();
+      hasPendingPersonalSync = false;
+      syncInFlight = null;
+      inboxInFlight = null;
+      lastBoundSpaceSig = '';
+      authState = null;
+      clearInboxState();
+      hashedSubCache.clear();
+      saveAuthState();
+
+      // 3. 顯示登出過渡幕簾，同時清空此裝置所有本機狀態並重繪
+      const willReload = typeof app.reloadAfterLogout === 'function';
+      if (willReload) showLogoutCurtain();
+      closeModal({ immediate: true, force: true });
+      closeFriendsModal(true);
+
+      if (typeof app.resetToLoggedOutState === 'function') {
+        await app.resetToLoggedOutState();
+      } else {
+        await app.features110?.()?.resetForLogout?.();
+        app.trips?.()?.resetForLogout?.();
+        try { localStorage.removeItem(ACTIVE_SESSION_DIRTY_KEY); } catch {}
+      }
+
+      // 4. 通知後端與原生 Google 插件登出（最多等待 600ms 避免重載中斷原生登出）
+      const bgSignOutTasks = [
+        apiFetch('/api/auth/logout', { method: 'POST', auth: false, timeoutMs: 2500 }).catch(() => {})
+      ];
+      try {
+        if (window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.GoogleAuth?.signOut) {
+          bgSignOutTasks.push(Promise.resolve(window.Capacitor.Plugins.GoogleAuth.signOut()).catch(() => {}));
+        }
+      } catch {}
+      await Promise.race([
+        Promise.allSettled(bgSignOutTasks),
+        new Promise((r) => setTimeout(r, 600))
+      ]);
+
+      // 5. 過渡動畫完成後重載頁面，確保零記憶體、零計時器、零 WebSocket 殘留
+      if (willReload) {
+        try { sessionStorage.setItem(LOGOUT_FADE_IN_KEY, '1'); } catch {}
+        await new Promise((r) => setTimeout(r, prefersReducedMotion() ? 20 : 220));
+        app.reloadAfterLogout();
+      }
+    })();
+    try {
+      return await logoutInFlight;
+    } finally {
+      logoutInFlight = null;
+    }
   }
 
   function renderHeaderAvatarButton() {
     const btn = $('btnOpenSettings');
     if (!btn) return;
-    if (isSignedIn()) {
+    const nowSignedIn = isSignedIn();
+    const authStateChanged = nowSignedIn !== lastRenderedSignedIn;
+    lastRenderedSignedIn = nowSignedIn;
+    if (nowSignedIn) {
       const u = authState.user || {};
       const initial = (u.name || u.email || 'G').trim().charAt(0).toUpperCase() || 'G';
-      const label = u.name || u.email ? `設定與帳號（${u.name || u.email}）` : '設定與帳號';
-      btn.title = label;
-      btn.setAttribute('aria-label', label);
+      const baseLabel = u.name || u.email ? `設定與帳號（${u.name || u.email}）` : '設定與帳號';
+      btn.dataset.baseLabel = baseLabel;
+      btn.title = baseLabel;
+      btn.setAttribute('aria-label', baseLabel);
       btn.classList.add('has-google-avatar');
       const setFallback = () => {
         btn.innerHTML = `<span class="header-settings-avatar header-settings-avatar-fallback" aria-hidden="true">${esc(initial)}</span>`;
+        renderHeaderInviteBadge();
       };
       if (u.picture) {
         const img = document.createElement('img');
@@ -643,14 +1019,23 @@ window.installExpiryGoogleAuth = function (app) {
         img.addEventListener('error', setFallback, { once: true });
         btn.innerHTML = '';
         btn.appendChild(img);
+        renderHeaderInviteBadge();
       } else {
         setFallback();
       }
     } else {
+      btn.dataset.baseLabel = '設定與帳號';
       btn.title = '設定與帳號';
       btn.setAttribute('aria-label', '設定與帳號');
       btn.classList.remove('has-google-avatar');
       btn.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"></path></svg>`;
+      renderHeaderInviteBadge();
+    }
+    if (authStateChanged) {
+      btn.classList.remove('g-avatar-pop-in');
+      void btn.offsetWidth;
+      btn.classList.add('g-avatar-pop-in');
+      setTimeout(() => btn.classList.remove('g-avatar-pop-in'), 380);
     }
   }
 
@@ -694,12 +1079,79 @@ window.installExpiryGoogleAuth = function (app) {
   // 2.3 好友與邀請系統（6 碼好友碼、雙方確認、一鍵邀請、Android 友善動畫）
   // ============================================================================
   const INBOX_STORE_KEY = 'lifespan_google_inbox_v1';
+  const SENT_INVITES_STORE_KEY = 'lifespan_sent_invites_v1';
   const INBOX_THROTTLE_MS = 30000;
   let inboxState = loadInboxState();
   let inboxInFlight = null;
   let activeFriendsModal = null;
   let friendsModalTab = 'friends';
-  const sessionSentInvites = new Set();
+  const sessionSentInvites = loadSentInvites();
+  const hashedSubCache = new Map();
+
+  function loadSentInvites() {
+    const out = new Set();
+    try {
+      const sub = authState?.user?.sub || '';
+      if (!sub) return out;
+      const raw = localStorage.getItem(SENT_INVITES_STORE_KEY);
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.sub === sub && Array.isArray(parsed.keys)) {
+        for (const k of parsed.keys) {
+          if (typeof k === 'string' && k) out.add(k);
+        }
+      }
+    } catch {}
+    return out;
+  }
+
+  function recordSentInvite(key) {
+    if (!key) return;
+    sessionSentInvites.add(key);
+    try {
+      const sub = authState?.user?.sub || '';
+      if (!sub) return;
+      const keys = [...sessionSentInvites].slice(-300);
+      localStorage.setItem(SENT_INVITES_STORE_KEY, JSON.stringify({ sub, keys }));
+    } catch {}
+  }
+
+  async function hashAccountSub(sub) {
+    const clean = typeof sub === 'string' ? sub.trim() : '';
+    if (!clean) return '';
+    if (hashedSubCache.has(clean)) return hashedSubCache.get(clean);
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('google|' + clean));
+      const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      hashedSubCache.set(clean, hex);
+      return hex;
+    } catch {
+      return '';
+    }
+  }
+
+  function getHashedSub(sub) {
+    const clean = typeof sub === 'string' ? sub.trim() : '';
+    if (!clean) return '';
+    if (hashedSubCache.has(clean)) return hashedSubCache.get(clean);
+    hashAccountSub(clean).catch(() => {});
+    return '';
+  }
+
+  async function warmSubHashes(subs = []) {
+    const targets = [];
+    if (authState?.user?.sub) targets.push(authState.user.sub);
+    for (const f of inboxState.friends || []) {
+      if (f?.sub) targets.push(f.sub);
+    }
+    for (const s of subs || []) {
+      if (s) targets.push(s);
+    }
+    const missing = [...new Set(targets)].filter((s) => s && !hashedSubCache.has(s));
+    if (!missing.length) return false;
+    await Promise.all(missing.map((s) => hashAccountSub(s)));
+    return true;
+  }
 
   function emptyInbox() {
     return {
@@ -712,6 +1164,12 @@ window.installExpiryGoogleAuth = function (app) {
     };
   }
 
+  function stripPeerEmail(item) {
+    if (!item || typeof item !== 'object') return item;
+    const { email: _omitted, ...safe } = item;
+    return safe;
+  }
+
   function loadInboxState() {
     if (!authState?.user?.sub) return emptyInbox();
     try {
@@ -722,10 +1180,10 @@ window.installExpiryGoogleAuth = function (app) {
       return {
         sub: parsed.sub,
         friendCode: String(parsed.friendCode || authState.user.friendCode || ''),
-        friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+        friends: Array.isArray(parsed.friends) ? parsed.friends.map(stripPeerEmail) : [],
         friendRequests: {
-          incoming: Array.isArray(parsed.friendRequests?.incoming) ? parsed.friendRequests.incoming : [],
-          outgoing: Array.isArray(parsed.friendRequests?.outgoing) ? parsed.friendRequests.outgoing : []
+          incoming: Array.isArray(parsed.friendRequests?.incoming) ? parsed.friendRequests.incoming.map(stripPeerEmail) : [],
+          outgoing: Array.isArray(parsed.friendRequests?.outgoing) ? parsed.friendRequests.outgoing.map(stripPeerEmail) : []
         },
         invitations: Array.isArray(parsed.invitations) ? parsed.invitations : [],
         loadedAt: Number(parsed.loadedAt || 0)
@@ -752,7 +1210,9 @@ window.installExpiryGoogleAuth = function (app) {
     inboxState.sub = '';
     inboxState.friendCode = '';
     sessionSentInvites.clear();
+    clearBoundSharedCache();
     try { localStorage.removeItem(INBOX_STORE_KEY); } catch {}
+    try { localStorage.removeItem(SENT_INVITES_STORE_KEY); } catch {}
     closeFriendsModal(true);
     renderFriendsSettingsRow();
     renderFriendsBadgesAndBanner();
@@ -761,6 +1221,48 @@ window.installExpiryGoogleAuth = function (app) {
   function getPendingInboxCount() {
     if (!isSignedIn()) return 0;
     return (inboxState.friendRequests?.incoming?.length || 0) + (inboxState.invitations?.length || 0);
+  }
+
+  function getPendingInboxBreakdownText() {
+    if (!isSignedIn()) return '';
+    const incomingCount = inboxState.friendRequests?.incoming?.length || 0;
+    const invitations = inboxState.invitations || [];
+    const sharedCount = invitations.filter((inv) => inv.kind !== 'trip').length;
+    const tripCount = invitations.filter((inv) => inv.kind === 'trip').length;
+    const parts = [];
+    if (incomingCount > 0) parts.push(`${incomingCount} 則好友請求`);
+    if (sharedCount > 0) parts.push(`${sharedCount} 則共享空間邀請`);
+    if (tripCount > 0) parts.push(`${tripCount} 則旅遊行程邀請`);
+    return parts.join('・');
+  }
+
+  function renderHeaderInviteBadge() {
+    const btn = $('btnOpenSettings');
+    if (!btn) return;
+    const pending = getPendingInboxCount();
+    let badge = $('headerInviteBadge');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.id = 'headerInviteBadge';
+      badge.className = 'header-invite-badge';
+      badge.setAttribute('aria-hidden', 'true');
+      btn.appendChild(badge);
+    } else if (badge.parentElement !== btn) {
+      btn.appendChild(badge);
+    }
+    const baseLabel = btn.dataset.baseLabel || '設定與帳號';
+    if (pending > 0) {
+      badge.textContent = pending > 99 ? '99+' : String(pending);
+      badge.hidden = false;
+      const summary = getPendingInboxBreakdownText() || `${pending} 則待處理邀請`;
+      const fullLabel = `${baseLabel}・${summary}`;
+      btn.title = fullLabel;
+      btn.setAttribute('aria-label', fullLabel);
+    } else {
+      badge.hidden = true;
+      btn.title = baseLabel;
+      btn.setAttribute('aria-label', baseLabel);
+    }
   }
 
   async function copyTextWithFallback(text) {
@@ -873,10 +1375,13 @@ window.installExpiryGoogleAuth = function (app) {
     if (!force && inboxState.loadedAt && Date.now() - inboxState.loadedAt < INBOX_THROTTLE_MS) {
       return inboxState;
     }
+    if (logoutInFlight) return inboxState;
     if (inboxInFlight) return inboxInFlight;
+    const epoch = authEpoch;
     inboxInFlight = (async () => {
       try {
         const res = await apiFetch('/api/account/inbox');
+        if (epoch !== authEpoch || !isSignedIn() || logoutInFlight) return inboxState;
         if (!res.ok) {
           if (!silent) app.toast?.(res.data?.message || '讀取好友與邀請失敗');
           return inboxState;
@@ -884,10 +1389,10 @@ window.installExpiryGoogleAuth = function (app) {
         inboxState = {
           sub: authState?.user?.sub || '',
           friendCode: res.data?.friendCode || inboxState.friendCode || '',
-          friends: Array.isArray(res.data?.friends) ? res.data.friends : [],
+          friends: Array.isArray(res.data?.friends) ? res.data.friends.map(stripPeerEmail) : [],
           friendRequests: {
-            incoming: Array.isArray(res.data?.friendRequests?.incoming) ? res.data.friendRequests.incoming : [],
-            outgoing: Array.isArray(res.data?.friendRequests?.outgoing) ? res.data.friendRequests.outgoing : []
+            incoming: Array.isArray(res.data?.friendRequests?.incoming) ? res.data.friendRequests.incoming.map(stripPeerEmail) : [],
+            outgoing: Array.isArray(res.data?.friendRequests?.outgoing) ? res.data.friendRequests.outgoing.map(stripPeerEmail) : []
           },
           invitations: Array.isArray(res.data?.invitations) ? res.data.invitations : [],
           loadedAt: Date.now()
@@ -904,57 +1409,14 @@ window.installExpiryGoogleAuth = function (app) {
         if (!silent) app.toast?.(err?.message || '目前無法連線至伺服器');
         return inboxState;
       } finally {
-        inboxInFlight = null;
+        if (epoch === authEpoch) inboxInFlight = null;
       }
     })();
     return inboxInFlight;
   }
 
   function renderFriendsBadgesAndBanner() {
-    const pending = getPendingInboxCount();
-    const badge = $('sharedFriendsBadge');
-    const dockDot = $('dockSharedInviteDot');
-    const bannerWrap = $('sharedInviteBannerWrap');
-    const bannerTitle = $('sharedInviteBannerTitle');
-    const bannerSub = $('sharedInviteBannerSub');
-
-    if (badge) {
-      if (pending > 0) {
-        badge.textContent = pending > 99 ? '99+' : String(pending);
-        badge.hidden = false;
-      } else {
-        badge.hidden = true;
-      }
-    }
-    if (dockDot) {
-      dockDot.hidden = pending <= 0;
-    }
-    if (bannerWrap) {
-      if (pending > 0) {
-        const inv = inboxState.invitations?.[0];
-        const req = inboxState.friendRequests?.incoming?.[0];
-        if (inv) {
-          const kindLabel = inv.kind === 'trip' ? '旅遊行程' : '共享空間';
-          const namePart = inv.spaceName ? `《${inv.spaceName}》` : '';
-          if (bannerTitle) bannerTitle.textContent = `${inv.fromName || '好友'} 邀請你加入${kindLabel}${namePart}`;
-          if (bannerSub) bannerSub.textContent = pending > 1 ? `另有 ${pending - 1} 則待處理通知・點擊查看` : '點擊查看並一鍵加入';
-        } else if (req) {
-          if (bannerTitle) bannerTitle.textContent = `${req.name || req.email || '新朋友'} 想加你為好友`;
-          if (bannerSub) bannerSub.textContent = pending > 1 ? `共 ${pending} 則待處理邀請・點擊查看` : '點擊確認是否同意';
-        }
-        if (bannerWrap.hidden) {
-          bannerWrap.hidden = false;
-          requestAnimationFrame(() => bannerWrap.classList.remove('is-collapsed'));
-        } else {
-          bannerWrap.classList.remove('is-collapsed');
-        }
-      } else if (!bannerWrap.hidden) {
-        bannerWrap.classList.add('is-collapsed');
-        setTimeout(() => {
-          if (getPendingInboxCount() <= 0) bannerWrap.hidden = true;
-        }, 230);
-      }
-    }
+    renderHeaderInviteBadge();
   }
 
   function renderFriendsSettingsRow() {
@@ -968,7 +1430,6 @@ window.installExpiryGoogleAuth = function (app) {
       row.className = 'settings-row-btn';
       row.addEventListener('click', () => {
         if (!isSignedIn()) {
-          app.toast?.('請先登入 Google 帳號以使用好友功能');
           openAccountModal();
           return;
         }
@@ -978,8 +1439,9 @@ window.installExpiryGoogleAuth = function (app) {
     }
     const pending = getPendingInboxCount();
     const fCount = inboxState.friends?.length || 0;
+    const pendingSummary = pending > 0 ? getPendingInboxBreakdownText() : '';
     const desc = isSignedIn()
-      ? (pending > 0 ? `${fCount} 位好友・${pending} 則待處理邀請` : `${fCount} 位好友${inboxState.friendCode ? `・好友碼 ${inboxState.friendCode}` : ''}`)
+      ? (pending > 0 ? (pendingSummary || `${fCount} 位好友・${pending} 則待處理邀請`) : `${fCount} 位好友${inboxState.friendCode ? `・好友碼 ${inboxState.friendCode}` : ''}`)
       : '登入 Google 後可加好友並一鍵邀請共享或旅遊';
     const badgeHtml = pending > 0 ? `<span class="friends-badge-count" style="margin-right:6px;">${pending > 99 ? '99+' : pending}</span>` : '';
     row.innerHTML = `<span class="settings-icon" aria-hidden="true"><svg class="app-ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></span><span class="settings-info"><span class="settings-title">好友與邀請管理</span><span class="settings-desc">${esc(desc)}</span></span><span class="settings-row-actions">${badgeHtml}<span class="settings-chevron" aria-hidden="true">›</span></span>`;
@@ -1047,7 +1509,7 @@ window.installExpiryGoogleAuth = function (app) {
     if (!space) return { ok: true };
 
     if (inv.kind === 'trip') {
-      const restored = await tripsApi?.restoreTripSpacesFromAccount?.([space]);
+      const restored = await tripsApi?.restoreTripSpacesFromAccount?.([space], { fromInvite: true });
       if (!restored) {
         await removeSpaceBinding('trip', space.id);
         throw new Error('此旅程邀請已失效、邀請碼已更新或行程已刪除');
@@ -1056,7 +1518,7 @@ window.installExpiryGoogleAuth = function (app) {
       return { ok: true };
     }
 
-    const ok = await features?.restoreSharedFromAccount?.(space, { force: true });
+    const ok = await features?.restoreSharedFromAccount?.(space, { force: true, fromInvite: true });
     if (!ok) {
       await removeSpaceBinding('shared', space.id);
       throw new Error('此共享空間邀請已失效、邀請碼已更新或空間已刪除');
@@ -1116,16 +1578,16 @@ window.installExpiryGoogleAuth = function (app) {
           card.className = 'friends-card friends-pressable';
           const row = document.createElement('div');
           row.className = 'friends-card-row';
-          row.appendChild(createAvatarEl(f.name || f.email, f.picture));
+          row.appendChild(createAvatarEl(f.name || '好友', f.picture));
           const meta = document.createElement('div');
           meta.className = 'friends-meta';
-          meta.innerHTML = `<div class="friends-name">${esc(f.name || f.email || '好友')}</div><div class="friends-sub">${esc(f.email || '')}${f.friendCode ? ` · ${esc(f.friendCode)}` : ''}</div>`;
+          meta.innerHTML = `<div class="friends-name">${esc(f.name || '好友')}</div>${f.friendCode ? `<div class="friends-sub">好友碼 ${esc(f.friendCode)}</div>` : ''}`;
           const rmBtn = document.createElement('button');
           rmBtn.type = 'button';
           rmBtn.className = 'friends-btn-danger friends-pressable';
           rmBtn.textContent = '解除好友';
           rmBtn.addEventListener('click', async () => {
-            if (!confirm(`確定要解除與「${f.name || f.email || '此好友'}」的好友關係嗎？`)) return;
+            if (!confirm(`確定要解除與「${f.name || '此好友'}」的好友關係嗎？`)) return;
             rmBtn.disabled = true;
             rmBtn.textContent = '處理中…';
             try {
@@ -1153,12 +1615,15 @@ window.installExpiryGoogleAuth = function (app) {
       if (!incoming.length && !invitations.length && !outgoing.length) {
         newStage.innerHTML = `<div class="friends-empty-box">目前沒有待處理的好友請求或空間／旅遊邀請。</div>`;
       } else {
-        if (invitations.length) {
+        const sharedInvitations = invitations.filter((inv) => inv.kind !== 'trip');
+        const tripInvitations = invitations.filter((inv) => inv.kind === 'trip');
+        const renderInviteGroup = (title, list) => {
+          if (!list.length) return;
           const h = document.createElement('div');
           h.className = 'friends-section-title';
-          h.textContent = `空間與旅遊邀請（${invitations.length}）`;
+          h.textContent = `${title}（${list.length}）`;
           newStage.appendChild(h);
-          invitations.forEach((inv) => {
+          list.forEach((inv) => {
             const wrap = document.createElement('div');
             wrap.className = 'friends-item-collapse';
             const inner = document.createElement('div');
@@ -1203,12 +1668,20 @@ window.installExpiryGoogleAuth = function (app) {
                 renderFriendsSettingsRow();
                 collapseAndRemove(wrap, () => renderFriendsModalBody());
               } catch (err) {
-                inboxState.invitations = (inboxState.invitations || []).filter((x) => x.inviteId !== inv.inviteId);
-                saveInboxState();
-                renderFriendsBadgesAndBanner();
-                renderFriendsSettingsRow();
-                app.toast?.(err?.message || '無法加入此邀請');
-                collapseAndRemove(wrap, () => renderFriendsModalBody());
+                const msg = err?.message || '無法加入此邀請';
+                const permanent = /失效|已刪除|不存在|已更新|找不到/.test(msg);
+                if (permanent) {
+                  inboxState.invitations = (inboxState.invitations || []).filter((x) => x.inviteId !== inv.inviteId);
+                  saveInboxState();
+                  renderFriendsBadgesAndBanner();
+                  renderFriendsSettingsRow();
+                  collapseAndRemove(wrap, () => renderFriendsModalBody());
+                } else {
+                  acceptBtn.disabled = false;
+                  declineBtn.disabled = false;
+                  acceptBtn.textContent = '接受加入';
+                }
+                app.toast?.(msg);
               }
             });
 
@@ -1217,10 +1690,13 @@ window.installExpiryGoogleAuth = function (app) {
               declineBtn.disabled = true;
               declineBtn.textContent = '處理中…';
               try {
-                await apiFetch(`/api/account/invites/${encodeURIComponent(inv.inviteId)}/respond`, {
+                const res = await apiFetch(`/api/account/invites/${encodeURIComponent(inv.inviteId)}/respond`, {
                   method: 'POST',
                   body: { action: 'decline' }
                 });
+                if (!res.ok && res.status !== 404) {
+                  throw new Error(res.data?.message || '操作失敗');
+                }
                 inboxState.invitations = (inboxState.invitations || []).filter((x) => x.inviteId !== inv.inviteId);
                 saveInboxState();
                 renderFriendsBadgesAndBanner();
@@ -1240,7 +1716,10 @@ window.installExpiryGoogleAuth = function (app) {
             wrap.appendChild(inner);
             newStage.appendChild(wrap);
           });
-        }
+        };
+
+        renderInviteGroup('共享空間邀請', sharedInvitations);
+        renderInviteGroup('旅遊行程邀請', tripInvitations);
 
         if (incoming.length) {
           const h = document.createElement('div');
@@ -1256,10 +1735,10 @@ window.installExpiryGoogleAuth = function (app) {
             card.className = 'friends-card';
             const row = document.createElement('div');
             row.className = 'friends-card-row';
-            row.appendChild(createAvatarEl(req.name || req.email, req.picture));
+            row.appendChild(createAvatarEl(req.name || '新朋友', req.picture));
             const meta = document.createElement('div');
             meta.className = 'friends-meta';
-            meta.innerHTML = `<div class="friends-name">${esc(req.name || req.email || '新朋友')}</div><div class="friends-sub">請求加你為好友${req.email ? ` · ${esc(req.email)}` : ''}</div>`;
+            meta.innerHTML = `<div class="friends-name">${esc(req.name || '新朋友')}</div><div class="friends-sub">請求加你為好友${req.friendCode ? ` · 好友碼 ${esc(req.friendCode)}` : ''}</div>`;
             row.appendChild(meta);
 
             const actions = document.createElement('div');
@@ -1324,10 +1803,10 @@ window.installExpiryGoogleAuth = function (app) {
             card.className = 'friends-card';
             const row = document.createElement('div');
             row.className = 'friends-card-row';
-            row.appendChild(createAvatarEl(req.name || req.email, req.picture));
+            row.appendChild(createAvatarEl(req.name || '對象', req.picture));
             const meta = document.createElement('div');
             meta.className = 'friends-meta';
-            meta.innerHTML = `<div class="friends-name">${esc(req.name || req.email || '對象')}</div><div class="friends-sub">等待對方同意</div>`;
+            meta.innerHTML = `<div class="friends-name">${esc(req.name || '對象')}</div><div class="friends-sub">等待對方同意${req.friendCode ? ` · 好友碼 ${esc(req.friendCode)}` : ''}</div>`;
             const cancelBtn = document.createElement('button');
             cancelBtn.type = 'button';
             cancelBtn.className = 'friends-btn-soft friends-pressable';
@@ -1366,7 +1845,6 @@ window.installExpiryGoogleAuth = function (app) {
 
   function openFriendsModal({ initialTab } = {}) {
     if (!isSignedIn()) {
-      app.toast?.('請先登入 Google 帳號以使用好友與一鍵邀請功能');
       openAccountModal();
       return;
     }
@@ -1547,6 +2025,7 @@ window.installExpiryGoogleAuth = function (app) {
       spaceId = '',
       spaceName = '',
       token = '',
+      isOwner = false,
       memberSubs = [],
       ensureCloudSpace = null
     } = opts || {};
@@ -1569,9 +2048,24 @@ window.installExpiryGoogleAuth = function (app) {
       return;
     }
 
-    const memberSet = new Set(Array.isArray(memberSubs) ? memberSubs : []);
+    const getLatestMemberSet = () => {
+      const subs = new Set(Array.isArray(memberSubs) ? memberSubs : []);
+      if (kind === 'shared') {
+        const cur = app.features110?.()?.getSharedConnection?.();
+        if (cur && cur.id === spaceId && Array.isArray(cur.accountSubs)) {
+          cur.accountSubs.forEach((s) => subs.add(s));
+        }
+      } else if (kind === 'trip') {
+        const t = (app.trips?.()?.getTrips?.() || []).find((x) => x?.cloud?.id === spaceId);
+        if (t && Array.isArray(t.cloud?.accountSubs)) {
+          t.cloud.accountSubs.forEach((s) => subs.add(s));
+        }
+      }
+      return subs;
+    };
     const renderRows = () => {
       const friends = inboxState.friends || [];
+      const memberSet = getLatestMemberSet();
       panel.innerHTML = `
         <div class="friends-quick-invite-head">
           <h3>一鍵邀請好友</h3>
@@ -1594,29 +2088,30 @@ window.installExpiryGoogleAuth = function (app) {
       friends.forEach((f) => {
         const row = document.createElement('div');
         row.className = 'friends-quick-row';
-        row.appendChild(createAvatarEl(f.name || f.email, f.picture));
+        row.appendChild(createAvatarEl(f.name || '好友', f.picture));
+        const sentKey = `${kind}:${spaceId}:${f.sub}`;
+        const hashedFriendSub = getHashedSub(f.sub);
+        const alreadyInSpace = memberSet.has(f.sub) || Boolean(hashedFriendSub && memberSet.has(hashedFriendSub));
+        const alreadySent = Boolean(spaceId && sessionSentInvites.has(sentKey));
+        const statusLabel = kind === 'trip' ? '已在行程中' : '已在空間中';
+        const subParts = [];
+        if (f.friendCode) subParts.push(`好友碼 ${esc(f.friendCode)}`);
+        if (alreadyInSpace) subParts.push(statusLabel);
+
         const meta = document.createElement('div');
         meta.className = 'friends-meta';
-        meta.innerHTML = `<div class="friends-name">${esc(f.name || f.email || '好友')}</div><div class="friends-sub">${esc(f.email || '')}</div>`;
+        meta.innerHTML = `<div class="friends-name">${esc(f.name || '好友')}</div>${subParts.length ? `<div class="friends-sub">${subParts.join(' · ')}</div>` : ''}`;
         row.appendChild(meta);
 
-        const sentKey = `${kind}:${spaceId}:${f.sub}`;
-        if (memberSet.has(f.sub)) {
-          const pill = document.createElement('span');
-          pill.className = 'friends-state-pill';
-          pill.textContent = kind === 'trip' ? '已在行程中' : '已在空間中';
-          row.appendChild(pill);
-        } else if (spaceId && sessionSentInvites.has(sentKey)) {
+        if (alreadySent || alreadyInSpace) {
           const pill = document.createElement('span');
           pill.className = 'friends-state-pill is-sent';
-          pill.textContent = '已送出';
+          pill.textContent = '已邀請';
           row.appendChild(pill);
         } else {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'friends-btn-primary friends-pressable';
-          btn.style.padding = '7px 13px';
-          btn.style.fontSize = '12.5px';
+          btn.className = 'app-btn app-btn-primary app-btn-sm friends-pressable';
           btn.textContent = '邀請';
           btn.addEventListener('click', async () => {
             if (!navigator.onLine) {
@@ -1624,7 +2119,8 @@ window.installExpiryGoogleAuth = function (app) {
               return;
             }
             btn.disabled = true;
-            btn.textContent = '送出中…';
+            btn.classList.add('is-loading');
+            btn.innerHTML = '<span class="app-btn-spinner" aria-hidden="true"></span>送出中…';
             try {
               let targetId = spaceId;
               let targetToken = token;
@@ -1633,6 +2129,7 @@ window.installExpiryGoogleAuth = function (app) {
                 const created = await ensureCloudSpace();
                 if (!created?.id || !created?.token) {
                   btn.disabled = false;
+                  btn.classList.remove('is-loading');
                   btn.textContent = '邀請';
                   return;
                 }
@@ -1651,14 +2148,14 @@ window.installExpiryGoogleAuth = function (app) {
                 }
               });
               if (!res.ok) throw new Error(res.data?.message || '送出邀請失敗');
-              sessionSentInvites.add(`${kind}:${targetId}:${f.sub}`);
+              recordSentInvite(`${kind}:${targetId}:${f.sub}`);
               const pill = document.createElement('span');
               pill.className = 'friends-state-pill is-sent';
-              pill.textContent = '已送出';
+              pill.textContent = '已邀請';
               btn.replaceWith(pill);
-              app.toast?.(`已邀請 ${f.name || '好友'}，對方打開 App 就會看到通知`);
             } catch (err) {
               btn.disabled = false;
+              btn.classList.remove('is-loading');
               btn.textContent = '邀請';
               app.toast?.(err?.message || '送出邀請失敗');
             }
@@ -1672,36 +2169,34 @@ window.installExpiryGoogleAuth = function (app) {
 
     renderRows();
     container.appendChild(panel);
+    warmSubHashes().then((updated) => {
+      if (updated && panel.isConnected) renderRows();
+    });
     const onInboxUpdated = () => {
       if (!panel.isConnected) {
         document.removeEventListener('expiry-inbox-updated', onInboxUpdated);
+        document.removeEventListener('expiry-shared-members-updated', onInboxUpdated);
         return;
       }
-      renderRows();
+      warmSubHashes().then(() => {
+        if (panel.isConnected) renderRows();
+      });
     };
     document.addEventListener('expiry-inbox-updated', onInboxUpdated);
+    document.addEventListener('expiry-shared-members-updated', onInboxUpdated);
     if (!inboxState.loadedAt && navigator.onLine) {
       refreshInbox({ force: false, silent: true }).then(() => {
-        if (panel.isConnected) renderRows();
+        warmSubHashes().then(() => {
+          if (panel.isConnected) renderRows();
+        });
       });
     }
   }
 
-  // Bind Shared Page Entry & Banner & Dock Tab Throttled Refresh
-  const btnSharedFriends = $('btnSharedFriends');
-  if (btnSharedFriends) {
-    bindPressableFeedback(btnSharedFriends.parentElement || btnSharedFriends);
-    btnSharedFriends.addEventListener('click', () => {
-      openFriendsModal({ initialTab: getPendingInboxCount() > 0 ? 'invites' : 'friends' });
-    });
-  }
-  const btnSharedInviteBannerView = $('btnSharedInviteBannerView');
-  if (btnSharedInviteBannerView) {
-    bindPressableFeedback($('sharedInviteBannerWrap'));
-    btnSharedInviteBannerView.addEventListener('click', () => {
-      openFriendsModal({ initialTab: 'invites' });
-    });
-  }
+  // Bind Header Settings & Dock Tab Throttled Refresh
+  $('btnOpenSettings')?.addEventListener('click', () => {
+    if (isSignedIn()) refreshInbox({ force: false, silent: true });
+  });
   $('dockTabShared')?.addEventListener('click', () => {
     if (isSignedIn()) refreshInbox({ force: false, silent: true });
   });
@@ -1710,41 +2205,81 @@ window.installExpiryGoogleAuth = function (app) {
   });
 
   // Mount UI and background listeners
+  try {
+    if (sessionStorage.getItem(LOGOUT_FADE_IN_KEY) === '1') {
+      sessionStorage.removeItem(LOGOUT_FADE_IN_KEY);
+      document.body?.classList.add('g-auth-boot-fade');
+      setTimeout(() => document.body?.classList.remove('g-auth-boot-fade'), 300);
+    }
+  } catch {}
   renderSettingsRow();
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && isSignedIn()) {
-      pullPersonalIfNewer();
-      refreshInbox({ force: false, silent: true });
+  if (isSignedIn()) {
+    try { localStorage.setItem(ACTIVE_SESSION_DIRTY_KEY, '1'); } catch {}
+    warmSubHashes().catch(() => {});
+  } else {
+    // 崩潰安全保護：若上次登入會話尚未完成登出即過期或中斷，啟動時自動清空回未登入原始狀態
+    let wasDirty = false;
+    try { wasDirty = localStorage.getItem(ACTIVE_SESSION_DIRTY_KEY) === '1'; } catch {}
+    if (wasDirty && typeof app.resetToLoggedOutState === 'function') {
+      app.resetToLoggedOutState().catch(() => {});
     }
-  });
-  window.addEventListener('online', () => {
-    if (isSignedIn()) {
-      syncPersonalNow({ silent: true });
-      refreshInbox({ force: true, silent: true });
-    }
-  });
+  }
+  const SESSION_REFRESH_WINDOW_MS = 60 * 24 * 3600 * 1000;
+  let lastSessionVerifyAt = 0;
 
-  // Verify existing session silently on startup
-  if (isSignedIn() && navigator.onLine) {
+  function verifyAndRefreshSession({ runInitialPull = false } = {}) {
+    if (!isSignedIn() || !navigator.onLine || logoutInFlight) return;
+    const reqEpoch = authEpoch;
+    lastSessionVerifyAt = Date.now();
     apiFetch('/api/auth/me')
       .then((res) => {
+        if (reqEpoch !== authEpoch || !isSignedIn() || logoutInFlight) return;
         if (res.ok && res.data?.user && authState) {
-          authState.user = res.data.user;
+          authState.user = {
+            ...res.data.user,
+            friendCode: res.data.user.friendCode || authState.user?.friendCode || ''
+          };
+          if (typeof res.data.sessionToken === 'string' && res.data.sessionToken) {
+            authState.sessionToken = res.data.sessionToken;
+          }
           authState.expiresAt = res.data.expiresAt || authState.expiresAt;
           saveAuthState();
           app.features110?.()?.ensureDefaultEditorFromGoogle?.(authState.user);
-          pullPersonalIfNewer();
-          app.trips?.()?.syncLocalTripsToCloud?.();
-          refreshInbox({ force: true, silent: true });
+          if (runInitialPull) {
+            pullPersonalIfNewer();
+            refreshInbox({ force: true, silent: true });
+          }
         }
       })
       .catch(() => {});
   }
 
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isSignedIn() && !logoutInFlight) {
+      pullPersonalIfNewer();
+      refreshInbox({ force: false, silent: true });
+      const remainingMs = (authState?.expiresAt || 0) - Date.now();
+      if (remainingMs > 0 && remainingMs < SESSION_REFRESH_WINDOW_MS && Date.now() - lastSessionVerifyAt > 3600 * 1000) {
+        verifyAndRefreshSession({ runInitialPull: false });
+      }
+    }
+  });
+  window.addEventListener('online', () => {
+    if (isSignedIn() && !logoutInFlight) {
+      syncPersonalNow({ silent: true });
+      refreshInbox({ force: true, silent: true });
+    }
+  });
+
+  // Verify existing session and silently perform sliding refresh on startup
+  verifyAndRefreshSession({ runInitialPull: true });
+
   return {
     isSignedIn,
     getSessionToken,
     getUser: () => (isSignedIn() ? { ...authState.user } : null),
+    getHashedSub,
+    hashAccountSub,
     openAccountModal,
     openFriendsModal,
     refreshInbox,
@@ -1755,6 +2290,8 @@ window.installExpiryGoogleAuth = function (app) {
     syncSpaceBinding,
     removeSpaceBinding,
     getBoundSharedSpaces,
+    getCachedBoundSharedSpaces,
+    handleSessionExpired,
     logout
   };
 };

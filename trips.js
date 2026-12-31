@@ -8,6 +8,33 @@ window.installExpiryTrips = function (app) {
   const PLACE_CACHE_KEY = 'lifespan_trips_place_cache_v1';
   const EDITOR_PROFILE_KEY = 'lifespan_shared_editor_profile_v1';
   const NAV_APP_PREF_KEY = 'lifespan_trips_nav_app_v1';
+  const AUTH_STORE_KEY = 'lifespan_google_auth_v1';
+
+  function isGoogleSignedIn() {
+    if (window.ExpiryGoogleAuth && typeof window.ExpiryGoogleAuth.isSignedIn === 'function') {
+      return window.ExpiryGoogleAuth.isSignedIn();
+    }
+    try {
+      const raw = localStorage.getItem(AUTH_STORE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.sessionToken !== 'string' || !parsed.user?.sub) return false;
+      if (parsed.expiresAt && parsed.expiresAt <= Date.now()) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function requireGoogleAuthForTripsCollab(message = '請先登入 Google 帳號，即可邀請旅伴共享行程') {
+    if (isGoogleSignedIn()) return true;
+    if (typeof window.ExpiryGoogleAuth?.openAccountModal === 'function') {
+      window.ExpiryGoogleAuth.openAccountModal();
+    } else {
+      app.toast(message);
+    }
+    return false;
+  }
   const ROUTE_CACHE_TTL_MS = 7 * 86400000;
   const PLACE_CACHE_TTL_MS = 24 * 3600000;
   const INVITE_PREFIX = 'trip-v1:';
@@ -360,6 +387,7 @@ window.installExpiryTrips = function (app) {
   }
 
   function getEditorProfile() {
+    if (!isGoogleSignedIn()) return { id: '', name: '我', avatar: '' };
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(EDITOR_PROFILE_KEY)); } catch {}
     if (!saved?.id) {
@@ -381,10 +409,131 @@ window.installExpiryTrips = function (app) {
     try { localStorage.setItem(EDITOR_PROFILE_KEY, JSON.stringify(cur)); } catch {}
   }
 
-  function renderAvatarCircle(member) {
+  function isValidAvatarSrc(src) {
+    if (typeof src !== 'string' || !src) return false;
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src) && src.length <= 100000) return true;
+    if (/^https:\/\//.test(src) && src.length <= 500) return true;
+    return false;
+  }
+
+  function findAvatarAcrossAllTrips(member, currentTrip) {
+    const memberId = String(member?.id || '');
+    const memberSub = String(member?.accountSub || '');
+    const memberName = String(member?.name || '').trim();
+    const candidates = [];
+    for (const t of store.trips || []) {
+      const list = t?.cloud?.members;
+      if (!Array.isArray(list)) continue;
+      const ts = Number(t?.data?.updatedAt) || 0;
+      for (const m of list) {
+        if (!m || !isValidAvatarSrc(m.avatar)) continue;
+        if (memberSub && m.accountSub && m.accountSub === memberSub) {
+          candidates.push({ priority: 3, ts, avatar: m.avatar });
+        } else if (memberId && m.id && m.id === memberId) {
+          candidates.push({ priority: 2, ts, avatar: m.avatar });
+        } else if (memberName && String(m.name || '').trim() === memberName) {
+          candidates.push({ priority: 1, ts, avatar: m.avatar });
+        }
+      }
+    }
+    if (!candidates.length) return '';
+    candidates.sort((a, b) => (b.priority - a.priority) || (b.ts - a.ts));
+    return candidates[0].avatar;
+  }
+
+  function resolveMemberAvatar(member, trip = null) {
+    if (!member || typeof member !== 'object') return '';
+    // 1. 該行程成員紀錄本身已有頭像
+    if (isValidAvatarSrc(member.avatar)) return member.avatar;
+
+    const myProfile = getEditorProfile();
+    const authUser = window.ExpiryGoogleAuth?.getUser?.();
+    const memberName = String(member.name || '').trim();
+    const memberLower = memberName.toLowerCase();
+
+    // 2. 其他雲端行程中同一位成員的最新頭像（含已結束行程交叉補齊）
+    const fromOtherTrip = findAvatarAcrossAllTrips(member, trip);
+    if (fromOtherTrip) return fromOtherTrip;
+
+    // 3. 共享空間的已知成員頭像（編輯人自訂頭像會優先同步在共享空間）
+    const sharedKnown = window.expiry110?.getKnownMemberAvatars?.() || [];
+    if (sharedKnown.length && memberName) {
+      const exactShared = sharedKnown.find((x) => x.name === memberName || x.name.toLowerCase() === memberLower);
+      if (exactShared && isValidAvatarSrc(exactShared.avatar)) return exactShared.avatar;
+      const prefixShared = sharedKnown.filter((x) => x.name.startsWith(memberName) || memberName.startsWith(x.name));
+      if (prefixShared.length === 1 && isValidAvatarSrc(prefixShared[0].avatar)) return prefixShared[0].avatar;
+    }
+
+    // 4. 自己（目前登入使用者）的編輯人頭像或 Google 頭像
+    const myHashedSub = window.ExpiryGoogleAuth?.getHashedSub?.(authUser?.sub) || '';
+    const isSelf = Boolean(
+      (authUser?.sub && member.accountSub && (member.accountSub === authUser.sub || (myHashedSub && member.accountSub === myHashedSub))) ||
+      (member.isOwner && trip?.cloud?.ownerToken) ||
+      (memberName && myProfile.name === memberName) ||
+      (memberName && authUser?.name && String(authUser.name).trim() === memberName)
+    );
+    if (isSelf) {
+      if (isValidAvatarSrc(myProfile.avatar)) return myProfile.avatar;
+      if (isValidAvatarSrc(authUser?.picture)) return authUser.picture;
+    }
+
+    // 5. 好友名單中的 Google 頭像（依 accountSub 雜湊、名稱、或行程 accountSubs 唯一配對）
+    const friends = window.ExpiryGoogleAuth?.getInbox?.()?.friends || [];
+    const friendHasSub = (f, subVal) => {
+      if (!f || !subVal) return false;
+      if (f.sub === subVal) return true;
+      const hashed = window.ExpiryGoogleAuth?.getHashedSub?.(f.sub) || '';
+      return Boolean(hashed && hashed === subVal);
+    };
+    if (member.accountSub) {
+      const matchedBySub = friends.find((f) => friendHasSub(f, member.accountSub) && isValidAvatarSrc(f.picture));
+      if (matchedBySub) return matchedBySub.picture;
+    }
+    if (memberName) {
+      const exactFriends = friends.filter((f) => f && String(f.name || '').trim().toLowerCase() === memberLower && isValidAvatarSrc(f.picture));
+      if (exactFriends.length === 1) return exactFriends[0].picture;
+      const fuzzyFriends = friends.filter((f) => {
+        if (!f || !isValidAvatarSrc(f.picture)) return false;
+        const fn = String(f.name || '').trim().toLowerCase();
+        return fn && (fn.includes(memberLower) || memberLower.includes(fn));
+      });
+      if (fuzzyFriends.length === 1) return fuzzyFriends[0].picture;
+    }
+    const tripSubs = Array.isArray(trip?.cloud?.accountSubs) ? trip.cloud.accountSubs : [];
+    const tripMembers = Array.isArray(trip?.cloud?.members) ? trip.cloud.members : [];
+    if (tripSubs.length && tripMembers.length) {
+      const unavataredMembers = tripMembers.filter((m) => m && !isValidAvatarSrc(m.avatar));
+      if (unavataredMembers.length === 1 && unavataredMembers[0] === member) {
+        const usedSubs = new Set(tripMembers.map((m) => m?.accountSub).filter(Boolean));
+        if (authUser?.sub) usedSubs.add(authUser.sub);
+        if (myHashedSub) usedSubs.add(myHashedSub);
+        const otherAvataredNames = new Set(
+          tripMembers
+            .filter((m) => m && m !== member && isValidAvatarSrc(m.avatar))
+            .map((m) => String(m.name || '').trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const remainingFriendSubs = tripSubs.filter((s) => s && !usedSubs.has(s));
+        const candidateFriends = friends.filter((f) => {
+          if (!f || !isValidAvatarSrc(f.picture)) return false;
+          const hashed = window.ExpiryGoogleAuth?.getHashedSub?.(f.sub) || '';
+          const inTrip = remainingFriendSubs.includes(f.sub) || (hashed && remainingFriendSubs.includes(hashed));
+          if (!inTrip) return false;
+          const fn = String(f.name || '').trim().toLowerCase();
+          return !fn || !otherAvataredNames.has(fn);
+        });
+        if (candidateFriends.length === 1) return candidateFriends[0].picture;
+      }
+    }
+    return '';
+  }
+
+  function renderAvatarCircle(member, trip = null) {
     const cls = `trips-avatar-circle ${member.isOwner ? 'is-owner' : ''}`;
-    if (member.avatar && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(member.avatar)) {
-      return `<span class="${cls}" title="${esc(member.name)}"><img src="${member.avatar}" alt="${esc(member.name)}" /></span>`;
+    const avatarSrc = resolveMemberAvatar(member, trip);
+    if (avatarSrc) {
+      const refAttr = avatarSrc.startsWith('https://') ? ' referrerpolicy="no-referrer"' : '';
+      return `<span class="${cls}" title="${esc(member.name)}"><img src="${esc(avatarSrc)}" alt="${esc(member.name)}"${refAttr} /></span>`;
     }
     const ch = Array.from(String(member.name || '旅').trim())[0] || '旅';
     return `<span class="${cls}" title="${esc(member.name)}">${esc(ch)}</span>`;
@@ -433,6 +582,7 @@ window.installExpiryTrips = function (app) {
     if (!trip.deletedStopIds || typeof trip.deletedStopIds !== 'object' || Array.isArray(trip.deletedStopIds)) trip.deletedStopIds = {};
     if (!trip.deletedChecklistIds || typeof trip.deletedChecklistIds !== 'object' || Array.isArray(trip.deletedChecklistIds)) trip.deletedChecklistIds = {};
     if (!trip.deletedBookingIds || typeof trip.deletedBookingIds !== 'object' || Array.isArray(trip.deletedBookingIds)) trip.deletedBookingIds = {};
+    if (!trip.deletedDayIds || typeof trip.deletedDayIds !== 'object' || Array.isArray(trip.deletedDayIds)) trip.deletedDayIds = {};
     const fallbackMode = trip.data.travelMode || 'driving';
     for (const d of trip.data.days || []) {
       if (!d.travelMode) d.travelMode = fallbackMode;
@@ -443,13 +593,30 @@ window.installExpiryTrips = function (app) {
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
       if (raw && Array.isArray(raw.trips)) {
-        for (const t of raw.trips) {
+        const signedIn = isGoogleSignedIn();
+        let trips = raw.trips;
+        if (!signedIn) {
+          // 未登入時不保留舊版遺留的雲端共享行程，僅保留純本機安排的行程
+          const localOnly = trips.filter((t) => t && !t.cloud);
+          if (localOnly.length !== trips.length) {
+            trips = localOnly;
+            try {
+              if (trips.length) {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeTripId: trips[0]?.localId || '', trips }));
+              } else {
+                localStorage.removeItem(STORAGE_KEY);
+              }
+            } catch {}
+          }
+        }
+        for (const t of trips) {
           if (t?.data && !t.data.cover) t.data.cover = 'preset:mountain';
           ensureTripCollections(t);
         }
+        const activeId = trips.some((t) => t.localId === raw.activeTripId) ? raw.activeTripId : (trips[0]?.localId || '');
         return {
-          activeTripId: raw.activeTripId || raw.trips[0]?.localId || '',
-          trips: raw.trips
+          activeTripId: activeId,
+          trips
         };
       }
     } catch {}
@@ -547,6 +714,8 @@ window.installExpiryTrips = function (app) {
   let syncState = 'local';
   const syncTimers = new Map();
   let syncBusy = false;
+  let resetEpoch = 0;
+  let tripAbort = new AbortController();
   let liveSocket = null;
   let liveKey = '';
   let liveRetryTimer = null;
@@ -798,7 +967,9 @@ window.installExpiryTrips = function (app) {
     if (!dot || !text || !trip) return;
     dot.className = 'trips-sync-dot';
     if (!trip.cloud) {
-      text.textContent = isTripEnded(trip) ? '僅存本機・已結束' : '僅存本機・點右上邀請即可共享';
+      text.textContent = isTripEnded(trip)
+        ? '僅存本機・已結束'
+        : (isGoogleSignedIn() ? '僅存本機・點右上邀請即可共享' : '僅存本機・登入 Google 後可邀請旅伴');
       return;
     }
     if (isTripEnded(trip)) {
@@ -812,6 +983,7 @@ window.installExpiryTrips = function (app) {
   }
 
   async function tripFetch(cloud, method, body, extraHeaders = {}) {
+    if (!isGoogleSignedIn()) throw new Error('請先登入 Google 帳號以使用雲端行程同步');
     const userSession = window.ExpiryGoogleAuth?.getSessionToken?.();
     const headers = {
       Authorization: 'Bearer ' + cloud.token,
@@ -821,21 +993,36 @@ window.installExpiryTrips = function (app) {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...extraHeaders
     };
-    const res = await fetch(`${OFFICIAL_ENDPOINT}/api/trips/${cloud.id}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(15000)
-    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    const parent = tripAbort.signal;
+    const onParent = () => ctrl.abort();
+    if (parent.aborted) ctrl.abort();
+    else parent.addEventListener('abort', onParent, { once: true });
+    let res;
+    try {
+      res = await fetch(`${OFFICIAL_ENDPOINT}/api/trips/${cloud.id}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+        signal: ctrl.signal
+      });
+    } finally {
+      clearTimeout(timer);
+      parent.removeEventListener('abort', onParent);
+    }
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && /登入 Google 帳號|過期|無效/.test(data?.message || '')) {
+      window.ExpiryGoogleAuth?.handleSessionExpired?.(data.message);
+    }
     return { ok: res.ok, status: res.status, data };
   }
 
   let liveRetryCount = 0;
   function connectLiveSocketIfActive() {
     const trip = getActiveTrip();
-    if (document.hidden || app.page?.() !== 'trips' || viewMode !== 'detail' || !trip?.cloud || isTripEnded(trip) || !navigator.onLine) {
+    if (!isGoogleSignedIn() || document.hidden || app.page?.() !== 'trips' || viewMode !== 'detail' || !trip?.cloud || isTripEnded(trip) || !navigator.onLine) {
       closeLiveSocket();
       return;
     }
@@ -892,14 +1079,20 @@ window.installExpiryTrips = function (app) {
   }
 
   async function pullTripFromCloud(trip, silent = true) {
+    if (!isGoogleSignedIn()) return;
     if (!trip?.cloud) { if (!silent) app.toast('尚未啟用雲端同步'); return; }
     if (syncBusy) { if (!silent) app.toast('正在同步中，請稍候'); return; }
+    const epoch = resetEpoch;
     syncBusy = true;
     syncState = 'syncing';
     updateSyncBadge();
     const beforePullUpdatedAt = trip.data.updatedAt || 0;
     try {
       const res = await tripFetch(trip.cloud, 'GET');
+      if (epoch !== resetEpoch) return;
+      if (res.status === 401) {
+        return;
+      }
       if (res.status === 403 || res.status === 410) {
         trip.cloud = null;
         persistStore();
@@ -938,6 +1131,7 @@ window.installExpiryTrips = function (app) {
       trip.deletedDayIds = {};
       trip.cloud.revision = res.data.revision;
       trip.cloud.members = res.data.members || [];
+      if (Array.isArray(res.data.accountSubs)) trip.cloud.accountSubs = res.data.accountSubs;
       persistStore();
       syncState = 'live';
       if (viewMode === 'list' || getActiveTrip()?.localId === trip.localId) renderCurrentView(true);
@@ -957,7 +1151,9 @@ window.installExpiryTrips = function (app) {
 
   let deferredPushTimer = null;
   async function pushTripToCloud(trip, turnstileToken = '') {
+    if (!isGoogleSignedIn()) return { ok: false, message: '請先登入 Google 帳號' };
     if (!trip?.cloud) return { ok: false, message: '尚未啟用雲端同步' };
+    const epoch = resetEpoch;
     if (syncBusy) {
       if (turnstileToken) return { ok: false, message: '同步進行中，請稍候再試' };
       trip.cloud.dirty = true;
@@ -965,7 +1161,7 @@ window.installExpiryTrips = function (app) {
       clearTimeout(deferredPushTimer);
       deferredPushTimer = setTimeout(() => {
         deferredPushTimer = null;
-        if (trip?.cloud?.dirty && navigator.onLine) pushTripToCloud(trip);
+        if (epoch === resetEpoch && trip?.cloud?.dirty && navigator.onLine) pushTripToCloud(trip);
       }, 1200);
       return { ok: true, deferred: true };
     }
@@ -981,6 +1177,7 @@ window.installExpiryTrips = function (app) {
         snapshot: trip.data,
         editorProfile: profile
       }, extraHeaders);
+      if (epoch !== resetEpoch) return { ok: false, aborted: true };
       if (!trip.cloud) return { ok: false, message: '已中斷此共享行程連線' };
 
       if (res.status === 409 && res.data?.snapshot) {
@@ -992,9 +1189,13 @@ window.installExpiryTrips = function (app) {
           snapshot: trip.data,
           editorProfile: profile
         });
+        if (epoch !== resetEpoch) return { ok: false, aborted: true };
         if (!trip.cloud) return { ok: false, message: '已中斷此共享行程連線' };
       }
 
+      if (res.status === 401) {
+        return { ok: false, aborted: true, message: res.data?.message || '登入狀態已過期' };
+      }
       if (res.status === 403 || res.status === 410) {
         if (trip.cloud.revision > 0) {
           trip.cloud = null;
@@ -1059,6 +1260,7 @@ window.installExpiryTrips = function (app) {
     if (!trip || trip.cloud || creatingCloudTripIds.has(trip.localId)) return false;
     const auth = window.ExpiryGoogleAuth;
     if (!auth?.isSignedIn?.() || !navigator.onLine) return false;
+    const epoch = resetEpoch;
     creatingCloudTripIds.add(trip.localId);
     try {
       trip.cloud = {
@@ -1071,6 +1273,7 @@ window.installExpiryTrips = function (app) {
         dirty: true
       };
       const res = await pushTripToCloud(trip, '');
+      if (epoch !== resetEpoch || !auth?.isSignedIn?.()) return false;
       if (!res?.ok || res.deferred) {
         trip.cloud = null;
         persistStore();
@@ -1084,9 +1287,9 @@ window.installExpiryTrips = function (app) {
         editorToken: trip.cloud.editorToken || '',
         name: trip.data?.title || ''
       });
-      return true;
+      return epoch === resetEpoch;
     } catch {
-      if (trip.cloud && trip.cloud.revision === 0) {
+      if (epoch === resetEpoch && trip.cloud && trip.cloud.revision === 0) {
         trip.cloud = null;
         persistStore();
         updateSyncBadge();
@@ -1099,13 +1302,111 @@ window.installExpiryTrips = function (app) {
 
   async function syncLocalTripsToCloud() {
     if (!window.ExpiryGoogleAuth?.isSignedIn?.() || !navigator.onLine) return 0;
+    const epoch = resetEpoch;
     let uploaded = 0;
     for (const t of [...store.trips]) {
+      if (epoch !== resetEpoch || !window.ExpiryGoogleAuth?.isSignedIn?.()) return uploaded;
       if (!t || t.cloud) continue;
       const ok = await ensureCloudTripForSignedInUser(t);
       if (ok) uploaded++;
     }
     return uploaded;
+  }
+
+  let lastMembersRefreshAt = 0;
+  let membersRefreshInFlight = null;
+  let lastSyncedProfileSig = '';
+
+  async function syncEditorProfileToCloudTrips() {
+    if (!isGoogleSignedIn() || !navigator.onLine) return 0;
+    const epoch = resetEpoch;
+    const profile = getEditorProfile();
+    const cloudTrips = store.trips.filter((t) => t?.cloud?.id && t?.cloud?.token);
+    if (!cloudTrips.length) return 0;
+    let updated = 0;
+    let changed = false;
+    for (const trip of cloudTrips) {
+      if (epoch !== resetEpoch || !isGoogleSignedIn()) return updated;
+      try {
+        const res = await tripFetch(trip.cloud, 'POST', {
+          revision: 0,
+          action: 'registerMember',
+          editorProfile: profile
+        });
+        if (epoch !== resetEpoch || !isGoogleSignedIn()) return updated;
+        if (res.ok && Array.isArray(res.data?.members)) {
+          const prevJson = JSON.stringify(trip.cloud.members || []);
+          const nextJson = JSON.stringify(res.data.members);
+          if (prevJson !== nextJson) {
+            trip.cloud.members = res.data.members;
+            changed = true;
+          }
+          if (Array.isArray(res.data.accountSubs)) {
+            trip.cloud.accountSubs = res.data.accountSubs;
+          }
+          updated++;
+        }
+      } catch {}
+    }
+    if (epoch === resetEpoch) {
+      lastSyncedProfileSig = `${profile.name}|${profile.avatar ? profile.avatar.length : 0}`;
+      if (changed) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+        renderCurrentView(false);
+      }
+    }
+    return updated;
+  }
+
+  async function refreshCloudTripsMembers({ force = false } = {}) {
+    if (!isGoogleSignedIn() || !navigator.onLine) return false;
+    const now = Date.now();
+    if (!force && now - lastMembersRefreshAt < 15000) return false;
+    if (membersRefreshInFlight) return membersRefreshInFlight;
+    const epoch = resetEpoch;
+    const cloudTrips = store.trips.filter((t) => t?.cloud?.id && t?.cloud?.token);
+    if (!cloudTrips.length) return false;
+    lastMembersRefreshAt = now;
+    membersRefreshInFlight = (async () => {
+      try {
+        const profile = getEditorProfile();
+        const profileSig = `${profile.name}|${profile.avatar ? profile.avatar.length : 0}`;
+        const needSelfRegister = profileSig !== lastSyncedProfileSig;
+        let changed = false;
+        for (const trip of cloudTrips) {
+          if (epoch !== resetEpoch || !isGoogleSignedIn()) return false;
+          try {
+            const res = needSelfRegister
+              ? await tripFetch(trip.cloud, 'POST', { revision: 0, action: 'registerMember', editorProfile: profile })
+              : await tripFetch(trip.cloud, 'GET');
+            if (epoch !== resetEpoch || !isGoogleSignedIn()) return false;
+            if (res.ok && Array.isArray(res.data?.members)) {
+              const prevJson = JSON.stringify(trip.cloud.members || []);
+              const nextJson = JSON.stringify(res.data.members);
+              if (prevJson !== nextJson) {
+                trip.cloud.members = res.data.members;
+                changed = true;
+              }
+              if (Array.isArray(res.data.accountSubs)) {
+                trip.cloud.accountSubs = res.data.accountSubs;
+              }
+            }
+          } catch {}
+        }
+        if (epoch === resetEpoch) {
+          if (needSelfRegister) lastSyncedProfileSig = profileSig;
+          if (changed) {
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+            if (viewMode === 'list') renderListView();
+            else renderDetailHeader();
+          }
+        }
+        return changed;
+      } finally {
+        if (epoch === resetEpoch) membersRefreshInFlight = null;
+      }
+    })();
+    return membersRefreshInFlight;
   }
 
   function markTripDirtyAndScheduleSync(trip = getActiveTrip()) {
@@ -1296,11 +1597,11 @@ window.installExpiryTrips = function (app) {
     if (Number.isFinite(accuracy) && accuracy > 8 && accuracy < 1500) {
       userLocationLayers.push(window.L.circle([lat, lng], {
         radius: accuracy,
-        color: '#0a84ff',
+        color: '#355c50',
         weight: 1,
         opacity: 0.35,
-        fillColor: '#0a84ff',
-        fillOpacity: 0.12,
+        fillColor: '#355c50',
+        fillOpacity: 0.14,
         interactive: false
       }).addTo(map));
     }
@@ -2137,7 +2438,7 @@ window.installExpiryTrips = function (app) {
     const direct = extractCoordsFromText(q);
     if (direct) return { provider: 'link', places: [{ ...direct, placeId: '' }] };
 
-    if (/^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)/i.test(q)) {
+    if (/^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.(?:com|com\.tw|co\.jp)\/maps)/i.test(q)) {
       try {
         const res = await fetch(`${OFFICIAL_ENDPOINT}/api/maps/resolve-link`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3110,7 +3411,7 @@ window.installExpiryTrips = function (app) {
       const members = trip.cloud?.members?.length
         ? trip.cloud.members
         : [{ name: myProfile.name, avatar: myProfile.avatar, isOwner: true }];
-      const avatarsHtml = members.slice(0, 5).map(renderAvatarCircle).join('') +
+      const avatarsHtml = members.slice(0, 5).map((m) => renderAvatarCircle(m, trip)).join('') +
         (members.length > 5 ? `<span class="trips-avatar-circle">+${members.length - 5}</span>` : '');
       const dateLine = formatTripDateRange(trip.data);
       const stopCount = (trip.data.days || []).reduce((acc, d) => acc + (d.stops || []).length, 0);
@@ -3342,7 +3643,7 @@ window.installExpiryTrips = function (app) {
       const members = trip.cloud?.members?.length
         ? trip.cloud.members
         : [{ name: myProfile.name, avatar: myProfile.avatar, isOwner: true }];
-      avatarsEl.innerHTML = members.slice(0, 6).map(renderAvatarCircle).join('');
+      avatarsEl.innerHTML = members.slice(0, 6).map((m) => renderAvatarCircle(m, trip)).join('');
     }
 
     const pillsEl = document.getElementById('tripsDayPills');
@@ -4163,18 +4464,18 @@ window.installExpiryTrips = function (app) {
       nearbyEventsState.selectedCity = fromTitle.name;
       return { mode: 'city', modeHint: `依旅程名稱自動顯示「${fromTitle.name}」周邊同期活動`, points: [{ lat: fromTitle.lat, lng: fromTitle.lng }] };
     }
-    if (lastUserLocation && Number.isFinite(lastUserLocation.lat) && Number.isFinite(lastUserLocation.lng)) {
-      return { mode: 'gps', modeHint: '依目前定位顯示周邊同期活動', points: [{ lat: lastUserLocation.lat, lng: lastUserLocation.lng }] };
+    if (Array.isArray(lastUserLatLng) && Number.isFinite(Number(lastUserLatLng[0])) && Number.isFinite(Number(lastUserLatLng[1]))) {
+      return { mode: 'gps', modeHint: '依目前定位顯示周邊同期活動', points: [{ lat: Number(lastUserLatLng[0]), lng: Number(lastUserLatLng[1]) }] };
     }
     return { mode: 'pick_city', modeHint: '', points: [] };
   }
 
-  async function fetchNearbyEventsPoint(lat, lng, date, dateEnd, radiusKm) {
+  async function fetchNearbyEventsPoint(lat, lng, date, dateEnd, radiusKm, { force = false } = {}) {
     const qLat = Number(lat).toFixed(3);
     const qLng = Number(lng).toFixed(3);
     const key = `${qLat},${qLng}|${date}|${dateEnd}|${radiusKm}`;
     const cached = nearbyEventsCache.get(key);
-    if (cached && (Date.now() - cached.ts) < NEARBY_CACHE_TTL_MS) {
+    if (!force && cached && (Date.now() - cached.ts) < NEARBY_CACHE_TTL_MS) {
       return cached.data;
     }
     const qs = new URLSearchParams({
@@ -4243,7 +4544,7 @@ window.installExpiryTrips = function (app) {
     try {
       const clusters = pickClusterPoints(anchor.points, 3);
       const results = await Promise.all(
-        clusters.map((pt) => fetchNearbyEventsPoint(pt.lat, pt.lng, win.date, win.dateEnd, nearbyEventsState.radiusKm))
+        clusters.map((pt) => fetchNearbyEventsPoint(pt.lat, pt.lng, win.date, win.dateEnd, nearbyEventsState.radiusKm, { force }))
       );
       if (reqId !== nearbyFetchSeq) return;
 
@@ -4252,7 +4553,10 @@ window.installExpiryTrips = function (app) {
       for (const r of results) {
         if (r.region !== 'outside_tw') outsideTw = false;
         for (const ev of r.events || []) {
-          if (!dedup.has(ev.id)) dedup.set(ev.id, ev);
+          const dedupKey = ev.id && Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lng))
+            ? `${ev.id}@${Number(ev.lat).toFixed(4)},${Number(ev.lng).toFixed(4)}`
+            : ev.id;
+          if (!dedup.has(dedupKey)) dedup.set(dedupKey, ev);
         }
       }
 
@@ -5212,10 +5516,12 @@ window.installExpiryTrips = function (app) {
       }
       trip.data.title = title.slice(0, 80);
       trip.data.startDate = startDate;
-      trip.data.endDate = startDate ? (endDate || addDaysIso(startDate, daysNum - 1)) : '';
+      const expectedEnd = startDate ? addDaysIso(startDate, daysNum - 1) : '';
+      trip.data.endDate = startDate ? (endDate && endDate === expectedEnd ? endDate : expectedEnd) : '';
       trip.data.cover = formSelectedCover;
+      const fallbackDayMode = trip.data.travelMode || 'driving';
       while (trip.data.days.length < daysNum) {
-        trip.data.days.push({ id: `day-${Date.now().toString(36)}-${trip.data.days.length + 1}`, label: `Day ${trip.data.days.length + 1}`, startTime: '09:30', stops: [] });
+        trip.data.days.push({ id: `day-${Date.now().toString(36)}-${trip.data.days.length + 1}`, label: `Day ${trip.data.days.length + 1}`, startTime: '09:30', travelMode: fallbackDayMode, stops: [] });
       }
       if (trip.data.days.length > daysNum) {
         const now = Date.now();
@@ -5254,10 +5560,11 @@ window.installExpiryTrips = function (app) {
   document.getElementById('tripsFormDeleteBtn')?.addEventListener('click', () => {
     const trip = getTripById(editingTripLocalId);
     if (!trip) return;
-    if (!confirm(`從此裝置移除「${trip.data.title}」？${trip.cloud ? '（只會離開此行程，不會刪除其他人的雲端資料）' : ''}`)) return;
+    if (!confirm(`從此裝置移除「${trip.data.title}」？${trip.cloud ? '（將退出此共享行程；若所有成員都已退出，雲端資料將自動清除）' : ''}`)) return;
     const pendingTimer = syncTimers.get(trip.localId);
     if (pendingTimer) { clearTimeout(pendingTimer); syncTimers.delete(trip.localId); }
-    const removedCloudId = trip.cloud?.id || '';
+    const leavingCloud = trip.cloud ? { ...trip.cloud } : null;
+    const removedCloudId = leavingCloud?.id || '';
     store.trips = store.trips.filter((t) => t.localId !== trip.localId);
     if (store.activeTripId === trip.localId) {
       store.activeTripId = store.trips[0]?.localId || '';
@@ -5266,6 +5573,9 @@ window.installExpiryTrips = function (app) {
       closeLiveSocket();
     }
     persistStore();
+    if (leavingCloud) {
+      tripFetch(leavingCloud, 'POST', { revision: leavingCloud.revision || 0, action: 'leave' }).catch(() => {});
+    }
     if (removedCloudId) {
       window.ExpiryGoogleAuth?.removeSpaceBinding?.('trip', removedCloudId);
     }
@@ -5274,8 +5584,9 @@ window.installExpiryTrips = function (app) {
     app.toast('已移除該旅程');
   });
 
-  // 透過邀請碼加入旅程
+  // 透過邀請碼加入旅程（需登入 Google 帳號）
   function openJoinSheet() {
+    if (!requireGoogleAuthForTripsCollab('請先登入 Google 帳號，即可透過邀請碼加入共享行程')) return;
     document.getElementById('tripsJoinNameInput').value = getEditorProfile().name;
     document.getElementById('tripsJoinCodeInput').value = '';
     openSheet('tripsJoinSheet');
@@ -5283,6 +5594,7 @@ window.installExpiryTrips = function (app) {
   }
 
   document.getElementById('tripsJoinSubmitBtn')?.addEventListener('click', async () => {
+    if (!requireGoogleAuthForTripsCollab('請先登入 Google 帳號，即可透過邀請碼加入共享行程')) return;
     saveEditorName(document.getElementById('tripsJoinNameInput').value);
     const raw = document.getElementById('tripsJoinCodeInput').value.trim();
     const parsed = parseInviteCode(raw);
@@ -5985,8 +6297,8 @@ window.installExpiryTrips = function (app) {
         return;
       }
       const cacheKey = mode === 'transit'
-        ? `${mode}|${day.startTime}|${day.stops.map((s) => `${s.lat},${s.lng},${s.stayMin}`).join(';')}`
-        : `${mode}|${day.stops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
+        ? `${mode}|${day.startTime}|${day.stops.map((s) => `${s.lat},${s.lng},${s.stayMin},${s.arriveTime || ''},${normalizeTransitPref(s.transitPref)}`).join(';')}`
+        : `${mode}|v2|${day.stops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
       const legs = (dIdx === activeDayIndex && currentRouteLegs.length)
         ? currentRouteLegs
         : (routeCache.get(cacheKey)?.legs || []);
@@ -6028,8 +6340,9 @@ window.installExpiryTrips = function (app) {
     return lines.join('\n');
   }
 
-  // 單一旅程獨立邀請管理（可從列表卡片直接點，也可從詳情頁點）
+  // 單一旅程獨立邀請管理（可從列表卡片直接點，也可從詳情頁點；需登入 Google 帳號）
   async function openInviteSheetForTrip(localId) {
+    if (!requireGoogleAuthForTripsCollab('請先登入 Google 帳號，即可邀請旅伴共享行程')) return;
     const trip = getTripById(localId) || getActiveTrip();
     if (!trip) return;
     openSheet('tripsInviteSheet');
@@ -6126,6 +6439,14 @@ window.installExpiryTrips = function (app) {
     const code = formatInviteCode(trip.cloud.id, trip.cloud.token);
     const isOwner = Boolean(trip.cloud.ownerToken);
     const members = trip.cloud.members || [];
+    const myHashedSub = (await window.ExpiryGoogleAuth?.hashAccountSub?.(window.ExpiryGoogleAuth?.getUser?.()?.sub || '').catch(() => '')) || '';
+    let myEditorHash = '';
+    if (trip.cloud.editorToken) {
+      try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(trip.cloud.editorToken));
+        myEditorHash = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      } catch {}
+    }
 
     body.innerHTML = `
       <div id="tripsFriendInviteMount"></div>
@@ -6138,12 +6459,15 @@ window.installExpiryTrips = function (app) {
       </div>
       <div class="trips-field">本旅程成員（${members.length} 人）</div>
       <div style="display:flex;flex-direction:column;gap:6px;">
-        ${members.map((m) => `
+        ${members.map((m) => {
+          const isSelf = (myEditorHash && m.id === myEditorHash) || Boolean(myHashedSub && m.accountSub && m.accountSub === myHashedSub);
+          return `
           <div class="trips-member-manage-row">
-            <span>${esc(m.name)}${m.isOwner ? '（主辦人）' : ''}</span>
-            ${isOwner && !m.isOwner ? `<button type="button" class="trips-soft-btn danger" data-kick-member="${esc(m.id)}">移出</button>` : ''}
+            <span style="display:inline-flex;align-items:center;gap:8px;">${renderAvatarCircle(m, trip)}<span>${esc(m.name)}${m.isOwner ? '（主辦人）' : ''}</span></span>
+            ${isOwner && !isSelf ? `<button type="button" class="trips-soft-btn danger" data-kick-member="${esc(m.id)}">移出</button>` : ''}
           </div>
-        `).join('') || '<div class="trips-hint">同步中…</div>'}
+        `;
+        }).join('') || '<div class="trips-hint">同步中…</div>'}
       </div>
       <div class="trips-input-row" style="flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--ios-border);">
         <button type="button" class="trips-btn-secondary" id="tripsManualSyncBtn">立即同步</button>
@@ -6159,6 +6483,7 @@ window.installExpiryTrips = function (app) {
       spaceId: trip.cloud.id,
       spaceName: trip.data.title,
       token: trip.cloud.token,
+      isOwner,
       memberSubs: Array.isArray(trip.cloud.accountSubs) ? trip.cloud.accountSubs : []
     });
 
@@ -6176,56 +6501,106 @@ window.installExpiryTrips = function (app) {
     });
     document.getElementById('tripsManualSyncBtn')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
+      if (btn.disabled) return;
       btn.disabled = true;
+      btn.classList.add('is-loading');
       btn.textContent = '同步中…';
-      await pullTripFromCloud(trip, false);
-      openInviteSheetForTrip(trip.localId);
+      try {
+        await pullTripFromCloud(trip, false);
+        if (lockedSheetIds.has('tripsInviteSheet')) openInviteSheetForTrip(trip.localId);
+      } finally {
+        if (btn.isConnected) { btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = '立即同步'; }
+      }
     });
     body.querySelectorAll('[data-kick-member]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
         if (!confirm('確定要將此成員移出這趟旅程嗎？')) return;
-        const res = await tripFetch(trip.cloud, 'POST', { revision: trip.cloud.revision, action: 'removeMember', memberId: btn.dataset.kickMember });
-        if (!res.ok) { app.toast(res.data?.message || '移除失敗'); return; }
-        trip.cloud.revision = res.data.revision;
-        trip.cloud.members = res.data.members || [];
-        persistStore();
-        renderCurrentView(false);
-        openInviteSheetForTrip(trip.localId);
-        app.toast('已將該成員移出本旅程');
+        btn.disabled = true;
+        btn.classList.add('is-loading');
+        try {
+          const res = await tripFetch(trip.cloud, 'POST', { revision: trip.cloud.revision, action: 'removeMember', memberId: btn.dataset.kickMember });
+          if (!res.ok) { app.toast(res.data?.message || '移除失敗'); return; }
+          trip.cloud.revision = res.data.revision;
+          trip.cloud.members = res.data.members || [];
+          if (Array.isArray(res.data.accountSubs)) trip.cloud.accountSubs = res.data.accountSubs;
+          persistStore();
+          renderCurrentView(false);
+          if (lockedSheetIds.has('tripsInviteSheet')) openInviteSheetForTrip(trip.localId);
+          app.toast('已將該成員移出本旅程');
+        } catch (err) {
+          app.toast(err?.message || '移除失敗，請稍後再試');
+        } finally {
+          if (btn.isConnected) { btn.disabled = false; btn.classList.remove('is-loading'); }
+        }
       });
     });
-    document.getElementById('tripsRotateCodeBtn')?.addEventListener('click', async () => {
-      if (!confirm('重設邀請碼後，舊邀請碼將立即失效，現有已加入成員不受影響。確定重設？')) return;
-      const nextToken = randomHex(32);
-      const hashBytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nextToken)));
-      const nextTokenHash = [...hashBytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-      const res = await tripFetch(trip.cloud, 'POST', { revision: trip.cloud.revision, nextTokenHash });
-      if (!res.ok) { app.toast(res.data?.message || '重設失敗'); return; }
-      trip.cloud.token = nextToken;
-      trip.cloud.revision = res.data.revision;
-      persistStore();
-      connectLiveSocketIfActive();
-      openInviteSheetForTrip(trip.localId);
-      app.toast('已更新本旅程邀請碼');
+    document.getElementById('tripsRotateCodeBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      if (!confirm('重設邀請碼後，舊邀請碼將立即失效，其他成員需使用新邀請碼重新加入。確定重設？')) return;
+      btn.disabled = true;
+      btn.classList.add('is-loading');
+      try {
+        const nextToken = randomHex(32);
+        const hashBytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nextToken)));
+        const nextTokenHash = [...hashBytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const res = await tripFetch(trip.cloud, 'POST', { revision: trip.cloud.revision, nextTokenHash });
+        if (!res.ok) { app.toast(res.data?.message || '重設失敗'); return; }
+        trip.cloud.token = nextToken;
+        trip.cloud.revision = res.data.revision;
+        persistStore();
+        await window.ExpiryGoogleAuth?.syncSpaceBinding?.('trip', {
+          id: trip.cloud.id,
+          token: trip.cloud.token,
+          ownerToken: trip.cloud.ownerToken || '',
+          editorToken: trip.cloud.editorToken || '',
+          name: trip.data?.title || ''
+        });
+        connectLiveSocketIfActive();
+        if (lockedSheetIds.has('tripsInviteSheet')) openInviteSheetForTrip(trip.localId);
+        app.toast('已更新本旅程邀請碼');
+      } catch (err) {
+        app.toast(err?.message || '重設失敗，請稍後再試');
+      } finally {
+        if (btn.isConnected) { btn.disabled = false; btn.classList.remove('is-loading'); }
+      }
     });
-    document.getElementById('tripsDeleteCloudBtn')?.addEventListener('click', async () => {
+    document.getElementById('tripsDeleteCloudBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
       if (!confirm('確定要刪除雲端共享？受邀成員將無法再同步（本機仍會保留副本）。')) return;
-      const res = await tripFetch(trip.cloud, 'DELETE');
-      if (!res.ok && res.status !== 410) { app.toast(res.data?.message || '刪除失敗'); return; }
-      trip.cloud = null;
-      persistStore();
-      closeLiveSocket();
-      syncState = 'local';
-      closeSheet('tripsInviteSheet');
-      renderCurrentView(false);
-      app.toast('已刪除雲端共享，行程保留在本機');
+      btn.disabled = true;
+      btn.classList.add('is-loading');
+      try {
+        const removedId = trip.cloud?.id || '';
+        const res = await tripFetch(trip.cloud, 'DELETE');
+        if (!res.ok && res.status !== 410) { app.toast(res.data?.message || '刪除失敗'); return; }
+        trip.cloud = null;
+        persistStore();
+        if (removedId) await window.ExpiryGoogleAuth?.removeSpaceBinding?.('trip', removedId);
+        closeLiveSocket();
+        syncState = 'local';
+        closeSheet('tripsInviteSheet');
+        renderCurrentView(false);
+        app.toast('已刪除雲端共享，行程保留在本機');
+      } catch (err) {
+        app.toast(err?.message || '刪除失敗，請稍後再試');
+      } finally {
+        if (btn.isConnected) { btn.disabled = false; btn.classList.remove('is-loading'); }
+      }
     });
     document.getElementById('tripsLeaveCloudBtn')?.addEventListener('click', () => {
-      if (!confirm('確定退出此共享旅程？')) return;
+      if (!confirm('確定退出此共享旅程？（本機仍會保留副本；若所有成員都已退出，雲端資料將自動清除）')) return;
+      const leavingCloud = trip.cloud ? { ...trip.cloud } : null;
       trip.cloud = null;
       persistStore();
       closeLiveSocket();
       syncState = 'local';
+      if (leavingCloud) {
+        tripFetch(leavingCloud, 'POST', { revision: leavingCloud.revision || 0, action: 'leave' }).catch(() => {});
+        window.ExpiryGoogleAuth?.removeSpaceBinding?.('trip', leavingCloud.id);
+      }
       closeSheet('tripsInviteSheet');
       renderCurrentView(false);
       app.toast('已退出該共享旅程');
@@ -6930,6 +7305,7 @@ window.installExpiryTrips = function (app) {
       } else {
         renderListView();
       }
+      refreshCloudTripsMembers({ force: false });
     } else {
       if (typeof window.__tripsStopDragCleanup === 'function') {
         try { window.__tripsStopDragCleanup(); } catch {}
@@ -6958,13 +7334,28 @@ window.installExpiryTrips = function (app) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       closeLiveSocket();
-    } else if (app.page?.() === 'trips' && viewMode === 'detail' && getActiveTrip()?.cloud && navigator.onLine) {
-      liveRetryCount = 0;
-      if (getActiveTrip().cloud.dirty) pushTripToCloud(getActiveTrip());
-      else pullTripFromCloud(getActiveTrip(), true);
-      connectLiveSocketIfActive();
+    } else if (app.page?.() === 'trips' && navigator.onLine) {
+      if (viewMode === 'detail' && getActiveTrip()?.cloud) {
+        liveRetryCount = 0;
+        if (getActiveTrip().cloud.dirty) pushTripToCloud(getActiveTrip());
+        else pullTripFromCloud(getActiveTrip(), true);
+        connectLiveSocketIfActive();
+      } else {
+        refreshCloudTripsMembers({ force: false });
+      }
     }
   });
+  document.addEventListener('expiry-inbox-updated', () => {
+    if (viewMode === 'list') renderListView();
+    else renderDetailHeader();
+  });
+  document.addEventListener('expiry-shared-members-updated', () => {
+    if (viewMode === 'list') renderListView();
+    else renderDetailHeader();
+  });
+  if (isGoogleSignedIn() && navigator.onLine) {
+    setTimeout(() => refreshCloudTripsMembers({ force: false }), 650);
+  }
 
   // 下滑時將地圖移至 body 層級 portal 固定在畫面上方（避開 .views-slider-viewport 的 contain: paint 截斷 position: fixed）
   const pinnedMapPortal = document.createElement('div');
@@ -7585,42 +7976,63 @@ window.installExpiryTrips = function (app) {
   // 初始顯示 Level 1：我的旅程總覽列表
   renderListView();
 
-  async function restoreTripSpacesFromAccount(entries = []) {
+  async function restoreTripSpacesFromAccount(entries = [], { fromInvite = false } = {}) {
     if (!Array.isArray(entries) || !entries.length) return 0;
+    const epoch = resetEpoch;
     let restored = 0;
     for (const entry of entries) {
+      if (epoch !== resetEpoch || !window.ExpiryGoogleAuth?.isSignedIn?.()) return restored;
       if (!entry?.id || !entry?.token) continue;
-      if (store.trips.some((t) => t.cloud?.id === entry.id)) continue;
+      const existingTrip = store.trips.find((t) => t.cloud?.id === entry.id);
+      if (existingTrip && !fromInvite) continue;
       const cloud = {
         id: entry.id,
         token: entry.token,
-        ownerToken: entry.ownerToken || '',
-        editorToken: entry.editorToken || Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
+        ownerToken: fromInvite ? '' : (entry.ownerToken || ''),
+        editorToken: fromInvite
+          ? randomHex(32)
+          : (entry.editorToken || Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')),
         revision: 0,
         members: []
       };
       try {
-        const res = await tripFetch(cloud, 'GET');
+        let res = await tripFetch(cloud, 'POST', {
+          revision: 0,
+          action: 'registerMember',
+          ...(fromInvite ? { asMember: true } : {}),
+          editorProfile: getEditorProfile()
+        });
+        if (!res.ok && !fromInvite) res = await tripFetch(cloud, 'GET');
+        if (epoch !== resetEpoch || !window.ExpiryGoogleAuth?.isSignedIn?.()) return restored;
         if (!res.ok || !res.data?.snapshot) continue;
         cloud.revision = res.data.revision || 1;
         cloud.members = Array.isArray(res.data.members) ? res.data.members : [];
-        const localId = 'trip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-        const restoredTrip = {
-          localId,
-          cloud,
-          data: res.data.snapshot,
-          deletedStopIds: {},
-          deletedChecklistIds: {},
-          deletedBookingIds: {},
-          deletedDayIds: {}
-        };
-        if (restoredTrip.data && !restoredTrip.data.cover) restoredTrip.data.cover = 'preset:mountain';
-        ensureTripCollections(restoredTrip);
-        store.trips.unshift(restoredTrip);
-        restored++;
+        if (Array.isArray(res.data.accountSubs)) cloud.accountSubs = res.data.accountSubs;
+        if (existingTrip) {
+          existingTrip.cloud = cloud;
+          existingTrip.data = res.data.snapshot;
+          if (existingTrip.data && !existingTrip.data.cover) existingTrip.data.cover = 'preset:mountain';
+          ensureTripCollections(existingTrip);
+          restored++;
+        } else {
+          const localId = 'trip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+          const restoredTrip = {
+            localId,
+            cloud,
+            data: res.data.snapshot,
+            deletedStopIds: {},
+            deletedChecklistIds: {},
+            deletedBookingIds: {},
+            deletedDayIds: {}
+          };
+          if (restoredTrip.data && !restoredTrip.data.cover) restoredTrip.data.cover = 'preset:mountain';
+          ensureTripCollections(restoredTrip);
+          store.trips.unshift(restoredTrip);
+          restored++;
+        }
       } catch {}
     }
-    if (restored > 0) {
+    if (epoch === resetEpoch && restored > 0) {
       persistStore();
       renderCurrentView(false);
     }
@@ -7630,7 +8042,14 @@ window.installExpiryTrips = function (app) {
   function reloadFromStorage() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
+      if (!raw) {
+        lastMembersRefreshAt = 0;
+    membersRefreshInFlight = null;
+    lastSyncedProfileSig = '';
+    store = { activeTripId: '', trips: [] };
+        renderCurrentView(false);
+        return;
+      }
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.trips)) {
         for (const t of parsed.trips) {
@@ -7644,6 +8063,80 @@ window.installExpiryTrips = function (app) {
         renderCurrentView(false);
       }
     } catch {}
+  }
+
+  function resetForLogout() {
+    resetEpoch++;
+    routeReqSeq++;
+    searchReqSeq++;
+    editSearchReqSeq++;
+    nearbyFetchSeq++;
+    tripWeatherRenderSeq++;
+    try { tripAbort.abort(); } catch {}
+    tripAbort = new AbortController();
+    syncBusy = false;
+    creatingCloudTripIds.clear();
+    if (deferredPushTimer) { clearTimeout(deferredPushTimer); deferredPushTimer = null; }
+    for (const timer of syncTimers.values()) clearTimeout(timer);
+    syncTimers.clear();
+    closeLiveSocket();
+    if (routeDebounceTimer) { clearTimeout(routeDebounceTimer); routeDebounceTimer = null; }
+    if (confirmDelDayTimer) { clearTimeout(confirmDelDayTimer); confirmDelDayTimer = null; }
+    if (eventSnackbarTimer) { clearTimeout(eventSnackbarTimer); eventSnackbarTimer = null; }
+    if (stopSnapTimer) { clearTimeout(stopSnapTimer); stopSnapTimer = null; }
+    if (autoSnapClearTimer) { clearTimeout(autoSnapClearTimer); autoSnapClearTimer = null; }
+    for (const t of sheetCloseTimers.values()) clearTimeout(t);
+    sheetCloseTimers.clear();
+    if (mapExpanded) { try { setMapFullscreen(false); } catch {} }
+    for (const id of [...lockedSheetIds]) {
+      try { closeSheet(id); } catch {}
+    }
+    try { clearConfirmDelete(); } catch {}
+    try { hideEventSnackbar(); } catch {}
+    try { clearEventPreviewOnMap(); } catch {}
+    try { clearUserLocationLayers(); } catch {}
+    if (map) {
+      for (const m of mapMarkers) { try { map.removeLayer(m); } catch {} }
+      for (const l of routeLayers) { try { map.removeLayer(l); } catch {} }
+      for (const m of eventMapMarkers) { try { map.removeLayer(m); } catch {} }
+    }
+    mapMarkers = [];
+    routeLayers = [];
+    eventMapMarkers = [];
+    try { unpinMapCard(); } catch {}
+    try { setPickMode(false); } catch {}
+    lastMembersRefreshAt = 0;
+    membersRefreshInFlight = null;
+    lastSyncedProfileSig = '';
+    lastUserLatLng = null;
+    currentRouteLegs = [];
+    deletingStopIds.clear();
+    nearbyEventsCache.clear();
+    nearbyEventsState.events = [];
+    nearbyEventsState.loading = false;
+    nearbyEventsState.error = '';
+    nearbyEventsState.selectedCity = '';
+    store = { activeTripId: '', trips: [] };
+    viewMode = 'list';
+    endedSectionExpanded = false;
+    detailSubTab = 'schedule';
+    activeDayIndex = 0;
+    activeStopId = null;
+    activeLegIdx = -1;
+    activeStepRef = null;
+    syncState = 'local';
+    routeCache.clear();
+    transitLegCache.clear();
+    placeSearchCache.clear();
+    busStepRoadCache.clear();
+    for (const key of [STORAGE_KEY, ROUTE_CACHE_KEY, PLACE_CACHE_KEY, NAV_APP_PREF_KEY]) {
+      try { localStorage.removeItem(key); } catch {}
+    }
+    const detailEl = document.getElementById('tripsDetailView');
+    const listEl = document.getElementById('tripsListView');
+    if (detailEl) detailEl.style.display = 'none';
+    if (listEl) listEl.style.display = 'flex';
+    renderListView();
   }
 
   return {
@@ -7666,7 +8159,15 @@ window.installExpiryTrips = function (app) {
     localizeTransitLineName,
     decodePolyline,
     syncLocalTripsToCloud,
+    syncEditorProfileToCloudTrips,
+    refreshCloudTripsMembers,
     restoreTripSpacesFromAccount,
-    reloadFromStorage
+    reloadFromStorage,
+    refreshAuthUi: () => {
+      updateSyncBadge();
+      if (viewMode === 'list') renderListView();
+      refreshCloudTripsMembers({ force: true });
+    },
+    resetForLogout
   };
 };

@@ -177,8 +177,10 @@
         dialog.classList.remove('is-closing', 'is-open', 'is-dragging');
         img.classList.remove('is-closing', 'is-gesturing');
         clearDragVisuals();
+        img.style.transition = '';
         img.style.transform = '';
         img.style.opacity = '';
+        lastSourceEl = null;
         if (dialog.open) dialog.close();
       };
       const closeViewer = (reason = 'default') => {
@@ -457,10 +459,14 @@
       const onTouchCancel = () => {
         if (gestureMode === 'swipe-dismiss') {
           gestureMode = 'none';
+          dismissDx = 0;
           dismissDy = 0;
-          img.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+          dialog.classList.remove('is-dragging');
+          clearDragVisuals();
+          img.classList.remove('is-gesturing');
+          img.style.transition = '';
           img.style.transform = '';
-          backdrop.style.opacity = '';
+          img.style.opacity = '';
           return;
         }
         if (gestureMode !== 'none') {
@@ -567,6 +573,8 @@
         isClosing = false;
         dialog.classList.remove('is-closing', 'is-open', 'is-dragging');
         img.classList.remove('is-closing', 'is-gesturing');
+        img.style.transition = '';
+        lastSourceEl = null;
         resetZoom(false);
       });
     }

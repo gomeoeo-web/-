@@ -21,9 +21,9 @@
 // ==========================================
 // 1. 全域狀態與模型管線 & 相機 Debug 診斷開關
 // ==========================================
-let cameraDebug = true;
+let cameraDebug = false;
 if (typeof window !== 'undefined') {
-  window.cameraDebug = true;
+  window.cameraDebug = false;
 }
 function isCameraDebug() {
   if (typeof window !== 'undefined' && window.cameraDebug !== undefined) {
@@ -917,28 +917,46 @@ function extractDate(str, refDate, targetItem = null) {
     }
   }
 
+  const addMonthsClamped = (baseDate, months) => {
+    const res = new Date(baseDate.getTime());
+    const origDay = res.getDate();
+    res.setDate(1);
+    res.setMonth(res.getMonth() + months);
+    const maxDay = new Date(res.getFullYear(), res.getMonth() + 1, 0).getDate();
+    res.setDate(Math.min(origDay, maxDay));
+    return res;
+  };
+
   // 2. 明確完整日期：YYYY-MM-DD / YYYY/MM/DD / YYYY年M月D日
   const fullDateMatch = str.match(/(20\d\d)[-/年\.]\s*(\d{1,2})[-/月\.]\s*(\d{1,2})[日號]?/);
   if (fullDateMatch) {
     const y = parseInt(fullDateMatch[1], 10);
-    const m = String(parseInt(fullDateMatch[2], 10)).padStart(2, '0');
-    const d = String(parseInt(fullDateMatch[3], 10)).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    const mNum = parseInt(fullDateMatch[2], 10);
+    const dNum = parseInt(fullDateMatch[3], 10);
+    const check = new Date(y, mNum - 1, dNum);
+    if (check.getFullYear() === y && check.getMonth() === mNum - 1 && check.getDate() === dNum) {
+      return `${y}-${String(mNum).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`;
+    }
   }
 
-  // 3. 月/日 (例如 10/15, 5月20日)
-  const mdMatch = str.match(/(?:^|[^\d])(\d{1,2})[-/月\.]\s*(\d{1,2})[日號]?/);
+  // 3. 月/日 (例如 10/15, 5月20日)，排除小數點量詞（如 1.5公斤、2.5天、3.5元）
+  const mdMatch = str.match(/(?:^|[^\d])(\d{1,2})([-/\u6708\.])\s*(\d{1,2})([日號]?)(?!\s*(?:公斤|公克|克|斤|兩|kg|mg|ml|cc|公升|毫升|天|小時|時|分|秒|元|塊|倍|度|cm|mm|吋|寸|坪|%|g\b|l\b|m\b))/i);
   if (mdMatch) {
+    const sep = mdMatch[2];
     const m = parseInt(mdMatch[1], 10);
-    const d = parseInt(mdMatch[2], 10);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+    const d = parseInt(mdMatch[3], 10);
+    const hasDaySuffix = Boolean(mdMatch[4]);
+    const validDotDate = sep !== '.' || hasDaySuffix || d >= 10 || m >= 10;
+    if (validDotDate && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
       let year = todayYear;
       const targetThisYear = new Date(year, m - 1, d);
-      const todayNoTime = new Date(todayYear, todayMonth, todayDate);
-      if (targetThisYear.getTime() < todayNoTime.getTime()) {
-        year += 1;
+      if (targetThisYear.getMonth() === m - 1 && targetThisYear.getDate() === d) {
+        const todayNoTime = new Date(todayYear, todayMonth, todayDate);
+        if (targetThisYear.getTime() < todayNoTime.getTime()) {
+          year += 1;
+        }
+        return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       }
-      return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     }
   }
 
@@ -970,32 +988,24 @@ function extractDate(str, refDate, targetItem = null) {
 
   // 6. 相對年數 (半年後、X年後)
   if (/半年(?:後|后)?/.test(str)) {
-    const res = new Date(refDate.getTime());
-    res.setMonth(res.getMonth() + 6);
-    return formatDate(res);
+    return formatDate(addMonthsClamped(refDate, 6));
   }
   const yearMatch = str.match(/(\d+|[一二兩三四五六七八九十]+)\s*(?:個)?年(?:半)?(?:後|后)?/);
   if (yearMatch) {
     const num = parseChineseNum(yearMatch[1]);
     if (num) {
       const isHalf = yearMatch[0].includes('半');
-      const res = new Date(refDate.getTime());
-      res.setFullYear(res.getFullYear() + Math.floor(num));
-      if (isHalf) res.setMonth(res.getMonth() + 6);
-      return formatDate(res);
+      const months = Math.floor(num) * 12 + (isHalf ? 6 : 0);
+      return formatDate(addMonthsClamped(refDate, months));
     }
   }
 
   // 7. 相對月數 (下下個月、下個月、半個月、X個月後)
   if (/下下(?:個)?月/.test(str)) {
-    const res = new Date(refDate.getTime());
-    res.setMonth(res.getMonth() + 2);
-    return formatDate(res);
+    return formatDate(addMonthsClamped(refDate, 2));
   }
   if (/下(?:個)?月/.test(str)) {
-    const res = new Date(refDate.getTime());
-    res.setMonth(res.getMonth() + 1);
-    return formatDate(res);
+    return formatDate(addMonthsClamped(refDate, 1));
   }
   if (/這(?:個)?月|本月/.test(str)) {
     return formatDate(refDate);
@@ -1008,8 +1018,7 @@ function extractDate(str, refDate, targetItem = null) {
     const num = parseChineseNum(monthMatch[1]);
     if (num) {
       const isHalf = monthMatch[0].includes('半');
-      const res = new Date(refDate.getTime());
-      res.setMonth(res.getMonth() + Math.floor(num));
+      const res = addMonthsClamped(refDate, Math.floor(num));
       if (isHalf) res.setDate(res.getDate() + 15);
       return formatDate(res);
     }
@@ -1492,14 +1501,15 @@ function parseNaturalInput(rawInput, baseDate = new Date(), existingItems = [], 
 
   // 3. 判斷是否為修改 (UPDATE)
   const updateKeywords = ['改成', '修改', '改為', '改名', '延長', '推遲', '延後', '不是', '換成'];
+  const createKeywords = ['新買', '剛買', '買了', '新增', '補貨', '又買'];
   let isUpdate = updateKeywords.some(kw => text.includes(kw)) || (/那隻.*叫|牠叫|它叫/.test(text));
+  const explicitCreate = !isUpdate && createKeywords.some(kw => text.includes(kw));
 
   let targetItem = null;
-  if (Array.isArray(existingItems) && existingItems.length > 0) {
+  if (!explicitCreate && Array.isArray(existingItems) && existingItems.length > 0) {
     for (const it of existingItems) {
-      if (text.includes(it.name)) {
+      if (it?.name && it.name.length >= 2 && text.includes(it.name) && isUpdate) {
         targetItem = it;
-        isUpdate = true;
         break;
       }
     }

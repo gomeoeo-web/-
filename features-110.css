@@ -336,9 +336,9 @@
 #homeJournalHeading.is-unwatered .botanical-water-dot,#sharedJournalHeading.is-unwatered .botanical-water-dot{opacity:.58}
 .botanical-water-pill:focus-visible{outline:2px solid var(--ios-blue);outline-offset:2px}
 /* 更換確認按鈕（圓形兩行「確認 / 更換」，與「今日大吉」平行、靠在花卉左側空白處、不增加欄框高度） */
-:root body #btnConfirmCropSwitch.botanical-crop-confirm,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm{position:absolute;right:124px;bottom:8px;z-index:4;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;min-width:38px;min-height:38px;margin:0!important;padding:0!important;border-radius:50%!important;border:1px solid rgba(217,48,37,.46)!important;background:rgba(255,255,255,.94)!important;box-shadow:0 2px 10px -2px rgba(217,48,37,.22)!important;color:#d93025!important;-webkit-text-fill-color:#d93025!important;font:inherit;font-size:11.3px;font-weight:700;letter-spacing:.02em;line-height:1.15;white-space:nowrap;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:auto;transform-origin:center center}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm{position:absolute;right:124px;bottom:8px;z-index:4;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;min-width:38px;min-height:38px;margin:0!important;padding:0!important;border-radius:50%!important;border:1px solid rgba(217,48,37,.46)!important;background:rgba(255,255,255,.96)!important;box-shadow:0 2px 10px -2px rgba(217,48,37,.22)!important;color:#d93025!important;-webkit-text-fill-color:#d93025!important;font:inherit;font-size:11.3px;font-weight:700;letter-spacing:.02em;line-height:1.15;white-space:nowrap;cursor:pointer;pointer-events:auto;transform-origin:center center}
 :root body #btnConfirmCropSwitch.botanical-crop-confirm[hidden],:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm[hidden]{display:none!important}
-:root body #btnConfirmCropSwitch.botanical-crop-confirm:active,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm:active{transform:scale(.93)}
+:root body #btnConfirmCropSwitch.botanical-crop-confirm:active,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm:active{scale:1;transform:scale(.93)}
 :root body #btnConfirmCropSwitch.botanical-crop-confirm:focus-visible,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm:focus-visible{outline:2px solid #d93025;outline-offset:2px}
 :root body #btnConfirmCropSwitch.botanical-crop-confirm.is-entering,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm.is-entering{animation:cropConfirmIn .2s cubic-bezier(.22,1.35,.36,1) both}
 :root body #btnConfirmCropSwitch.botanical-crop-confirm.is-leaving,:root body #btnSharedConfirmCropSwitch.botanical-crop-confirm.is-leaving{animation:cropConfirmOut .65s cubic-bezier(.4,0,.2,1) forwards;pointer-events:none}
@@ -357,11 +357,11 @@
   :root body #btnConfirmCropSwitch.botanical-crop-confirm{top:6px;bottom:auto;right:132px}
 }
 /* 特殊八角矩形御守／籤牌造型抽籤按鈕（八邊完整閉合、自然融入水彩植物背景） */
-:root body #btnDailySlip.fortune-draw-trigger{position:relative;display:inline-flex!important;align-items:center!important;gap:5px;min-height:27px;padding:2px 12px 2px 9px!important;margin:0!important;border:0!important;border-radius:0!important;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 15%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 10%,transparent) 100%)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:12.7px;font-weight:600;letter-spacing:.04em;white-space:nowrap;flex-shrink:0;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:background .55s ease,transform .18s ease,opacity .35s ease}
+:root body #btnDailySlip.fortune-draw-trigger{position:relative;display:inline-flex!important;align-items:center!important;gap:5px;min-height:27px;padding:2px 12px 2px 9px!important;margin:0!important;border:0!important;border-radius:0!important;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 15%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 10%,transparent) 100%)!important;box-shadow:none!important;color:var(--ios-text-primary)!important;font:inherit;font-size:12.7px;font-weight:600;letter-spacing:.04em;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:background .55s ease,transform .18s ease,opacity .35s ease}
 .fortune-octagon-frame{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:color-mix(in srgb,var(--botanical-accent,#52796f) 38%,transparent);transition:color .45s ease}
 #homeJournalHeading.is-watered #btnDailySlip.fortune-draw-trigger{background:linear-gradient(135deg,color-mix(in srgb,var(--botanical-bloom,#c9a97c) 24%,transparent) 0%,color-mix(in srgb,var(--botanical-accent,#52796f) 13%,transparent) 100%)!important}
 #homeJournalHeading.is-watered .fortune-octagon-frame{color:color-mix(in srgb,var(--botanical-bloom,#c9a97c) 56%,color-mix(in srgb,var(--botanical-accent,#52796f) 24%,transparent))}
-:root body #btnDailySlip.fortune-draw-trigger:active{transform:scale(.96)}
+:root body #btnDailySlip.fortune-draw-trigger:active{scale:1;transform:scale(.96)}
 :root body #btnDailySlip.fortune-draw-trigger:focus-visible{outline:2px solid var(--ios-blue);outline-offset:2px}
 .fortune-trigger-icon{display:inline-flex;align-items:center;justify-content:center;color:var(--botanical-accent,#496b62);flex-shrink:0}
 #btnDailySlip:not(.is-drawn) .fortune-trigger-icon .ft-s2,#btnDailySlip:not(.is-drawn) .fortune-trigger-icon .ft-tip{animation:fortuneTriggerBob 2.6s ease-in-out infinite}
@@ -473,7 +473,7 @@
 .shared-claim-avatar{width:16px;height:16px;font-size:10.7px}
 
 @media(prefers-reduced-motion:reduce){
-  .journal-botanical-bg,.journal-botanical-bg.watering-pulse,.botanical-drop-hint,.botanical-drop-hint.is-first-guide::after,.botanical-splash-fx i,.journal-botanical-svg .botanical-vitality-motes circle,.journal-botanical-svg .botanical-dewdrops,#homeJournalHeading.watering-burst::after,#sharedJournalHeading.watering-burst::after,#homeJournalHeading.is-full-bloom::after,#sharedJournalHeading.is-full-bloom::after,#homeJournalHeading.is-full-bloom .botanical-water-dot,#sharedJournalHeading.is-full-bloom .botanical-water-dot,.journal-botanical-svg .sway-branch,.journal-botanical-svg .sway-leaf,.journal-botanical-svg .sway-bloom,.journal-botanical-svg .grow-emerge,.journal-botanical-svg .fullbloom-rays,.journal-botanical-svg .fullbloom-ring,.journal-botanical-svg .fb-spark,.journal-botanical-svg .fb-petal,.botanical-visitor-btn .botanical-visitor-svg,.visitor-fx-burst *,#btnDailySlip .fortune-trigger-icon *,.fortune-draw-stage *,.paper-slip-card.is-just-drawn,.botanical-crop-confirm,.botanical-crop-confirm.is-entering,.botanical-crop-confirm.is-leaving,.botanical-crop-confirm .crop-confirm-ring circle{animation:none!important;transition:none!important}
+  .journal-botanical-bg,.journal-botanical-bg.watering-pulse,.botanical-drop-hint,.botanical-drop-hint.is-first-guide::after,.botanical-splash-fx i,.journal-botanical-svg .botanical-vitality-motes circle,.journal-botanical-svg .botanical-dewdrops,#homeJournalHeading.watering-burst::after,#sharedJournalHeading.watering-burst::after,#homeJournalHeading.is-full-bloom::after,#sharedJournalHeading.is-full-bloom::after,#homeJournalHeading.is-full-bloom .botanical-water-dot,#sharedJournalHeading.is-full-bloom .botanical-water-dot,.journal-botanical-svg .sway-branch,.journal-botanical-svg .sway-leaf,.journal-botanical-svg .sway-bloom,.journal-botanical-svg .grow-emerge,.journal-botanical-svg .fullbloom-rays,.journal-botanical-svg .fullbloom-ring,.journal-botanical-svg .fb-spark,.journal-botanical-svg .fb-petal,.botanical-visitor-btn .botanical-visitor-svg,.botanical-specimen-portrait.visitor-portrait .botanical-visitor-svg,.visitor-fx-burst *,#btnDailySlip .fortune-trigger-icon *,.fortune-draw-stage *,.fortune-draw-stage.is-rising .fortune-sparks i,.paper-slip-card.is-just-drawn,.botanical-crop-confirm,.botanical-crop-confirm.is-entering,.botanical-crop-confirm.is-leaving,.botanical-crop-confirm .crop-confirm-ring circle{animation:none!important;transition:none!important}
 }
 
 /* ==========================================================================
@@ -611,7 +611,7 @@ html.is-android .botanical-specimen-portrait.visitor-portrait.visitor-anim-golde
 .fortune-sparks .fs10{--sx:86px;--sy:-92px;--sd:1.65s;--sl:.44s}
 .fortune-sparks .fs11{--sx:-28px;--sy:-134px;--sd:1.5s;--sl:.28s}
 .fortune-sparks .fs12{--sx:30px;--sy:-132px;--sd:1.6s;--sl:.56s}
-.fortune-draw-stage.is-rising .fortune-sparks i{animation-duration:.9s!important}
+.fortune-draw-stage.is-rising .fortune-sparks i{animation-duration:.9s}
 .fortune-tube-svg{position:relative;z-index:2;width:176px;height:196px;display:block;overflow:visible;margin-bottom:8px}
 .fortune-tube-svg .ft-shadow{transform-origin:90px 184px;transition:transform .4s ease,opacity .4s ease}
 .fortune-draw-stage.is-shaking .ft-shadow{animation:fortuneShadowPulse .34s ease-in-out infinite}
@@ -866,7 +866,7 @@ html.is-android .botanical-specimen-portrait.visitor-portrait.visitor-anim-golde
 :root[data-theme="dark"] .wp-pill.is-done,:root[data-theme="amoled"] .wp-pill.is-done,:root[data-theme="dark"] .wp-pill.is-fortune.is-drawn,:root[data-theme="amoled"] .wp-pill.is-fortune.is-drawn{background:linear-gradient(180deg,#505760 0%,#383e45 100%);border-color:#6a727c;color:#d2d7de}
 .wp-tiles-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .wp-tile{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
-.wp-tile-thumb{width:44px;height:44px;border-radius:11px;padding:2px;background:rgba(255,255,255,.84);backdrop-filter:blur(4px);border:1px solid rgba(138,126,106,.22);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.wp-tile-thumb{width:44px;height:44px;border-radius:11px;padding:2px;background:rgba(255,255,255,.9);border:1px solid rgba(138,126,106,.22);display:flex;align-items:center;justify-content:center;overflow:hidden}
 :root[data-theme="dark"] .wp-tile-thumb,:root[data-theme="amoled"] .wp-tile-thumb{background:rgba(24,28,26,.72);border-color:rgba(255,255,255,.15)}
 .wp-tile-thumb img.wp-tile-photo{width:100%;height:100%;object-fit:cover;border-radius:9px;display:block}
 .wp-tile-thumb svg{width:28px;height:28px;display:block}
@@ -940,17 +940,13 @@ html.is-android .botanical-specimen-portrait.visitor-portrait.visitor-anim-golde
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: rgba(10, 12, 15, 0.84);
-  backdrop-filter: blur(10px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
+  background: rgba(10, 12, 15, 0.92);
   opacity: var(--viewer-backdrop-alpha, 0);
   transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 html.is-android #globalImageViewer.image-viewer-dialog .image-viewer-scrim {
   background: rgba(10, 12, 15, 0.92);
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 #globalImageViewer.image-viewer-dialog.is-dragging .image-viewer-scrim,
 #globalImageViewer.image-viewer-dialog.is-dragging .image-viewer-bar,

@@ -241,6 +241,7 @@ body.ms-active .floating-island-dock {
 }
 
 :root body .ms-top-bar .ms-top-btn:active {
+  scale: 1;
   transform: scale(0.96);
 }
 
@@ -341,6 +342,7 @@ body.ms-active .floating-island-dock {
 }
 
 :root body .ms-bottom-bar .ms-action-btn:not(:disabled):active {
+  scale: 1;
   transform: scale(0.95);
 }
 
@@ -461,6 +463,7 @@ body.ms-active .floating-island-dock {
 }
 
 :root body .ms-sheet-option:active {
+  scale: 1;
   transform: scale(0.985);
 }
 
@@ -700,7 +703,9 @@ body.ms-active .floating-island-dock {
   .ms-checkbox svg,
   .ms-undo-toast,
   body.ms-active .ios-item-card,
-  body.ms-active .floating-island-dock {
+  body.ms-active .floating-island-dock,
+  .ms-card-exit-move,
+  .ms-card-exit-delete {
     transition-duration: 0ms !important;
   }
   body.ms-active .ios-item-card.ms-selected-pop,

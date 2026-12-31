@@ -1284,7 +1284,8 @@ html {
   color: var(--button-text) !important;
   -webkit-text-fill-color: currentColor !important;
 }
-:root body #settingsModal #trashBadgeCount {
+:root body #settingsModal #trashBadgeCount,
+:root body #settingsModal .friends-badge-count {
   background: #c93630 !important;
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
@@ -1682,12 +1683,41 @@ html {
 }
 :root body .ios-header .header-actions { margin: 0; gap: 0; }
 :root body .ios-header #btnOpenSettings {
+  position: relative;
+  overflow: visible;
   width: 44px; height: 44px;
   border-radius: 15px !important;
   background: transparent !important;
   border: 0 !important;
   color: var(--header-muted) !important;
   -webkit-text-fill-color: var(--header-muted) !important;
+}
+:root body .ios-header #btnOpenSettings .header-invite-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--ios-red);
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--header-surface);
+  pointer-events: none;
+  transform-origin: center;
+  animation: friendsBadgePop 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+:root body .ios-header #btnOpenSettings .header-invite-badge[hidden] {
+  display: none !important;
 }
 :root body .ios-header #btnOpenSettings svg {
   width: 20px; height: 20px;
@@ -1710,7 +1740,7 @@ html {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0a84ff;
+  background: var(--button-green, #355c50);
   color: #fff;
   -webkit-text-fill-color: #fff;
   font-size: 13.5px;
@@ -2668,7 +2698,8 @@ body::-webkit-scrollbar,
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 
-.friends-badge-count {
+.friends-badge-count,
+:root body .settings-row-btn .friends-badge-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2677,7 +2708,8 @@ body::-webkit-scrollbar,
   padding: 0 5px;
   border-radius: 999px;
   background: var(--ios-red);
-  color: #ffffff;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
@@ -2966,14 +2998,20 @@ body::-webkit-scrollbar,
 
 /* Semantic Buttons (higher specificity than :root body button) */
 :root body button.friends-btn-primary {
-  background-color: var(--ios-green) !important;
+  background-color: #355c50 !important;
   color: #ffffff !important;
-  border: none !important;
+  border: 1px solid #2b4c42 !important;
   padding: 9px 14px;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body button.friends-btn-primary,
+:root:is([data-theme="dark"], [data-theme="amoled"]) body button.friends-btn-copied {
+  background-color: #2f5a4a !important;
+  border-color: rgba(116, 196, 152, 0.34) !important;
+  color: #f5f7f5 !important;
 }
 :root body button.friends-btn-soft {
   background-color: var(--ios-surface-elevated) !important;
@@ -3014,7 +3052,7 @@ body::-webkit-scrollbar,
   cursor: default;
 }
 :root body button.friends-btn-copied {
-  background-color: var(--ios-green) !important;
+  background-color: #355c50 !important;
   color: #ffffff !important;
 }
 
@@ -3183,6 +3221,7 @@ body::-webkit-scrollbar,
   .friends-pressable,
   .friends-panel-stage,
   .friends-badge-count,
+  .header-invite-badge,
   .dock-invite-dot {
     transition: none !important;
     animation: none !important;
@@ -3284,6 +3323,7 @@ body::-webkit-scrollbar,
   display: none !important;
 }
 :root body .btn-add-pending-quick:active {
+  scale: 1;
   transform: scale(0.95);
 }
 :root[data-theme="light"] body .btn-add-pending-quick {
@@ -3368,6 +3408,7 @@ body::-webkit-scrollbar,
 }
 
 :root body .home-category-bar #categoryChipRow .category-chip:active {
+  scale: 1;
   transform: scale(0.95);
 }
 
@@ -3434,6 +3475,7 @@ body::-webkit-scrollbar,
   transition: transform 240ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
 }
 :root body .btn-group-settings-gear:active {
+  scale: 1;
   transform: scale(0.93);
 }
 :root body .btn-group-settings-gear:active svg {
@@ -3583,6 +3625,7 @@ body::-webkit-scrollbar,
   transition: opacity 150ms ease, transform 150ms var(--motion-ease, cubic-bezier(.22,.72,.18,1));
 }
 #customCategoryModal .category-create-card > summary:active {
+  scale: 1;
   transform: scale(0.985);
 }
 #customCategoryModal .category-create-card[open] > *:not(summary) {
@@ -3636,6 +3679,7 @@ body::-webkit-scrollbar,
 #customCategoryModal .category-reorder-actions button:active,
 #customCategoryModal #btnSaveNewCategory:active,
 #customCategoryModal #btnResetDefaultCategories:active {
+  scale: 1;
   transform: scale(0.94);
 }
 #customCategoryModal .category-reorder-actions:not([hidden]) {
@@ -3945,4 +3989,727 @@ body::-webkit-scrollbar,
   align-items: center;
   justify-content: center;
   text-align: center;
+}
+
+/* ============================================================================
+   Canonical App Button System (UI-BUTTON-DESIGN.md)
+   Use .app-btn + semantic variant (.app-btn-primary / -secondary / -selected /
+   -danger / -ghost / -icon) so buttons automatically match Light / Dark / AMOLED
+   themes and never fight the global :root body button reset.
+   ============================================================================ */
+:root body :is(button, a, [role="button"]).app-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 11px 18px;
+  border-radius: var(--radius-control) !important;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms cubic-bezier(.22, .72, .18, 1),
+              background-color 140ms ease,
+              border-color 140ms ease,
+              filter 140ms ease,
+              opacity 140ms ease;
+}
+:root body :is(button, a, [role="button"]).app-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  scale: 1;
+  transform: scale(0.985);
+}
+:root body :is(button, a, [role="button"]).app-btn:disabled,
+:root body :is(button, a, [role="button"]).app-btn[aria-disabled="true"] {
+  opacity: 0.58;
+  cursor: not-allowed;
+  transform: none;
+}
+:root body :is(button, a, [role="button"]).app-btn.is-loading {
+  opacity: 0.72;
+  cursor: wait;
+  pointer-events: none;
+}
+:root body .app-btn-block {
+  width: 100%;
+}
+:root body .app-btn-sm {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 13px;
+}
+:root body .app-btn-pill {
+  border-radius: 999px !important;
+}
+:root body .app-btn-icon {
+  min-height: 40px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50% !important;
+}
+:root body .app-btn-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: gAuthSpin 680ms linear infinite;
+  flex-shrink: 0;
+}
+
+/* Primary: Botanical forest sage (light) / muted sage green (dark & AMOLED) */
+:root[data-theme="light"] body :is(button, a, [role="button"]).app-btn-primary {
+  background: #355c50 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border: 1px solid #2b4c42 !important;
+  box-shadow: 0 4px 14px rgba(53, 92, 80, 0.22);
+}
+:root:not([data-theme="light"]) body :is(button, a, [role="button"]).app-btn-primary {
+  background: #2f5a4a !important;
+  color: #f5f7f5 !important;
+  -webkit-text-fill-color: #f5f7f5 !important;
+  border: 1px solid rgba(116, 196, 152, 0.34) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+:root body :is(button, a, [role="button"]).app-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+/* Secondary: Warm linen (light) / muted charcoal (dark & AMOLED) */
+:root body :is(button, a, [role="button"]).app-btn-secondary {
+  background: var(--button-gray) !important;
+  color: var(--button-text) !important;
+  -webkit-text-fill-color: var(--button-text) !important;
+  border: 1px solid var(--button-border) !important;
+}
+:root body :is(button, a, [role="button"]).app-btn-secondary:hover:not(:disabled) {
+  background: var(--button-selected) !important;
+  border-color: var(--button-selected-border) !important;
+}
+
+/* Selected / Active state */
+:root body :is(button, a, [role="button"]).app-btn-selected {
+  background: var(--button-selected) !important;
+  color: var(--button-text) !important;
+  -webkit-text-fill-color: var(--button-text) !important;
+  border: 1px solid var(--button-selected-border) !important;
+}
+
+/* Danger: Warm muted crimson; turns solid when .confirm-active */
+:root[data-theme="light"] body :is(button, a, [role="button"]).app-btn-danger {
+  background: rgba(217, 75, 67, 0.08) !important;
+  color: var(--button-danger-ink, #b83c34) !important;
+  -webkit-text-fill-color: var(--button-danger-ink, #b83c34) !important;
+  border: 1px solid var(--delete-border, #f0d5cf) !important;
+}
+:root[data-theme="light"] body :is(button, a, [role="button"]).app-btn-danger:hover:not(:disabled) {
+  background: rgba(217, 75, 67, 0.13) !important;
+}
+:root:not([data-theme="light"]) body :is(button, a, [role="button"]).app-btn-danger {
+  background: rgba(255, 105, 97, 0.11) !important;
+  color: #ff958c !important;
+  -webkit-text-fill-color: #ff958c !important;
+  border: 1px solid var(--delete-border, #694343) !important;
+}
+:root:not([data-theme="light"]) body :is(button, a, [role="button"]).app-btn-danger:hover:not(:disabled) {
+  background: rgba(255, 105, 97, 0.17) !important;
+}
+:root body :is(button, a, [role="button"]).app-btn-danger.confirm-active {
+  background: #d94b43 !important;
+  border-color: #d94b43 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(217, 75, 67, 0.34);
+}
+
+/* Ghost: Quiet transparent control */
+:root body :is(button, a, [role="button"]).app-btn-ghost {
+  background: transparent !important;
+  color: var(--ios-text-secondary) !important;
+  -webkit-text-fill-color: var(--ios-text-secondary) !important;
+  border: 1px solid transparent !important;
+}
+:root body :is(button, a, [role="button"]).app-btn-ghost:hover:not(:disabled) {
+  background: var(--button-gray) !important;
+  color: var(--button-text) !important;
+  -webkit-text-fill-color: var(--button-text) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root body :is(button, a, [role="button"]).app-btn,
+  :root body .app-btn-spinner {
+    transition-duration: 0.01ms !important;
+  }
+  :root body :is(button, a, [role="button"]).app-btn:active {
+    transform: none !important;
+  }
+}
+
+/* ============================================================================
+   Google Auth, Login / Logout & Shared Gate Animations & Botanical App Theme
+   ============================================================================ */
+:root body #googleAuthModalBackdrop.ios-modal-backdrop {
+  background: var(--overlay-dim, rgba(0, 0, 0, 0.48));
+  animation: premiumScrimIn 200ms var(--motion-ease, cubic-bezier(.22, .72, .18, 1)) both;
+}
+:root body #googleAuthModalBackdrop.ios-modal-backdrop.modal-closing {
+  pointer-events: none;
+  animation: premiumScrimOut 160ms ease-in forwards !important;
+}
+:root body #googleAuthModalBackdrop .ios-modal-card {
+  background: var(--ios-surface);
+  color: var(--ios-text-primary);
+  border: 1px solid var(--ios-border);
+  border-radius: var(--radius-container) !important;
+  box-shadow: 0 20px 50px rgba(36, 52, 42, 0.22);
+  animation: premiumDialogIn 220ms var(--motion-ease, cubic-bezier(.22, .72, .18, 1)) both;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body #googleAuthModalBackdrop .ios-modal-card {
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+}
+:root[data-theme="amoled"] body #googleAuthModalBackdrop .ios-modal-card {
+  background: #0e0e10;
+}
+:root body #googleAuthModalBackdrop.modal-closing .ios-modal-card {
+  animation: premiumDialogOut 160ms ease-in forwards !important;
+}
+
+:root body #googleAuthModalBackdrop .g-auth-account-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-subcard, 22px);
+  background: var(--ios-surface-secondary, var(--button-gray));
+  border: 1px solid var(--ios-border);
+  margin-bottom: 14px;
+}
+:root body #googleAuthModalBackdrop .g-auth-avatar-fallback {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ios-green, #355c50);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+:root:not([data-theme="light"]) body #googleAuthModalBackdrop .g-auth-avatar-fallback {
+  background: #2f5a4a;
+  color: #f5f5f7;
+  box-shadow: inset 0 0 0 1px rgba(116, 196, 152, 0.32);
+}
+
+:root body .g-auth-stagger {
+  animation: gAuthItemIn 260ms cubic-bezier(.22, .72, .18, 1) both;
+  animation-delay: var(--g-stagger, 0ms);
+}
+@keyframes gAuthItemIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Primary botanical button: deep forest sage in light, muted forest green in dark/AMOLED */
+:root[data-theme="light"] body button.g-auth-btn-primary,
+:root[data-theme="light"] body button#btnSharedLoginCta {
+  background: #355c50 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border: 1px solid #2b4c42 !important;
+  box-shadow: 0 4px 14px rgba(53, 92, 80, 0.22);
+  transition: transform 120ms cubic-bezier(.22, .72, .18, 1), filter 140ms ease, opacity 140ms ease;
+}
+:root:not([data-theme="light"]) body button.g-auth-btn-primary,
+:root:not([data-theme="light"]) body button#btnSharedLoginCta {
+  background: #2f5a4a !important;
+  color: #f5f7f5 !important;
+  -webkit-text-fill-color: #f5f7f5 !important;
+  border: 1px solid rgba(116, 196, 152, 0.34) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: transform 120ms cubic-bezier(.22, .72, .18, 1), filter 140ms ease, opacity 140ms ease;
+}
+:root body button.g-auth-btn-primary:hover:not(:disabled),
+:root body button#btnSharedLoginCta:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+:root body button.g-auth-btn-primary:active:not(:disabled),
+:root body button#btnSharedLoginCta:active:not(:disabled) {
+  scale: 1;
+  transform: scale(0.985);
+}
+:root body button.g-auth-btn-primary:disabled,
+:root body button.g-auth-btn-danger:disabled,
+:root body button.g-auth-btn-secondary:disabled {
+  opacity: 0.62;
+  cursor: wait;
+}
+
+/* Danger logout button: matches app's warm --delete-border and --button-danger-ink */
+:root[data-theme="light"] body button.g-auth-btn-danger {
+  background: rgba(217, 75, 67, 0.08) !important;
+  color: var(--button-danger-ink, #b83c34) !important;
+  -webkit-text-fill-color: var(--button-danger-ink, #b83c34) !important;
+  border: 1px solid var(--delete-border, #f0d5cf) !important;
+  transition: transform 120ms cubic-bezier(.22, .72, .18, 1), background-color 140ms ease, opacity 140ms ease;
+}
+:root[data-theme="light"] body button.g-auth-btn-danger:hover:not(:disabled) {
+  background: rgba(217, 75, 67, 0.13) !important;
+}
+:root:not([data-theme="light"]) body button.g-auth-btn-danger {
+  background: rgba(255, 105, 97, 0.11) !important;
+  color: #ff958c !important;
+  -webkit-text-fill-color: #ff958c !important;
+  border: 1px solid var(--delete-border, #694343) !important;
+  transition: transform 120ms cubic-bezier(.22, .72, .18, 1), background-color 140ms ease, opacity 140ms ease;
+}
+:root:not([data-theme="light"]) body button.g-auth-btn-danger:hover:not(:disabled) {
+  background: rgba(255, 105, 97, 0.17) !important;
+}
+:root body button.g-auth-btn-danger:active:not(:disabled) {
+  scale: 1;
+  transform: scale(0.985);
+}
+
+/* Secondary button: matches app's warm linen/charcoal --button-gray & --button-border */
+:root body button.g-auth-btn-secondary {
+  background: var(--button-gray) !important;
+  color: var(--button-text) !important;
+  -webkit-text-fill-color: var(--button-text) !important;
+  border: 1px solid var(--button-border) !important;
+  transition: transform 120ms cubic-bezier(.22, .72, .18, 1), background-color 140ms ease, opacity 140ms ease;
+}
+:root body button.g-auth-btn-secondary:hover:not(:disabled) {
+  background: var(--button-selected) !important;
+  border-color: var(--button-selected-border) !important;
+}
+:root body button.g-auth-btn-secondary:active:not(:disabled) {
+  scale: 1;
+  transform: scale(0.985);
+}
+
+:root body button#btnSharedLoginCta {
+  margin-top: 14px;
+  padding: 11px 24px;
+  border-radius: 999px !important;
+  font-size: 14.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  animation: gAuthItemIn 260ms cubic-bezier(.22, .72, .18, 1) both;
+}
+
+:root body .g-auth-status-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px 8px 14px;
+  text-align: center;
+  animation: gAuthItemIn 220ms cubic-bezier(.22, .72, .18, 1) both;
+}
+:root body .g-auth-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(82, 121, 111, 0.22);
+  border-top-color: var(--ios-green, #355c50);
+  animation: gAuthSpin 720ms linear infinite;
+}
+:root:not([data-theme="light"]) body .g-auth-spinner {
+  border-color: rgba(73, 199, 117, 0.2);
+  border-top-color: var(--ios-green, #49c775);
+}
+:root body .g-auth-mini-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: gAuthSpin 680ms linear infinite;
+}
+@keyframes gAuthSpin {
+  to { transform: rotate(360deg); }
+}
+
+:root body .g-auth-success-ring {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--button-selected, #dfe7e0);
+  border: 1px solid var(--button-selected-border, #aebfb0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: gAuthSuccessPop 380ms cubic-bezier(.22, 1.32, .36, 1) both;
+}
+:root:not([data-theme="light"]) body .g-auth-success-ring {
+  background: var(--ios-green-bg, rgba(73, 199, 117, 0.15));
+  border-color: rgba(73, 199, 117, 0.32);
+}
+:root body .g-auth-success-ring svg {
+  width: 26px;
+  height: 26px;
+  stroke: var(--button-green, #24473c);
+  stroke-width: 2.5;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root:not([data-theme="light"]) body .g-auth-success-ring svg {
+  stroke: var(--ios-green, #49c775);
+}
+:root body .g-auth-success-ring path {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: gAuthCheckDraw 320ms 120ms cubic-bezier(.22, .72, .18, 1) forwards;
+}
+@keyframes gAuthSuccessPop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes gAuthCheckDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+:root body .ios-header #btnOpenSettings.g-avatar-pop-in .header-settings-avatar,
+:root body .ios-header #btnOpenSettings.g-avatar-pop-in svg {
+  animation: gAvatarPop 340ms cubic-bezier(.22, 1.28, .36, 1) both;
+}
+@keyframes gAvatarPop {
+  0% { transform: scale(0.55); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+:root body .g-shared-unlock-in {
+  animation: gAuthItemIn 280ms cubic-bezier(.22, .72, .18, 1) both;
+}
+
+/* Logout curtain: matches app's warm linen / dark / AMOLED background and sage accent */
+:root body .g-auth-logout-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 30000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--ios-bg, #f3efe6);
+  color: var(--ios-text-primary, #38332f);
+  animation: gLogoutCurtainIn 200ms cubic-bezier(.22, .72, .18, 1) both;
+}
+:root[data-theme="light"] body .g-auth-logout-curtain {
+  background: linear-gradient(180deg, #dde8d7 0%, #eef2e8 36%, #f3efe6 100%);
+}
+:root[data-theme="dark"] body .g-auth-logout-curtain {
+  background: #111111;
+  color: #f5f5f7;
+}
+:root[data-theme="amoled"] body .g-auth-logout-curtain {
+  background: #000000;
+  color: #f5f5f7;
+}
+:root body .g-auth-logout-curtain-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--button-selected, #dfe7e0);
+  border: 1px solid var(--button-selected-border, #aebfb0);
+  color: var(--button-green, #24473c);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: gAuthSuccessPop 340ms cubic-bezier(.22, 1.28, .36, 1) both;
+}
+:root:not([data-theme="light"]) body .g-auth-logout-curtain-icon {
+  background: var(--ios-green-bg, rgba(73, 199, 117, 0.14));
+  border-color: rgba(73, 199, 117, 0.28);
+  color: var(--ios-green, #49c775);
+}
+:root body .g-auth-logout-curtain-text {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: inherit;
+  opacity: 0.88;
+}
+@keyframes gLogoutCurtainIn {
+  from { opacity: 0; transform: scale(1.015); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+:root body.g-auth-boot-fade {
+  animation: gAuthBootFadeIn 240ms cubic-bezier(.22, .72, .18, 1) both;
+}
+@keyframes gAuthBootFadeIn {
+  from { opacity: 0; transform: scale(0.99); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* ==========================================================================
+   Multi-Shared-Space Quick Switcher Pill & Sheet
+   ========================================================================== */
+#sharedJournalHeading .botanical-action-row {
+  max-width: 86%;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+:root body #btnSharedSpaceSwitcher.shared-space-switcher-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 9px 2px 8px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--button-border) !important;
+  background: color-mix(in srgb, var(--ios-surface, #ffffff) 82%, var(--button-gray, #ece7dc)) !important;
+  color: var(--ios-text-primary) !important;
+  -webkit-text-fill-color: var(--ios-text-primary) !important;
+  box-shadow: none !important;
+  font: inherit;
+  font-size: 12.1px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  transition: transform 140ms cubic-bezier(.22, .72, .18, 1), background-color 160ms ease, border-color 160ms ease;
+}
+:root body #btnSharedSpaceSwitcher.shared-space-switcher-pill[hidden] {
+  display: none !important;
+}
+:root body #btnSharedSpaceSwitcher.shared-space-switcher-pill:active {
+  scale: 1;
+  transform: scale(0.985);
+}
+:root body #btnSharedSpaceSwitcher.shared-space-switcher-pill:hover {
+  background: var(--button-selected) !important;
+  border-color: var(--button-selected-border) !important;
+}
+.shared-space-switcher-icon,
+.shared-space-switcher-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ios-green);
+}
+.shared-space-switcher-chevron {
+  color: var(--ios-text-secondary);
+}
+.shared-space-switcher-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.shared-switcher-intro {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ios-text-secondary);
+}
+.shared-switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+:root body button.shared-switcher-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--ios-border) !important;
+  background: var(--ios-surface-elevated) !important;
+  color: var(--ios-text-primary) !important;
+  -webkit-text-fill-color: var(--ios-text-primary) !important;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: transform 140ms cubic-bezier(.22, .72, .18, 1), border-color 160ms ease, background-color 160ms ease, opacity 160ms ease;
+}
+:root body button.shared-switcher-card:active:not(:disabled) {
+  scale: 1;
+  transform: scale(0.985);
+}
+:root body button.shared-switcher-card:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+:root[data-theme="light"] body button.shared-switcher-card.is-active {
+  background: rgba(53, 92, 80, 0.09) !important;
+  border-color: rgba(53, 92, 80, 0.42) !important;
+}
+:root:not([data-theme="light"]) body button.shared-switcher-card.is-active {
+  background: rgba(73, 199, 117, 0.12) !important;
+  border-color: rgba(73, 199, 117, 0.42) !important;
+}
+.shared-switcher-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.shared-switcher-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ios-text-primary);
+  word-break: break-word;
+}
+.shared-switcher-card-meta {
+  font-size: 12px;
+  color: var(--ios-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.shared-switcher-role-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ios-text-secondary) 12%, transparent);
+  color: var(--ios-text-secondary);
+}
+.shared-switcher-card-state {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ios-green);
+}
+.shared-switcher-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ios-border);
+}
+.shared-add-space-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shared-add-space-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ios-text-primary);
+}
+
+/* ==========================================================================
+   Prevent Accidental Text Selection & Copy Callout on Long-Press
+   ========================================================================== */
+:root body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:root body :is(
+  button,
+  [role="button"],
+  .ios-item-card,
+  .trips-list-card,
+  .trips-event-card,
+  .trips-booking-card,
+  .trips-check-row,
+  .friends-card,
+  .friends-quick-row,
+  .shared-switcher-card,
+  .shared-record-row,
+  .shared-board-bar,
+  .settings-row-btn,
+  .order-item-row,
+  .picker-item-row,
+  .cat-manage-item,
+  .dock-tab,
+  .home-filter-btn,
+  .botanical-water-pill,
+  .shared-space-switcher-pill
+),
+:root body :is(
+  button,
+  [role="button"],
+  .ios-item-card,
+  .trips-list-card,
+  .trips-event-card,
+  .trips-booking-card,
+  .friends-card,
+  .shared-switcher-card
+) * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:root body :is(
+  input,
+  textarea,
+  select,
+  [contenteditable="true"],
+  [contenteditable=""],
+  .selectable,
+  #sharedInviteCode,
+  #sharedOwnerRecovery,
+  #tripsCodeReadonly,
+  #friendsMyCodeVal,
+  .friends-code-value
+) {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root body #googleAuthModalBackdrop.ios-modal-backdrop,
+  :root body #googleAuthModalBackdrop .ios-modal-card,
+  :root body .g-auth-stagger,
+  :root body .g-auth-status-panel,
+  :root body .g-auth-success-ring,
+  :root body .g-auth-success-ring path,
+  :root body .ios-header #btnOpenSettings.g-avatar-pop-in .header-settings-avatar,
+  :root body .ios-header #btnOpenSettings.g-avatar-pop-in svg,
+  :root body .g-shared-unlock-in,
+  :root body .g-auth-logout-curtain,
+  :root body .g-auth-logout-curtain-icon,
+  :root body.g-auth-boot-fade,
+  :root body button#btnSharedLoginCta,
+  :root body #btnSharedSpaceSwitcher.shared-space-switcher-pill,
+  :root body button.shared-switcher-card {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

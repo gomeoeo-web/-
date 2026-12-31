@@ -3255,10 +3255,12 @@
       return null;
     }
   }
-  function getOrCreateDailyDrawSeeds(dateStr, existingSlip = null) {
+  function getOrCreateDailyDrawSeeds(dateStr, existingSlip = null, { previewOnly = false } = {}) {
     if (existingSlip && validUint32(existingSlip.drawR1) && validUint32(existingSlip.drawR2)) {
       const synced = { date: dateStr, r1: existingSlip.drawR1 >>> 0, r2: existingSlip.drawR2 >>> 0 };
-      try { localStorage.setItem(DAILY_DRAW_SEED_KEY, JSON.stringify(synced)); } catch {}
+      if (!previewOnly) {
+        try { localStorage.setItem(DAILY_DRAW_SEED_KEY, JSON.stringify(synced)); } catch {}
+      }
       return { r1: synced.r1, r2: synced.r2 };
     }
     try {
@@ -3267,12 +3269,18 @@
         return { r1: raw.r1 >>> 0, r2: raw.r2 >>> 0 };
       }
     } catch {}
+    if (previewOnly) {
+      return {
+        r1: hashSeed(`preview_r1_${dateStr}`) >>> 0,
+        r2: hashSeed(`preview_r2_${dateStr}`) >>> 0
+      };
+    }
     const next = { date: dateStr, r1: getRandomUint32(), r2: getRandomUint32() };
     try { localStorage.setItem(DAILY_DRAW_SEED_KEY, JSON.stringify(next)); } catch {}
     return { r1: next.r1, r2: next.r2 };
   }
 
-  function generateDailySlip(inputState, items, todayStr, nowDate) {
+  function generateDailySlip(inputState, items, todayStr, nowDate, options = {}) {
     const state = syncState(inputState, todayStr);
     const dateStr = validDate(todayStr) ? todayStr : new Date().toISOString().slice(0, 10);
     const d = new Date(dateStr + 'T00:00:00Z');
@@ -3298,7 +3306,7 @@
 
     const existingSlip = findExistingSlipForDate(dateStr);
     const existingHasSeeds = !!(existingSlip && validUint32(existingSlip.drawR1) && validUint32(existingSlip.drawR2));
-    const drawSeeds = getOrCreateDailyDrawSeeds(dateStr, existingSlip);
+    const drawSeeds = getOrCreateDailyDrawSeeds(dateStr, existingSlip, { previewOnly: Boolean(options?.previewOnly) });
     const seed = (hashSeed(`slip_${dateStr}`) ^ drawSeeds.r1) >>> 0;
     const seed2 = (hashSeed(`fortune_${dateStr}_${meta.id}`) ^ drawSeeds.r2) >>> 0;
     // 對應真實公廟六十甲子籤（已同步之當日籤優先採用同一組亂數種子或籤號，跨裝置保持一致）
@@ -3887,7 +3895,7 @@
       .sort((a, b) => a.left - b.left);
 
     if (view.isHoliday) {
-      if (view.phase === 'day') {
+      if (view.phase === 'bloom') {
         return {
           title: `${view.holidayName}快樂 · ${view.plantName}盛開中`,
           body: `今日限定「${view.plantName}」已為你完全綻放，進來澆水並聽聽專屬節日音效吧。`

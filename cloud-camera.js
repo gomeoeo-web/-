@@ -59,7 +59,7 @@ export function setCloudCameraBusy(busy) {
   const shutterBtn = document.getElementById('btnCameraShutter');
   const albumBtn = document.getElementById('btnCameraAlbum');
   const confirmBtn = document.getElementById('btnApplyNlpConfirm');
-  const consentAcceptBtn = document.querySelector('[data-accept]');
+  const consentAcceptBtn = document.querySelector('.cloud-consent-overlay [data-accept]');
 
   const targets = [shutterBtn, albumBtn, confirmBtn, document.getElementById('btnApplyNlpConfirmBottom'), consentAcceptBtn].filter(Boolean);
   targets.forEach(btn => {
@@ -115,7 +115,13 @@ async function consent(signal) {
       finished = true;
       signal?.removeEventListener('abort', onAbort);
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = priorBodyOverflow;
+      if (typeof window !== 'undefined' && typeof window.unlockBodyScroll === 'function') {
+        if (!document.querySelector('#aiScanLoadingModal.active, .ios-modal-backdrop[style*="flex"], .ios-action-backdrop[style*="flex"]')) {
+          document.body.style.overflow = priorBodyOverflow === 'hidden' ? '' : priorBodyOverflow;
+        }
+      } else {
+        document.body.style.overflow = priorBodyOverflow;
+      }
       const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       if (reduced || !overlay.isConnected) {
         overlay.remove();
@@ -157,6 +163,7 @@ function dateOrNull(value, evidence) {
 
 export async function resizeCanvasToBlob(canvas, maxDimension = 1024, quality = 0.7) {
   let targetCanvas = canvas;
+  let tempCanvas = null;
   if (typeof document !== 'undefined' && canvas && (canvas.width > maxDimension || canvas.height > maxDimension)) {
     const maxSide = Math.max(canvas.width, canvas.height);
     const scale = maxDimension / maxSide;
@@ -169,9 +176,17 @@ export async function resizeCanvasToBlob(canvas, maxDimension = 1024, quality = 
     if (ctx) {
       ctx.drawImage(canvas, 0, 0, targetWidth, targetHeight);
       targetCanvas = resizedCanvas;
+      tempCanvas = resizedCanvas;
     }
   }
-  return new Promise(resolve => targetCanvas.toBlob(resolve, 'image/jpeg', quality));
+  try {
+    return await new Promise(resolve => targetCanvas.toBlob(resolve, 'image/jpeg', quality));
+  } finally {
+    if (tempCanvas) {
+      tempCanvas.width = 0;
+      tempCanvas.height = 0;
+    }
+  }
 }
 
 export async function recognizeCanvas(canvas, photoDataUrl) {
@@ -190,14 +205,18 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
       throw abortErr;
     }
     setCloudCameraBusy(true);
-    // Preserve small brand names and packaging text; keep the 2 MB upload limit below.
-    const blob = await resizeCanvasToBlob(canvas, 1600, 0.9);
+    // Preserve small brand names and packaging text; degrade quality once if > 2 MB.
+    let blob = await resizeCanvasToBlob(canvas, 1600, 0.9);
+    if (blob && blob.size > 2 * 1024 * 1024 && !controller.signal.aborted) {
+      blob = await resizeCanvasToBlob(canvas, 1280, 0.78);
+    }
     if (controller.signal.aborted) {
       const abortErr = new Error('辨識已取消');
       abortErr.name = 'AbortError';
       throw abortErr;
     }
-    if (!blob || blob.size > 2 * 1024 * 1024) throw new Error('照片太大，請靠近單一商品再拍一次。');
+    if (!blob) throw new Error('無法處理這張照片，請重新拍攝或手動填寫。');
+    if (blob.size > 2 * 1024 * 1024) throw new Error('照片太大，請靠近單一商品再拍一次。');
     const fingerprint = await imageFingerprint(blob);
     if (controller.signal.aborted) throw new DOMException('辨識已取消', 'AbortError');
     for (const [key, value] of recognitionCache) if (Date.now() - value.at >= CACHE_TTL) recognitionCache.delete(key);
@@ -208,7 +227,6 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
     } else {
       if (!navigator.onLine) throw new Error('目前沒有網路，請手動填寫或連線後重新拍照。');
       if (window.getSmartLensQuotaInfo?.().remaining <= 0) throw new Error('今日智慧鏡頭辨識額度已達上限，請明天再試或手動填寫。');
-      window.consumeSmartLensQuota?.();
       let response;
       try {
         response = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, signal: controller.signal, credentials: 'omit' });
@@ -223,6 +241,7 @@ export async function recognizeCanvas(canvas, photoDataUrl) {
         throw new Error('辨識服務尚未就緒，請先手動填寫。');
       }
       if (!response.ok || !payload?.success) throw new Error(payload?.message || '辨識暫時無法完成，請手動填寫。');
+      window.consumeSmartLensQuota?.();
     }
     if (controller.signal.aborted) throw new DOMException('辨識已取消', 'AbortError');
     const result = payload.result;

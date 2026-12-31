@@ -73,15 +73,22 @@
     return `${y}-${m}-${day}`;
   }
 
+  function isValidIsoDate(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return false;
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+
   function diffDaysIso(fromIso, toIso) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromIso || '') || !/^\d{4}-\d{2}-\d{2}$/.test(toIso || '')) return NaN;
+    if (!isValidIsoDate(fromIso) || !isValidIsoDate(toIso)) return NaN;
     const a = Date.parse(fromIso + 'T00:00:00Z');
     const b = Date.parse(toIso + 'T00:00:00Z');
     return Math.round((b - a) / 86400000);
   }
 
   function addDaysIso(iso, offset) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return '';
+    if (!isValidIsoDate(iso)) return '';
     const dt = new Date(iso + 'T00:00:00Z');
     if (!Number.isFinite(dt.getTime())) return '';
     dt.setUTCDate(dt.getUTCDate() + offset);
@@ -550,10 +557,18 @@
     }
   }
 
-  async function resolveHomeCoords() {
+  let gpsFailedAt = 0;
+  const GPS_CACHE_TTL_MS = 15 * 60 * 1000;
+
+  async function resolveHomeCoords(force = false) {
     const locId = getHomeLocationId();
     if (locId === 'gps' && navigator.geolocation) {
-      if (gpsCache) return gpsCache;
+      const now = Date.now();
+      if (!force && gpsCache && gpsCache.ts && (now - gpsCache.ts) < GPS_CACHE_TTL_MS) return gpsCache;
+      if (!force && gpsFailedAt && (now - gpsFailedAt) < GPS_CACHE_TTL_MS) {
+        const fallback = findCityById('taipei');
+        return { lat: fallback.lat, lng: fallback.lng, name: fallback.name };
+      }
       try {
         const pos = await new Promise((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
@@ -564,10 +579,12 @@
         });
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
-        gpsCache = { lat, lng, name: findNearestCityName(lat, lng) };
+        gpsFailedAt = 0;
+        gpsCache = { lat, lng, name: findNearestCityName(lat, lng), ts: Date.now() };
         return gpsCache;
       } catch {
-        // GPS 失敗或未授權時靜默降級回台北市
+        gpsFailedAt = Date.now();
+        // GPS 失敗或未授權時降級回台北市（冷卻期間不再重複觸發定位）
       }
     }
     const city = findCityById(locId);
@@ -577,8 +594,11 @@
   let homeWeatherReqSeq = 0;
   async function refreshHomeWeather(force = false) {
     const seq = ++homeWeatherReqSeq;
-    const coords = await resolveHomeCoords();
+    const coords = await resolveHomeCoords(force);
     if (seq !== homeWeatherReqSeq) return;
+    if (homeWeatherCity !== coords.name) {
+      homeWeatherData = null;
+    }
     homeWeatherCity = coords.name;
     renderHomeWeather();
     const data = await getWeather(coords.lat, coords.lng, force);
@@ -618,15 +638,18 @@
     const startDate = tripData?.startDate || '';
     const days = Array.isArray(tripData?.days) ? tripData.days : [];
     const daysCount = Math.max(1, days.length);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    if (!isValidIsoDate(startDate)) {
       return { status: 'undated' };
     }
-    const endDate = /^\d{4}-\d{2}-\d{2}$/.test(tripData?.endDate || '')
+    const endDate = isValidIsoDate(tripData?.endDate || '')
       ? tripData.endDate
       : addDaysIso(startDate, daysCount - 1);
 
     const daysUntilStart = diffDaysIso(todayIso, startDate);
     const daysUntilEnd = diffDaysIso(todayIso, endDate);
+    if (!Number.isFinite(daysUntilStart) || !Number.isFinite(daysUntilEnd)) {
+      return { status: 'undated' };
+    }
 
     // 1. 已結束的旅遊行程：維持原簡約樣式、不顯示預報
     if (daysUntilEnd < 0) {
@@ -668,7 +691,12 @@
     const data = await getWeather(target.lat, target.lng);
     if (!data || !data.daily) return { status: 'unavailable' };
 
-    const dayRec = data.daily[target.targetDate];
+    let dayRec = data.daily[target.targetDate];
+    if (!dayRec && target.isOngoing) {
+      // 跨時區旅遊首末日時，目的地時區可能差一天，優先取最接近今日的預報日
+      const dailyKeys = Object.keys(data.daily).sort();
+      if (dailyKeys.length) dayRec = data.daily[dailyKeys[0]];
+    }
     if (!dayRec) {
       return { status: 'far', message: '出發前 16 天顯示預報' };
     }

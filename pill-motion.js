@@ -62,10 +62,15 @@
   }
 
   const sizes = new ResizeObserver(entries => {
+    const affected = new Set();
     for (const entry of entries) {
       const state = states.get(entry.target) || states.get(entry.target.parentElement);
-      if (state) update(state, false);
+      if (state) affected.add(state);
     }
+    if (!affected.size) return;
+    const isLight = document.documentElement.dataset.theme === 'light';
+    const measurements = [...affected].map(st => measureState(st, isLight));
+    for (const m of measurements) applyMeasurement(m, false);
   });
 
   function refresh() {
@@ -159,6 +164,6 @@
   reducedMotion.addEventListener('change', () => states.forEach(state => update(state, false)));
   window.addEventListener('resize', schedule, { passive: true });
   window.addEventListener('orientationchange', schedule, { passive: true });
-  document.fonts.ready.then(schedule);
+  document.fonts?.ready?.then(schedule);
   schedule();
 })();

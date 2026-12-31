@@ -5,9 +5,47 @@ window.installExpiry110 = function (app) {
   const SHOP='lifespan_shopping_v110', BACKUP='lifespan_backup_time_v110', RECOVERY='lifespan_restore_recovery_v110';
   const SYNC='lifespan_shared_space_v110';
   const EDITOR_PROFILE='lifespan_shared_editor_profile_v1';
-  let editorProfile=read(EDITOR_PROFILE,null);
+  const AUTH_STORE_KEY='lifespan_google_auth_v1';
+  function isGoogleSignedIn() {
+    if(window.ExpiryGoogleAuth&&typeof window.ExpiryGoogleAuth.isSignedIn==='function') {
+      return window.ExpiryGoogleAuth.isSignedIn();
+    }
+    try {
+      const raw=localStorage.getItem(AUTH_STORE_KEY);
+      if(!raw)return false;
+      const parsed=JSON.parse(raw);
+      if(!parsed||typeof parsed.sessionToken!=='string'||!parsed.user?.sub)return false;
+      if(parsed.expiresAt&&parsed.expiresAt<=Date.now())return false;
+      return true;
+    } catch { return false; }
+  }
+  function requireGoogleAuthForShared(message='請先登入 Google 帳號以使用共享空間') {
+    if(isGoogleSignedIn())return true;
+    if(typeof window.ExpiryGoogleAuth?.openAccountModal==='function') {
+      window.ExpiryGoogleAuth.openAccountModal();
+    } else {
+      app.toast(message);
+    }
+    return false;
+  }
+  let sharedAbort=new AbortController();
+  function createSharedSignal(ms) {
+    const ctrl=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),ms);
+    const parent=sharedAbort.signal;
+    const onParent=()=>ctrl.abort();
+    if(parent.aborted)ctrl.abort();
+    else parent.addEventListener('abort',onParent,{once:true});
+    return {
+      signal:ctrl.signal,
+      cleanup(){clearTimeout(timer);parent.removeEventListener('abort',onParent);}
+    };
+  }
+  let editorProfile=isGoogleSignedIn()?read(EDITOR_PROFILE,null):null;
+  if(!isGoogleSignedIn()){try{localStorage.removeItem(EDITOR_PROFILE);}catch{}}
   const validAvatar=value=>typeof value==='string'&&value.length<=100000&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
   function editorIdentity() {
+    if(!isGoogleSignedIn())return {id:'',name:'未命名編輯人',avatar:''};
     if(!editorProfile?.id){editorProfile={id:crypto.randomUUID(),name:'未命名編輯人',avatar:''};localStorage.setItem(EDITOR_PROFILE,JSON.stringify(editorProfile));}
     return {id:editorProfile.id,name:String(editorProfile.name||'未命名編輯人').slice(0,30),avatar:validAvatar(editorProfile.avatar)?editorProfile.avatar:''};
   }
@@ -73,6 +111,7 @@ window.installExpiry110 = function (app) {
     return `${label}：${editor?.name||'尚未記錄'}`;
   }
   function editProfile(backToShared=false) {
+    if(!requireGoogleAuthForShared('請先登入 Google 帳號以設定共享空間編輯人'))return;
     let avatar=validAvatar(editorProfile?.avatar)?editorProfile.avatar:'',loading=false;
     open('共享空間編輯人',`<p>設定此裝置的編輯人。編輯共享物品時會記錄名稱、頭像與時間。</p><div id="sharedProfilePreview" class="shared-profile-preview"></div><label>編輯人名稱<input id="sharedProfileName" maxlength="30" placeholder="例如：小明" value="${esc(editorProfile?.name||'')}"></label><label>頭像<input id="sharedProfileAvatar" type="file" accept="image/png,image/jpeg,image/webp"><span id="sharedProfileUploadStatus" class="upload-status-text" hidden>上傳中…</span></label><div class="feature-actions">${button('sharedProfileRemove','移除頭像')}${button('sharedProfileSave','儲存')}${button('sharedProfileCancel','取消')}</div>`,'sharedProfile');
     const preview=()=>{$('sharedProfilePreview').replaceChildren(editorAvatar({name:$('sharedProfileName').value||'人',avatar}));};preview();
@@ -99,12 +138,16 @@ window.installExpiry110 = function (app) {
       if(app.sheetScope()==='shared'){const activeItem=sharedData.items.find(x=>x.id===app.activeId());if(activeItem)sheet(activeItem);}
       refresh();
       window.ExpiryGoogleAuth?.schedulePersonalSync?.();
+      window.expiryTrips?.syncEditorProfileToCloudTrips?.();
       if(connection&&!profileChanged)sync(false);
       app.toast('編輯人設定已儲存');if(backToShared)openSharedSettings();else dialog.close();
     });
     $('sharedProfileCancel').onclick=()=>backToShared?openSharedSettings():dialog.close();
   }
-  const SHARED_DATA='lifespan_shared_data_v1_', SHARED_UI='lifespan_shared_ui_v1';
+  const SHARED_DATA='lifespan_shared_data_v1_', SHARED_BASE='lifespan_shared_base_v1_', SHARED_UI='lifespan_shared_ui_v1';
+  const SHARED_CACHE_ORDER_KEY='lifespan_shared_cache_order_v1';
+  const SHARED_MEM_CACHE_MAX=3, SHARED_IDB_CACHE_MAX=5;
+  const sharedMemCache=new Map();
   const SHARED_SETTINGS=[...L.SETTINGS.filter(key=>/categories|category_overrides/.test(key)),L.BOARD_SETTING_KEY];
   const SYNC_ENDPOINT='https://expiry-ai.gomeoeo.workers.dev';
   const largeStore=(()=>{
@@ -120,16 +163,27 @@ window.installExpiry110 = function (app) {
     function openDb() {
       if(dbPromise)return dbPromise;
       if(typeof indexedDB==='undefined')return Promise.resolve(null);
-      dbPromise=withTimeout(new Promise(resolve=>{
+      let timedOut=false;
+      const rawOpen=new Promise(resolve=>{
         try {
           const req=indexedDB.open(DB_NAME,1);
           req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};
-          req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{try{db.close();}catch{}dbPromise=null;};resolve(db);};
+          req.onsuccess=()=>{
+            const db=req.result;
+            if(timedOut){try{db.close();}catch{}resolve(null);return;}
+            db.onversionchange=()=>{try{db.close();}catch{}dbPromise=null;};
+            resolve(db);
+          };
           req.onerror=()=>{dbPromise=null;resolve(null);};
           req.onblocked=()=>{dbPromise=null;resolve(null);};
         } catch {dbPromise=null;resolve(null);}
-      }),3000,null);
-      return dbPromise;
+      });
+      const guarded=withTimeout(rawOpen,3000,null).then(db=>{
+        if(!db){timedOut=true;if(dbPromise===guarded)dbPromise=null;}
+        return db;
+      });
+      dbPromise=guarded;
+      return guarded;
     }
     window.addEventListener('pagehide',()=>{const p=dbPromise;dbPromise=null;if(p)p.then(db=>{try{db?.close?.();}catch{}}).catch(()=>{});});
     async function get(key) {
@@ -167,15 +221,83 @@ window.installExpiry110 = function (app) {
         } catch {resolve();}
       }),3000,undefined);
     }
-    return {get,set,delPrefixes,available:typeof indexedDB!=='undefined'};
+    async function delKeys(keys) {
+      if(!Array.isArray(keys)||!keys.length)return;
+      const db=await openDb();if(!db)return;
+      await withTimeout(new Promise(resolve=>{
+        try {
+          const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+          for(const k of keys)if(typeof k==='string'&&k)store.delete(k);
+          tx.oncomplete=()=>resolve();
+          tx.onerror=()=>resolve();
+          tx.onabort=()=>resolve();
+        } catch {resolve();}
+      }),3000,undefined);
+    }
+    return {get,set,delKeys,delPrefixes,available:typeof indexedDB!=='undefined'};
   })();
+  function touchSharedMemCache(id,entry) {
+    if(!id||!entry)return;
+    sharedMemCache.delete(id);
+    sharedMemCache.set(id,entry);
+    while(sharedMemCache.size>SHARED_MEM_CACHE_MAX){
+      const oldestKey=sharedMemCache.keys().next().value;
+      if(oldestKey==null)break;
+      sharedMemCache.delete(oldestKey);
+    }
+  }
+  function getSharedMemCache(id) {
+    if(!id||!sharedMemCache.has(id))return null;
+    const entry=sharedMemCache.get(id);
+    sharedMemCache.delete(id);
+    sharedMemCache.set(id,entry);
+    return entry;
+  }
+  function evictSharedSpaceCache(id) {
+    if(!id)return;
+    sharedMemCache.delete(id);
+    try {
+      localStorage.removeItem(SHARED_DATA+id);
+      localStorage.removeItem(SHARED_BASE+id);
+      const order=read(SHARED_CACHE_ORDER_KEY,[]);
+      if(Array.isArray(order)){
+        const nextOrder=order.filter(x=>typeof x==='string'&&x&&x!==id);
+        if(nextOrder.length)localStorage.setItem(SHARED_CACHE_ORDER_KEY,JSON.stringify(nextOrder));
+        else localStorage.removeItem(SHARED_CACHE_ORDER_KEY);
+      }
+    } catch {}
+    largeStore.delKeys([SHARED_DATA+id,SHARED_BASE+id]).catch(()=>{});
+  }
+  function recordSharedCacheAccess(id) {
+    if(!id)return;
+    let order=[];
+    try {
+      const raw=read(SHARED_CACHE_ORDER_KEY,[]);
+      if(Array.isArray(raw))order=raw.filter(x=>typeof x==='string'&&x&&x!==id);
+    } catch {}
+    order.unshift(id);
+    const overflow=order.slice(SHARED_IDB_CACHE_MAX);
+    const kept=order.slice(0,SHARED_IDB_CACHE_MAX);
+    try { localStorage.setItem(SHARED_CACHE_ORDER_KEY,JSON.stringify(kept)); } catch {}
+    if(overflow.length){
+      const keysToDelete=[];
+      for(const oldId of overflow){
+        sharedMemCache.delete(oldId);
+        keysToDelete.push(SHARED_DATA+oldId,SHARED_BASE+oldId);
+        try {
+          localStorage.removeItem(SHARED_DATA+oldId);
+          localStorage.removeItem(SHARED_BASE+oldId);
+        } catch {}
+      }
+      largeStore.delKeys(keysToDelete).catch(()=>{});
+    }
+  }
   let shopping=read(SHOP,[]), connection=loadConnection(), busy=false, conflict=null, applying=false;
-  let generation=0, dialogPurpose='', importData=null, syncTimer;
+  let generation=0, sharedResetEpoch=0, dialogPurpose='', importData=null, syncTimer;
   let liveSocket=null,liveKey='',liveRetryTimer,liveHeartbeatTimer,livePongTimer,liveAttempts=0,liveRevision=0,liveBlockedKey='';
   const formSources={}, originalDates={}, pendingDates={};
   const emptyShared=()=>L.validateSnapshot({items:[],settings:{}});
   let sharedData=emptyShared();
-  const SHARED_BASE='lifespan_shared_base_v1_';
   let sharedBase=connection?read(SHARED_BASE+connection.id,null):null;
   let hasLocalSharedCache=false;
   if(connection) {
@@ -226,6 +348,17 @@ window.installExpiry110 = function (app) {
   if(connection&&!connection.isolated){connection.isolated=true;connection.dirty=false;connection.needsRead=true;persistConnection();}
   function read(key,fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
   function loadConnection() {
+    if(!isGoogleSignedIn()) {
+      try {
+        localStorage.removeItem(SYNC);
+        sessionStorage.removeItem(SYNC);
+        Object.keys(localStorage)
+          .filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI)
+          .forEach(key=>localStorage.removeItem(key));
+      } catch {}
+      largeStore.delPrefixes([SHARED_DATA,SHARED_BASE]);
+      return null;
+    }
     const legacy=read(SYNC,null);let session;try{session=JSON.parse(sessionStorage.getItem(SYNC));}catch{}
     const saved=legacy?.token?legacy:(legacy?.id&&session?.id===legacy.id?session:null);if(!saved?.token)return null;
     localStorage.setItem(SYNC,JSON.stringify(saved));sessionStorage.setItem(SYNC,JSON.stringify(saved));return saved;
@@ -236,8 +369,9 @@ window.installExpiry110 = function (app) {
     sharedBase=next;
     if(!connection)return;
     const baseKey=SHARED_BASE+connection.id;
+    const epoch=sharedResetEpoch;
     if(largeStore.available) {
-      largeStore.set(baseKey,next).then(ok=>{if(ok)try{localStorage.removeItem(baseKey);}catch{}});
+      largeStore.set(baseKey,next).then(ok=>{if(ok&&epoch===sharedResetEpoch)try{localStorage.removeItem(baseKey);}catch{}});
     } else {
       try{localStorage.setItem(baseKey,JSON.stringify(next));}catch{}
     }
@@ -247,10 +381,13 @@ window.installExpiry110 = function (app) {
     else {localStorage.removeItem(SYNC);sessionStorage.removeItem(SYNC);}
   }
   function resetSharedSpace() {
+    sharedResetEpoch++;
     stopLiveUpdates();clearTimeout(syncTimer);
+    try { sharedAbort.abort(); } catch {}
+    sharedAbort=new AbortController();
     connection=null;sharedData=emptyShared();sharedBase=null;conflict=null;generation++;
     sharedUI={filter:'active',sort:'expiry_asc',view:'cards'};
-    sharedSearch='';sharedPillFilter='all';liveBlockedKey='';syncRetryCount=0;
+    sharedSearch='';sharedPillFilter='all';liveBlockedKey='';syncRetryCount=0;sharedMemberRegisteredKey='';
     editorRoom=null;editorRecord=null;
     const keys=Object.keys(localStorage).filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI);
     keys.forEach(key=>localStorage.removeItem(key));
@@ -359,7 +496,7 @@ window.installExpiry110 = function (app) {
   }
   function downloadable(data,name) {
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-    const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
   }
   let exportingBackup=false;
   function recordBackup(time) {
@@ -489,11 +626,11 @@ window.installExpiry110 = function (app) {
     closingFeature=new Promise(resolve=>app.closeOverlay(dialog,()=>{nativeClose(value);resolve();}));
     closingFeature.finally(()=>{closingFeature=null;});return closingFeature;
   };
-  dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close();});
-  window.SheetGestures.bindSheetDrag(dialog,()=>{if(dialogPurpose!=='shared')dialog.close();},dialog.querySelector('.ios-modal-scroll'));
+  dialog.addEventListener('cancel',event=>{event.preventDefault();if(dialogPurpose!=='conflict')dialog.close();});
+  window.SheetGestures.bindSheetDrag(dialog,()=>{if(dialogPurpose!=='shared'&&dialogPurpose!=='conflict')dialog.close();},dialog.querySelector('.ios-modal-scroll'));
   window.SheetGestures.containModalScroll(dialog);
   dialog.addEventListener('close',()=>{cleanupFeature();dialog.querySelector('.ios-modal-card')?.classList.remove('is-opening-pop');app.unlockOverlay();});
-  dialog.addEventListener('click',e=>{if(e.target===dialog&&dialogPurpose!=='shared')dialog.close();});
+  dialog.addEventListener('click',e=>{if(e.target===dialog&&dialogPurpose!=='shared'&&dialogPurpose!=='conflict')dialog.close();});
   let botanicalGalleryScrollTop=0, sharedGardenScrollTop=0;
   function open(title,html,purpose='') {
     const wasOpen=dialog.open, prevPurpose=dialogPurpose;
@@ -513,7 +650,8 @@ window.installExpiry110 = function (app) {
         (prevPurpose==='sharedGardenSpecimen'&&purpose==='sharedGarden')||
         (prevPurpose==='sharedMemberAvatar'&&purpose==='sharedMembers')||
         ((prevPurpose==='sharedMembers'||prevPurpose==='sharedRecords')&&purpose==='shared')||
-        (prevPurpose==='sharedRecord'&&purpose==='sharedRecords')
+        (prevPurpose==='sharedRecord'&&purpose==='sharedRecords')||
+        (prevPurpose==='sharedAddSpace'&&purpose==='sharedSwitcher')
       );
       bodyEl.scrollTop=(isBack&&purpose==='botanicalDetail')?botanicalGalleryScrollTop:(isBack&&purpose==='sharedGarden')?sharedGardenScrollTop:0;
       bodyEl.classList.remove('is-view-forward','is-view-back');
@@ -628,10 +766,9 @@ window.installExpiry110 = function (app) {
     $(prefix+'PackageDate').value=$(id).value;formSources[prefix]='manual';$(prefix+'EstimateWrap').hidden=true;updateForm(prefix);
   });
   const settings=document.createElement('div');settings.className='settings-group feature-settings';
-  settings.innerHTML=`<button type="button" class="settings-row-btn" id="manageSharedSpace"><span class="settings-icon" aria-hidden="true"><svg class="app-ui-icon" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18m-5-5 5 5-5 5M21 17H3m5-5-5 5 5 5"/></svg></span><span class="settings-info"><span class="settings-title">共享同步空間設定</span><span class="settings-desc">管理共享空間與邀請碼</span></span><span class="settings-row-actions"><span class="settings-chevron" aria-hidden="true">›</span></span></button><div class="shared-sync-footer"><p id="syncStatus" aria-live="polite"></p></div>`;
+  settings.innerHTML=`<button type="button" class="settings-row-btn" id="manageSharedSpace"><span class="settings-icon" aria-hidden="true"><svg class="app-ui-icon" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18m-5-5 5 5-5 5M21 17H3m5-5-5 5 5 5"/></svg></span><span class="settings-info"><span class="settings-title">共享空間設定</span><span class="settings-desc" id="manageSharedSpaceDesc">管理目前共享空間、成員與編輯人</span></span><span class="settings-row-actions"><span class="settings-chevron" aria-hidden="true">›</span></span></button><div class="shared-sync-footer"><p id="syncStatus" aria-live="polite"></p></div>`;
   document.querySelector('#settingsModal .settings-version-wrap').before(settings);
-  const profileRow=$('btnOpenArchive').cloneNode(true);profileRow.id='sharedEditorProfileSettings';profileRow.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));profileRow.querySelector('.trash-badge-count')?.remove();profileRow.querySelector('.settings-title').textContent='共享空間編輯人';profileRow.querySelector('.settings-desc').textContent='自訂編輯人名稱與頭像';profileRow.querySelector('.settings-icon').replaceChildren(editorAvatar(editorProfile));settings.prepend(profileRow);profileRow.onclick=()=>editProfile();
-  $('manageSharedSpace').onclick=openShared;
+  $('manageSharedSpace').onclick=()=>{if(!requireGoogleAuthForShared())return;if(connection)openSharedSettings();else openShared();};
   function changed() {
     if(applying)return;
     refresh();
@@ -644,14 +781,15 @@ window.installExpiry110 = function (app) {
     if(backfillSharedEditors(next)&&!fromRemote)dirty=true;
     next.settings=Object.fromEntries(Object.entries(next.settings).filter(([key])=>SHARED_SETTINGS.includes(key)));
     const dataKey=SHARED_DATA+connection.id, baseKey=SHARED_BASE+connection.id;
+    const epoch=sharedResetEpoch;
     if(largeStore.available) {
       try {
         if(dirty){localStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));sessionStorage.setItem(SYNC,JSON.stringify({...connection,dirty:true}));}
       } catch {
         throw new Error('儲存空間不足，共享變更未儲存');
       }
-      largeStore.set(dataKey,next).then(ok=>{if(ok)try{localStorage.removeItem(dataKey);}catch{}});
-      if(dirty&&sharedBase)largeStore.set(baseKey,sharedBase).then(ok=>{if(ok)try{localStorage.removeItem(baseKey);}catch{}});
+      largeStore.set(dataKey,next).then(ok=>{if(ok&&epoch===sharedResetEpoch)try{localStorage.removeItem(dataKey);}catch{}});
+      if(dirty&&sharedBase)largeStore.set(baseKey,sharedBase).then(ok=>{if(ok&&epoch===sharedResetEpoch)try{localStorage.removeItem(baseKey);}catch{}});
     } else {
       const previous=localStorage.getItem(dataKey);let wrote=false;
       try {
@@ -670,6 +808,7 @@ window.installExpiry110 = function (app) {
       if(canonical&&content(canonical)===content(editorRecord))editorRecord=structuredClone(canonical);
     }
     sharedData=next;
+    recordSharedCacheAccess(connection.id);
     if(dirty){connection.dirty=true;generation++;clearTimeout(syncTimer);syncTimer=setTimeout(()=>sync(false),0);}
     refresh();
   }
@@ -773,12 +912,13 @@ window.installExpiry110 = function (app) {
     throw new Error('請貼上完整邀請碼');
   }
   function openShared() {
+    if(!requireGoogleAuthForShared())return;
     let operating=false,creationReady=false,active=true,challengeId;
     creationChallenge='';
     const invite=connection?encodeInvite(connection):'';
-    open('共享同步空間設定',`${connection?`<div id="sharedFriendInviteMount"></div><section class="shared-invite-panel" aria-labelledby="sharedInviteTitle"><h3 id="sharedInviteTitle">共享空間邀請碼</h3><p>家人在另一台裝置選擇「加入共享空間」，貼上此碼即可加入。</p><textarea id="sharedInviteCode" readonly rows="3" aria-label="共享空間邀請碼" spellcheck="false">${esc(invite)}</textarea>${button('copyInvite','複製完整邀請碼')}<p>邀請碼可讀取與修改共享資料，請只交給信任的人。</p></section>`:`<label>用戶名稱（加入時必填）<input id="sharedJoinName" maxlength="30" required autocomplete="nickname" placeholder="例如：小明" value="${esc(editorProfile?.name && editorProfile.name !== '未命名編輯人' ? editorProfile.name : '')}"></label><p id="sharedJoinNameError" role="alert" hidden></p><p>頭像可保持預設，加入後可在共享空間編輯人設定中修改。</p><label>加入家人的共享空間<input id="syncInvite" autocomplete="off" spellcheck="false" placeholder="貼上共享空間邀請碼"></label><p>建立新空間會從空白清單開始；加入空間只載入共享物品。本機物品與設定保持原樣。</p>`}<div class="feature-actions">${connection?button('disconnectSpace','中斷此裝置')+(connection.ownerToken?button('rotateInvite','更新邀請碼')+button('deleteSpace','刪除雲端共享空間'):''):button('createSpace','建立共享空間')+button('joinSpace','加入共享空間')}</div><p id="sharedDetail"></p>`,'shared');
+    open('共享同步空間設定',`${connection?`<div id="sharedFriendInviteMount"></div><section class="shared-invite-panel" aria-labelledby="sharedInviteTitle"><h3 id="sharedInviteTitle">共享空間邀請碼</h3><p>家人在另一台裝置登入 Google 帳號並選擇「加入共享空間」，貼上此碼即可加入。</p><textarea id="sharedInviteCode" readonly rows="3" aria-label="共享空間邀請碼" spellcheck="false">${esc(invite)}</textarea>${button('copyInvite','複製完整邀請碼')}<p>邀請碼可讀取與修改共享資料，請只交給信任的人。</p></section>`:`<label>用戶名稱（加入時必填）<input id="sharedJoinName" maxlength="30" required autocomplete="nickname" placeholder="例如：小明" value="${esc(editorProfile?.name && editorProfile.name !== '未命名編輯人' ? editorProfile.name : '')}"></label><p id="sharedJoinNameError" role="alert" hidden></p><p>頭像可保持預設，加入後可在共享空間編輯人設定中修改。</p><label>加入家人的共享空間<input id="syncInvite" autocomplete="off" spellcheck="false" placeholder="貼上共享空間邀請碼"></label><p>建立新空間會從空白清單開始；加入空間只載入共享物品。本機物品與設定保持原樣。</p>`}<div class="feature-actions">${connection?button('disconnectSpace','中斷此裝置')+(connection.ownerToken?button('rotateInvite','更新邀請碼')+button('deleteSpace','刪除雲端共享空間'):''):button('createSpace','建立共享空間')+button('joinSpace','加入共享空間')}</div><p id="sharedDetail"></p>`,'shared');
     disposeFeature=()=>{active=false;if(challengeId!==undefined)window.turnstile?.remove(challengeId);};
-    const sessionNotice=document.createElement('p');sessionNotice.textContent='此裝置會記住共享連線，關閉瀏覽器後仍可繼續使用。共用裝置使用完畢時，請選擇「中斷此裝置」。';$('sharedDetail').before(sessionNotice);
+    const sessionNotice=document.createElement('p');sessionNotice.textContent='此共享空間會自動綁定至你的 Google 帳號；登出後將清除此裝置快取，重新登入即可還原。';$('sharedDetail').before(sessionNotice);
     if(connection?.ownerToken){
       const recovery='OWNER1.'+btoa(String.fromCharCode(...(connection.id+connection.token+connection.ownerToken).match(/../g).map(x=>parseInt(x,16)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
       const panel=document.createElement('section');panel.className='shared-invite-panel';panel.innerHTML='<h3>建立者復原碼</h3><p>請自行保存在安全處。此碼可恢復建立者管理權限，請勿分享給其他成員。</p><textarea id="sharedOwnerRecovery" readonly rows="4" aria-label="建立者復原碼" spellcheck="false"></textarea>'+button('copyOwnerRecovery','複製建立者復原碼');$('sharedDetail').before(panel);$('sharedOwnerRecovery').value=recovery;
@@ -836,12 +976,15 @@ window.installExpiry110 = function (app) {
         const [id,token,ownerToken]=decodeInvite($('syncInvite').value);
         const profile={id:editorProfile?.id||crypto.randomUUID(),name,avatar:validAvatar(editorProfile?.avatar)?editorProfile.avatar:''};
         localStorage.setItem(EDITOR_PROFILE,JSON.stringify(profile));editorProfile=profile;
-        $('sharedEditorProfileSettings').querySelector('.settings-icon').replaceChildren(editorAvatar(profile));
-        $('sharedEditorProfileSettings').querySelector('.settings-desc').textContent=name;
+        const profileRow=$('sharedEditorProfileSettings');
+        if(profileRow){profileRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(profile));const d=profileRow.querySelector('.settings-desc');if(d)d.textContent=name;}
         const next={endpoint:SYNC_ENDPOINT,id,token,...(ownerToken?{ownerToken}:{}),revision:0,dirty:false};
+        const epoch=sharedResetEpoch;
         operating=true;$('createSpace').disabled=true;$('joinSpace').disabled=true;
         try {
-        const remote=await request(next,'POST',{revision:0,action:'registerMember'});if(!remote.snapshot)throw new Error('共享空間不存在或邀請碼已失效');
+        const remote=await request(next,'POST',{revision:0,action:'registerMember',asMember:!ownerToken});
+        if(epoch!==sharedResetEpoch||!isGoogleSignedIn())return;
+        if(!remote.snapshot)throw new Error('共享空間不存在或邀請碼已失效');
         const data=L.validateSnapshot(remote.snapshot);connection={...next,revision:remote.revision,dirty:false,isolated:true,status:'已同步',lastSyncedAt:Date.now()};
         try {rememberSharedBase(data);applySharedSnapshot(data);}catch(e){connection=null;throw e;}
         generation++;persistConnection();refresh();if(active)openShared();
@@ -854,79 +997,116 @@ window.installExpiry110 = function (app) {
         spaceId:connection.id,
         spaceName:connection.name||'共享空間',
         token:connection.token,
+        isOwner:Boolean(connection.ownerToken),
         memberSubs:Array.isArray(connection.accountSubs)?connection.accountSubs:[]
       });
       const roleText=connection.ownerToken?'您是建立者':'成員';
       $('sharedDetail').textContent=`${connection.name?`${connection.name} · ${connection.id.slice(0,8)}`:`空間 ${connection.id.slice(0,8)}`} · ${connection.status||'待同步'} · ${roleText}`;
       const namePanel=document.createElement('section');namePanel.className='shared-invite-panel';
-      namePanel.innerHTML=`<h3>共享空間名稱</h3><p>自訂此共享空間的顯示名稱（會同步到你的 Google 帳號，方便跨裝置辨識與切換）。</p><input id="sharedSpaceNameInput" maxlength="30" autocomplete="off" placeholder="例如：家裡、和另一半的家" value="${esc(connection.name||'')}"><div class="feature-actions">${button('saveSharedSpaceName','儲存空間名稱')}</div>`;
+      namePanel.innerHTML=`<h3>共享空間名稱</h3><p>自訂此共享空間的顯示名稱（會同步到你的 Google 帳號，方便跨裝置辨識與切換）。</p><input id="sharedSpaceNameInput" maxlength="30" autocomplete="off" placeholder="例如：家裡、和另一半的家" value="${esc(connection.name||'')}"><div class="feature-actions"><button type="button" id="saveSharedSpaceName" class="app-btn app-btn-secondary app-btn-block">儲存空間名稱</button></div>`;
       $('sharedDetail').before(namePanel);
+      let savingSpaceName=false;
       $('saveSharedSpaceName').onclick=caught(async()=>{
-        if(!connection)return;
-        const nextName=($('sharedSpaceNameInput')?.value||'').trim().slice(0,30);
-        connection.name=nextName;
-        persistConnection();
-        $('sharedDetail').textContent=`${connection.name?`${connection.name} · ${connection.id.slice(0,8)}`:`空間 ${connection.id.slice(0,8)}`} · ${connection.status||'待同步'} · ${roleText}`;
-        if(window.ExpiryGoogleAuth?.isSignedIn?.()){
-          await window.ExpiryGoogleAuth.syncSpaceBinding('shared',connection);
+        if(!connection||savingSpaceName)return;
+        const btn=$('saveSharedSpaceName');
+        savingSpaceName=true;
+        if(btn){btn.disabled=true;btn.classList.add('is-loading');btn.innerHTML='<span class="app-btn-spinner" aria-hidden="true"></span>儲存中…';}
+        try {
+          const nextName=($('sharedSpaceNameInput')?.value||'').trim().slice(0,30);
+          connection.name=nextName;
+          persistConnection();
+          renderSharedSpaceSwitcherPill();
+          $('sharedDetail').textContent=`${connection.name?`${connection.name} · ${connection.id.slice(0,8)}`:`空間 ${connection.id.slice(0,8)}`} · ${connection.status||'待同步'} · ${roleText}`;
+          if(window.ExpiryGoogleAuth?.isSignedIn?.()){
+            await window.ExpiryGoogleAuth.syncSpaceBinding('shared',connection);
+          }
+          app.toast(nextName?`空間名稱已更新為「${nextName}」`:'已清除自訂空間名稱');
+        } finally {
+          savingSpaceName=false;
+          if(btn?.isConnected){btn.disabled=false;btn.classList.remove('is-loading');btn.textContent='儲存空間名稱';}
         }
-        app.toast(nextName?`空間名稱已更新為「${nextName}」`:'已清除自訂空間名稱');
       });
       $('copyInvite').onclick=caught(async()=>{try{await navigator.clipboard.writeText(invite);app.toast('完整邀請碼已複製');}catch{$('sharedInviteCode').focus();$('sharedInviteCode').select();app.toast('請複製已選取的完整邀請碼');}});
       $('sharedInviteCode').onclick=()=> $('sharedInviteCode').select();
-      $('disconnectSpace').onclick=()=>{if(busy){app.toast('請等待同步完成');return;}if(!confirm('中斷此裝置同步？此裝置的共享物品與快取將清空，本機物品與設定不受影響。'))return;resetSharedSpace();};
+      let leavingSpace=false;
+      $('disconnectSpace').onclick=caught(async()=>{
+        if(busy||leavingSpace){app.toast('請等待同步完成');return;}
+        const current=connection;
+        if(!current)return;
+        const confirmMsg=current.ownerToken
+          ?'確定離開此共享空間？將從你的 Google 帳號解除此空間綁定並清空此裝置快取（如需刪除整個雲端空間，請改用「刪除雲端空間」）。'
+          :'確定離開此共享空間？將從你的 Google 帳號解除綁定並清空此裝置的共享物品與快取，本機物品不受影響。';
+        if(!confirm(confirmMsg))return;
+        const btn=$('disconnectSpace');
+        leavingSpace=true;busy=true;
+        if(btn){btn.disabled=true;btn.classList.add('is-loading');btn.innerHTML='<span class="app-btn-spinner" aria-hidden="true"></span>離開中…';}
+        try {
+          const removedId=current.id;
+          if(window.ExpiryGoogleAuth?.isSignedIn?.()){
+            await window.ExpiryGoogleAuth.removeSpaceBinding('shared',removedId);
+          }
+          evictSharedSpaceCache(removedId);
+          resetSharedSpace();
+          app.toast('已離開共享空間');
+        } finally {
+          leavingSpace=false;busy=false;
+          if(btn?.isConnected){btn.disabled=false;btn.classList.remove('is-loading');btn.textContent='中斷此裝置同步';}
+        }
+      });
       if(connection.ownerToken) {
         $('rotateInvite').onclick=caught(async()=>{
           if(busy||conflict)throw new Error('請先完成同步或處理衝突');
           if(!confirm('更新邀請碼後，舊邀請碼立即失效，其他成員需使用新碼重新加入。'))return;
+          const btn=$('rotateInvite');
           const current=connection,nextToken=randomHex(32);busy=true;
+          if(btn){btn.disabled=true;btn.classList.add('is-loading');btn.innerHTML='<span class="app-btn-spinner" aria-hidden="true"></span>更新中…';}
           try {const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nextToken));
             const result=await request(current,'POST',{revision:current.revision,nextTokenHash:[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('')});
             if(result.conflict)throw new Error('雲端已有新資料，請立即同步後再更新邀請碼');
             current.token=nextToken;current.revision=result.revision;persistConnection();
-            window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',current);
+            stopLiveUpdates();startLiveUpdates();
+            await window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',current);
             openShared();app.toast('邀請碼已更新，舊碼已失效');
-          } finally {busy=false;}
+          } finally {busy=false;if(btn?.isConnected){btn.disabled=false;btn.classList.remove('is-loading');btn.textContent='更新邀請碼';}}
         });
-        $('deleteSpace').onclick=caught(async()=>{if(busy)throw new Error('請等待同步完成');if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;const current=connection,deletedId=current.id;busy=true;try{await request(current,'DELETE');window.ExpiryGoogleAuth?.removeSpaceBinding?.('shared',deletedId);resetSharedSpace();dialog.close();app.toast('共享空間已刪除');}finally{busy=false;}});
-      }
-      if(window.ExpiryGoogleAuth?.isSignedIn?.()&&typeof window.ExpiryGoogleAuth?.getBoundSharedSpaces==='function'){
-        const currentId=connection.id;
-        window.ExpiryGoogleAuth.getBoundSharedSpaces().then(list=>{
-          if(!active||!connection||connection.id!==currentId)return;
-          const others=list.filter(s=>s&&s.id&&s.id!==currentId&&s.token);
-          if(!others.length)return;
-          const panel=document.createElement('section');panel.className='shared-invite-panel';
-          panel.innerHTML='<h3>帳號下的其他共享空間</h3><p>若此裝置連線的空間與手機不同，可一鍵切換為同一共享空間。</p><div class="feature-actions" id="boundSharedSwitchList"></div>';
-          $('sharedDetail').after(panel);
-          const wrap=$('boundSharedSwitchList');
-          others.forEach(entry=>{
-            const label=entry.name?`${entry.name} (${entry.id.slice(0,8)})`:entry.id.slice(0,8);
-            const btn=document.createElement('button');btn.type='button';btn.className='feature-button';
-            btn.style.gridColumn='1 / -1';
-            btn.textContent=`切換至「${label}」${entry.role==='owner'?'・建立者':'・成員'}`;
-            btn.onclick=caught(async()=>{
-              if(busy){app.toast('請等待同步完成');return;}
-              if(!confirm(`要切換至此共享空間「${label}」嗎？此裝置的舊共享快取將清空，本機物品不受影響。`))return;
-              const ok=await restoreSharedFromAccount(entry,{force:true});
-              if(ok){app.toast('已切換共享空間並開始同步');if(active)openShared();}
-              else app.toast('切換失敗，請稍後再試');
-            });
-            wrap.append(btn);
-          });
-        }).catch(()=>{});
+        $('deleteSpace').onclick=caught(async()=>{
+          if(busy)throw new Error('請等待同步完成');
+          if(!confirm('確定刪除整個雲端共享空間？所有成員的邀請碼將失效，本機資料保留。'))return;
+          const btn=$('deleteSpace');
+          const current=connection,deletedId=current.id;busy=true;
+          if(btn){btn.disabled=true;btn.classList.add('is-loading');btn.innerHTML='<span class="app-btn-spinner" aria-hidden="true"></span>刪除中…';}
+          try{
+            await request(current,'DELETE');
+            await window.ExpiryGoogleAuth?.removeSpaceBinding?.('shared',deletedId);
+            evictSharedSpaceCache(deletedId);
+            resetSharedSpace();
+            dialog.close();
+            app.toast('共享空間已刪除');
+          }finally{busy=false;if(btn?.isConnected){btn.disabled=false;btn.classList.remove('is-loading');btn.textContent='刪除雲端共享空間';}}
+        });
       }
     }
   }
   async function request(c,method,data) {
+    if(!isGoogleSignedIn())throw new Error('請先登入 Google 帳號以使用共享空間');
     if(!c.editorToken){c.editorToken=randomHex(32);if(c===connection)persistConnection();}
     if(method==='PUT'||data?.action==='registerMember')data={...data,editorProfile:editorIdentity()};
     const userSession=window.ExpiryGoogleAuth?.getSessionToken?.();
-    const response=await fetch(`${safeEndpoint(c.endpoint)}/api/spaces/${c.id}`,{method,headers:{Authorization:'Bearer '+c.token,...(c.ownerToken?{'X-Space-Owner':c.ownerToken}:{}),'X-Editor-Token':c.editorToken,...(userSession?{'X-User-Session':userSession}:{}),...(method==='PUT'&&c.revision===0&&creationChallenge?{'X-Turnstile-Token':creationChallenge}:{}),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+    const reqSig=createSharedSignal(15000);
+    let response;
+    try {
+      response=await fetch(`${safeEndpoint(c.endpoint)}/api/spaces/${c.id}`,{method,headers:{Authorization:'Bearer '+c.token,...(c.ownerToken?{'X-Space-Owner':c.ownerToken}:{}),'X-Editor-Token':c.editorToken,...(userSession?{'X-User-Session':userSession}:{}),...(method==='PUT'&&c.revision===0&&creationChallenge?{'X-Turnstile-Token':creationChallenge}:{}),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:reqSig.signal});
+    } finally {
+      reqSig.cleanup();
+    }
     const body=await response.json().catch(()=>({message:'同步服務回應格式不正確'}));
-    if(response.ok&&Array.isArray(body.members)){c.members=body.members;if(Array.isArray(body.accountSubs))c.accountSubs=body.accountSubs;if(c===connection)persistConnection();}
+    if(response.ok&&Array.isArray(body.members)){c.members=body.members;if(Array.isArray(body.accountSubs))c.accountSubs=body.accountSubs;if(c===connection){persistConnection();try{document.dispatchEvent(new CustomEvent('expiry-shared-members-updated'));}catch{}}}
     if(response.status===409)return {...body,conflict:true};
     if(response.status===429){c.retryAfter=Date.now()+Math.max(60,Math.min(3600,Number(response.headers.get('Retry-After'))||60))*1000;throw new Error(body.message||'同步過於頻繁，請稍後再試');}
+    if(response.status===401&&/登入 Google 帳號|過期|無效/.test(body.message||'')) {
+      window.ExpiryGoogleAuth?.handleSessionExpired?.(body.message);
+      const error=new Error(body.message||'登入狀態已過期，請重新登入 Google 帳號');error.status=401;throw error;
+    }
     if(c===connection && (([401,403].includes(response.status)&&/移除共享空間|邀請碼不正確或已失效/.test(body.message||'')) || [404,410].includes(response.status))) {
       resetSharedSpace();app.toast('已離開共享空間，共享物品已清空');
     }
@@ -958,12 +1138,16 @@ window.installExpiry110 = function (app) {
     const socket=liveSocket;liveSocket=null;liveKey='';liveRevision=0;
     if(socket){socket.onclose=null;socket.close();}
   }
-  function liveIdentity(){return connection?[connection.endpoint,connection.id,connection.token,connection.ownerToken||''].join('|'):'';}
+  function liveIdentity(){return connection?[connection.endpoint,connection.id,connection.token,connection.ownerToken||'',connection.editorToken||''].join('|'):'';}
+  function resetLiveBackoffAndStart() {
+    clearTimeout(liveRetryTimer);liveRetryTimer=null;liveAttempts=0;
+    startLiveUpdates();
+  }
   function requestLiveRevision() {
     if(connection&&!conflict&&(connection.dirty||liveRevision>connection.revision))sync(false);
   }
   function startLiveUpdates() {
-    if(!connection||connection.revision<1||document.hidden||!navigator.onLine){stopLiveUpdates();return;}
+    if(!isGoogleSignedIn()||!connection||connection.revision<1||document.hidden||!navigator.onLine){stopLiveUpdates();return;}
     const key=liveIdentity();if(liveBlockedKey===key)return;
     if(liveSocket&&liveKey===key)return;
     if(liveRetryTimer&&liveKey===key)return;
@@ -1014,7 +1198,21 @@ window.installExpiry110 = function (app) {
     updateSharedSyncUi();
     return syncFlight;
   }
+  let sharedMemberRegisteredKey='';
+  async function ensureSharedMemberRegistered(current) {
+    if(!isGoogleSignedIn()||!current||current.revision<1||!navigator.onLine)return;
+    const profile=editorIdentity();
+    const sig=`${current.id}|${profile.name}|${profile.avatar?profile.avatar.length:0}`;
+    if(sharedMemberRegisteredKey===sig)return;
+    sharedMemberRegisteredKey=sig;
+    try {
+      await request(current,'POST',{revision:0,action:'registerMember'});
+    } catch {
+      if(sharedMemberRegisteredKey===sig)sharedMemberRegisteredKey='';
+    }
+  }
   async function performSync(manual=false) {
+    if(!isGoogleSignedIn()){stopLiveUpdates();if(manual)requireGoogleAuthForShared();return;}
     const isManual=()=>manual||manualSyncRequested;
     await idbReady;
     cleanupSharedDeleted();
@@ -1056,6 +1254,9 @@ window.installExpiry110 = function (app) {
       again=current.dirty;
       if(again)continue;
       break;
+      }
+      if(connection===current&&current.revision>0){
+        ensureSharedMemberRegistered(current).catch(()=>{});
       }
       current.status=current.dirty?'本機變更待同步':'已同步';current.lastSyncedAt=Date.now();showSharedSyncError('');if(isManual())app.toast(current.status);
       syncRetryCount=0;
@@ -1145,6 +1346,7 @@ window.installExpiry110 = function (app) {
   let addingToShared=false;
   $('btnSheetAddShared').onclick=async()=>{
     if(addingToShared||app.sheetScope()!=='local')return;
+    if(!requireGoogleAuthForShared('請先登入 Google 帳號，即可將物品加入共享空間'))return;
     if(!connection){openShared();app.toast('請先建立或加入共享空間，再點擊「加入共享空間」');return;}
     const source=app.data().items.find(item=>item.id===app.activeId());if(!source)return;
     const room=connection,rawCategory=app.categories()[source.category]||{label:'其他',emoji:'📦',items:[]},category=stripCategoryMeta(rawCategory);
@@ -1281,10 +1483,10 @@ window.installExpiry110 = function (app) {
   sharedSettings.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="9" cy="18" r="2" fill="currentColor"/></svg>';
   sharedSettings.querySelector('svg').setAttribute('aria-hidden','true');
   const sharedSettingsLabel=document.createElement('span');sharedSettingsLabel.textContent='共享空間設定';sharedSettings.append(sharedSettingsLabel);
-  const sharedSettingsFriendsBadge=document.createElement('span');sharedSettingsFriendsBadge.id='sharedFriendsBadge';sharedSettingsFriendsBadge.className='friends-badge-count';sharedSettingsFriendsBadge.hidden=true;sharedSettings.append(sharedSettingsFriendsBadge);
   const sharedCountSettings=document.createElement('div');sharedCountSettings.className='shared-count-settings';
   $('sharedSortCount').after(sharedCountSettings);sharedCountSettings.append(sharedSettings,$('sharedSort'));sharedSettings.onclick=openSharedSettings;
   function openSharedSettings() {
+    if(!requireGoogleAuthForShared())return;
     cleanupSharedDeleted();
     const settingsRow=(source,id,title,description,icon)=>{
       const row=$(source).cloneNode(true);row.id=id;
@@ -1295,26 +1497,14 @@ window.installExpiry110 = function (app) {
       if(icon)row.querySelector('.settings-icon').innerHTML=icon;
       return row.outerHTML;
     };
-    const manage=settingsRow('btnOpenArchive','sharedSpaceManage','設定共享空間','管理共享空間與邀請碼',sharedSettings.querySelector('svg').outerHTML);
-    const friendsAuth=window.ExpiryGoogleAuth;
-    const inboxInfo=friendsAuth?.getInbox?.()||{};
-    const pendingInvites=(inboxInfo.friendRequests?.incoming?.length||0)+(inboxInfo.invitations?.length||0);
-    const friendCount=inboxInfo.friends?.length||0;
-    const friendsDesc=friendsAuth?.isSignedIn?.()
-      ?(pendingInvites>0?`${friendCount} 位好友・${pendingInvites} 則待處理邀請`:`${friendCount} 位好友${inboxInfo.friendCode?`・好友碼 ${inboxInfo.friendCode}`:''}`)
-      :'登入 Google 後可加好友並一鍵邀請共享或旅遊';
-    const friendsRow=settingsRow('btnOpenArchive','sharedFriendsManage','好友與邀請',friendsDesc,'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>');
+    const currentSpaceLabel=connection?((connection.name||'').trim()||`空間 ${connection.id.slice(0,8)}`):'';
+    const manage=settingsRow('btnOpenArchive','sharedSpaceManage','目前空間與邀請管理',currentSpaceLabel?`${currentSpaceLabel} · 改名、好友邀請與邀請碼`:'建立或加入共享空間',sharedSettings.querySelector('svg').outerHTML);
     const copyAllLocal=settingsRow('btnOpenArchive','sharedCopyAllToLocal','全部加入本機物品',sharedData.items.length?`將共享空間的 ${sharedData.items.length} 項物品複製到本機（共享物品保留）`:'共享空間目前沒有物品','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9M6 15l6-6 6 6M4 7V3h16v4"/></svg>');
     const archive=settingsRow('btnOpenArchive','sharedArchivedRecords','已封存共享空間物品','永久封存不刪除，隨時可解除封存');
     const deleted=settingsRow('btnOpenRecentlyDeleted','sharedDeletedRecords','最近刪除共享空間物品','保留 7 天內刪除之物品，7 天後自動清除');
-    const profile=settingsRow('sharedEditorProfileSettings','sharedEditorProfile','共享空間編輯人',editorProfile?.name||'自訂編輯人名稱與頭像',editorAvatar(editorProfile).outerHTML);
+    const profile=settingsRow('btnOpenArchive','sharedEditorProfile','共享空間編輯人',editorProfile?.name||'自訂編輯人名稱與頭像',editorAvatar(editorProfile).outerHTML);
     const members=settingsRow('btnOpenArchive','sharedMembers','查看共享空間成員','查看成員與編輯人資訊','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5.65"/></svg>');
-    open('共享空間設定',`<div class="settings-group">${manage}${friendsRow}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
-    if(pendingInvites>0){const fBadge=document.createElement('span');fBadge.className='friends-badge-count';fBadge.style.marginRight='6px';fBadge.textContent=pendingInvites>99?'99+':String(pendingInvites);$('sharedFriendsManage')?.querySelector('.settings-row-actions')?.prepend(fBadge);}
-    $('sharedFriendsManage').onclick=()=>{
-      if(dialog.open)dialog.close();
-      window.ExpiryGoogleAuth?.openFriendsModal?.({initialTab:pendingInvites>0?'invites':'friends'});
-    };
+    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
     const syncTime=document.createElement('span');syncTime.id='sharedLastSyncTime';syncTime.setAttribute('aria-live','polite');
     $('sharedLiveSyncNow').append(syncTime);updateSharedSyncTime();updateSharedSyncUi();
     $('sharedLiveSyncNow').onclick=()=>{showSharedSyncError('');sync(true);};
@@ -1348,13 +1538,22 @@ window.installExpiry110 = function (app) {
     try {
       const result=await request(current,'POST',{revision:current.revision,action:'registerMember'});
       if(connection!==current||!$('sharedMemberList'))return;
+      const myHashedSub=await window.ExpiryGoogleAuth?.hashAccountSub?.(window.ExpiryGoogleAuth?.getUser?.()?.sub||'').catch(()=>'')||'';
+      let myEditorHash='';
+      if(current.editorToken){
+        try{
+          const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(current.editorToken));
+          myEditorHash=[...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join('');
+        }catch{}
+      }
       $('sharedMembersStatus').textContent=`目前 ${result.members.length} 位成員（依裝置）`;
       for(const member of result.members){
         const row=document.createElement('div');row.className='shared-member-row';
         const avatar=document.createElement('button');avatar.type='button';avatar.className='shared-member-avatar';avatar.setAttribute('aria-label','查看 '+member.name+' 的頭貼');avatar.append(editorAvatar(member));
         avatar.onclick=()=>{open(member.name+' 的頭貼','<div id="sharedMemberPortrait"></div>'+button('sharedAvatarBack','返回成員列表'),'sharedMemberAvatar');const portrait=editorAvatar(member);portrait.classList.add('shared-member-portrait');$('sharedMemberPortrait').append(portrait);$('sharedAvatarBack').onclick=openSharedMembers;};
         const label=document.createElement('span');label.textContent=member.name+(member.isOwner?' · 建立者':member.legacy?' · 舊版成員':'');row.append(avatar,label);
-        if(current.ownerToken&&!member.isOwner){const remove=document.createElement('button');remove.type='button';remove.className='feature-btn';remove.textContent='移除';remove.onclick=caught(async()=>{if(!confirm('確定移除「'+member.name+'」？此裝置將無法繼續存取共享空間。'))return;remove.disabled=true;try{const result=await request(current,'POST',{revision:current.revision,action:'removeMember',memberId:member.id});if(result.conflict)throw new Error('請同步後重新載入成員');current.needsRead=true;await openSharedMembers();app.toast('成員已移除');}finally{remove.disabled=false;}});row.append(remove);}
+        const isSelf=(myEditorHash&&member.id===myEditorHash)||Boolean(myHashedSub&&member.accountSub&&member.accountSub===myHashedSub);
+        if(current.ownerToken&&!isSelf){const remove=document.createElement('button');remove.type='button';remove.className='app-btn app-btn-danger app-btn-sm';remove.textContent='移除';remove.onclick=caught(async()=>{if(!confirm('確定移除「'+member.name+'」？此成員將無法繼續存取共享空間。'))return;remove.disabled=true;remove.classList.add('is-loading');try{const result=await request(current,'POST',{revision:current.revision,action:'removeMember',memberId:member.id});if(result.conflict)throw new Error('請同步後重新載入成員');if(Number.isSafeInteger(result.revision)){current.revision=result.revision;persistConnection();}current.needsRead=true;await openSharedMembers();app.toast('成員已移除');}finally{remove.disabled=false;remove.classList.remove('is-loading');}});row.append(remove);}
         $('sharedMemberList').append(row);
       }
     }catch(error){if($('sharedMembersStatus'))$('sharedMembersStatus').textContent='無法載入成員：'+error.message;}
@@ -1395,9 +1594,23 @@ window.installExpiry110 = function (app) {
       app.toast(`已將 ${expired.length} 項過期共享物品移至最近刪除`);
     });
   }
+  let wasSharedSignedIn=isGoogleSignedIn();
   function renderShared() {
-    const connected=!!connection,cats=sharedCategories(),filter='active';
-    const allItems=sharedData.items;
+    const signedIn=isGoogleSignedIn();
+    const justUnlocked=signedIn&&!wasSharedSignedIn;
+    wasSharedSignedIn=signedIn;
+    const connected=signedIn&&!!connection,cats=sharedCategories(),filter='active';
+    const allItems=signedIn?sharedData.items:[];
+    const overviewFrame=document.querySelector('#viewPanelShared .shared-overview-frame');
+    const sortToolbar=$('sharedSortToolbar');
+    if(overviewFrame){
+      overviewFrame.hidden=!signedIn;
+      if(justUnlocked){overviewFrame.classList.remove('g-shared-unlock-in');void overviewFrame.offsetWidth;overviewFrame.classList.add('g-shared-unlock-in');}
+    }
+    if(sortToolbar){
+      sortToolbar.hidden=!signedIn;
+      if(justUnlocked){sortToolbar.classList.remove('g-shared-unlock-in');void sortToolbar.offsetWidth;sortToolbar.classList.add('g-shared-unlock-in');}
+    }
     const expiredCount=allItems.filter(item=>app.metrics(item).hasEndDate&&app.metrics(item).status==='expired').length;
     const urgentCount=allItems.filter(item=>app.metrics(item).hasEndDate&&app.metrics(item).status==='urgent').length;
     $('sharedPillCountAll').textContent=allItems.length;
@@ -1445,19 +1658,38 @@ window.installExpiry110 = function (app) {
       const operator=document.createElement('div');operator.className='shared-operation';operator.textContent=sharedOperationText(item,filter);card.querySelector('.card-summary')?.append(operator);
       card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();filter==='archived'||filter==='deleted'?openSharedRecord(item,filter):app.openSharedSheet(item.id);}};grid.append(card);
     }
-    $('sharedEmpty').hidden=list.length>0;
-    $('sharedEmpty').style.display=list.length?'none':'flex';
-    $('sharedEmptyTitle').textContent=!connected?'建立屬於你們的共享空間':query?'沒有符合條件的物品':sharedPillFilter==='urgent'?'目前沒有將到期的共享物品':sharedPillFilter==='expired'?'目前沒有已過期的共享物品':'尚無共享物品';
-    $('sharedEmptyDescription').textContent=!connected?'建立新空間，或使用邀請碼加入家人的空間。':query?'試試其他名稱或分類。':'點擊「＋」新增物品，和家人一起管理。';
+    $('sharedEmpty').hidden=signedIn&&list.length>0;
+    $('sharedEmpty').style.display=(signedIn&&list.length)?'none':'flex';
+    const addEmptyBtn=$('btnAddSharedEmpty');
+    if(addEmptyBtn)addEmptyBtn.hidden=!signedIn;
+    let loginCta=$('btnSharedLoginCta');
+    if(!signedIn) {
+      if(!loginCta) {
+        loginCta=document.createElement('button');
+        loginCta.type='button';
+        loginCta.id='btnSharedLoginCta';
+        loginCta.className='feature-button g-auth-btn-primary';
+        loginCta.textContent='登入 Google 帳號';
+        loginCta.onclick=()=>window.ExpiryGoogleAuth?.openAccountModal?.();
+        $('sharedEmpty').append(loginCta);
+      }
+      loginCta.hidden=false;
+    } else if(loginCta) {
+      loginCta.hidden=true;
+    }
+    $('sharedEmptyTitle').textContent=!signedIn?'登入後即可使用共享空間':!connected?'建立屬於你們的共享空間':query?'沒有符合條件的物品':sharedPillFilter==='urgent'?'目前沒有將到期的共享物品':sharedPillFilter==='expired'?'目前沒有已過期的共享物品':'尚無共享物品';
+    $('sharedEmptyDescription').textContent=!signedIn?'登入 Google 帳號即可建立或加入共享空間，與家人好友一起管理日常物品與共育植栽。':!connected?'建立新空間，或使用邀請碼加入家人的空間。':query?'試試其他名稱或分類。':'點擊「＋」新增物品，和家人一起管理。';
     app.resizePage();
   }
   function quickShared(text) {
+    if(!requireGoogleAuthForShared())return;
     const parsed=window.parseNaturalInput(text,new Date(),structuredClone(sharedData.items),null);
     if(!parsed?.success){app.toast('請輸入共享物品名稱');return;}
     window.openNlpConfirmModal({...parsed,destination:'shared'});
   }
   let editorRoom=null,editorRecord=null,resetConfirmation=null;
   function prepareSharedEditor() {
+    if(!requireGoogleAuthForShared())return false;
     if(!connection){openShared();app.toast('請先建立或加入共享空間');return false;}
     editorRoom=connection;editorRecord=null;
     return true;
@@ -1485,6 +1717,7 @@ window.installExpiry110 = function (app) {
     const selected=list.querySelector('[aria-selected="true"]')||list.querySelector('button');selected?.focus();selected?.scrollIntoView({block:'nearest'});
   }
   function openSharedItem(input={}) {
+    if(!requireGoogleAuthForShared())return;
     if(!connection){if(!dialog.open||dialogPurpose!=='shared')openShared();return;}
     if($('itemModal').style.display==='flex'&&!Object.keys(input).length)return;
     editorRoom=connection;
@@ -1562,6 +1795,7 @@ window.installExpiry110 = function (app) {
     $('sharedRecordRestore').onclick=caught(()=>{if(connection!==room)throw new Error('共享空間已變更');mutateShared(data=>{const list=filter==='deleted'?data.recentlyDeletedItems:data.archivedItems,index=list.findIndex(x=>x.id===item.id);if(index<0)throw new Error('紀錄已變更');const [record]=list.splice(index,1);for(const key of ['deletedAt','archivedAt','completedAt','completionStatus'])delete record[key];record.updatedAt=Date.now();data.items.unshift(record);});dialog.close();});
   }
   function openSharedCategories() {
+    if(!requireGoogleAuthForShared())return;
     const room=connection,cats=sharedCategories();
     open('共享分類',`<p>${Object.values(cats).map(x=>esc(x.label)).join(' · ')}</p><label>新增共享分類<input id="sharedCategoryName" maxlength="60" placeholder="例如：公共備品"></label>${button('sharedCategoryAdd','新增分類')}`,'sharedCategories');
     $('sharedCategoryAdd').onclick=caught(()=>{if(connection!==room)throw new Error('共享空間已變更');const name=$('sharedCategoryName').value.trim();if(!name)throw new Error('請輸入分類名稱');const id='shared_'+crypto.randomUUID();mutateShared(data=>{const key='lifespan_tracker_custom_categories_v1',cats=JSON.parse(data.settings[key]||'{}');cats[id]={label:name,emoji:'📦',items:[]};data.settings[key]=JSON.stringify(cats);});app.selectSharedCategory(id);openSharedCategories();});
@@ -1624,7 +1858,7 @@ window.installExpiry110 = function (app) {
   }
   function renderSharedBoardBar() {
     const bar=$('sharedBoardBar');if(!bar)return;
-    if(!connection){bar.hidden=true;return;}
+    if(!isGoogleSignedIn()||!connection){bar.hidden=true;return;}
     bar.hidden=false;
     const list=Array.isArray(sharedData.boardMessages)?sharedData.boardMessages:[];
     const latest=list[0]||null;
@@ -1705,6 +1939,7 @@ window.installExpiry110 = function (app) {
     });
   }
   function openSharedBoard() {
+    if(!requireGoogleAuthForShared())return;
     if(!connection){openShared();return;}
     boardActiveTab='recent';pendingDeleteBoardId='';clearTimeout(pendingDeleteBoardTimer);
     const chips=BOARD_QUICK_PHRASES.map(p=>`<button type="button" class="board-quick-chip" data-board-phrase="${esc(p)}">${esc(p)}</button>`).join('');
@@ -3122,7 +3357,7 @@ window.installExpiry110 = function (app) {
   }
   function resumeAudioIfNeeded() {
     if(audioSuspendTimer){clearTimeout(audioSuspendTimer);audioSuspendTimer=null;}
-    if(!isSoundEnabled()||document.hidden||!audioCtx)return;
+    if(!audioCtx||document.hidden||!isSoundEnabled())return;
     try {
       if(audioCtx.state==='closed'){
         clearAudioRefs(audioCtx);
@@ -5279,7 +5514,7 @@ window.installExpiry110 = function (app) {
     document.getElementById('posterImagePreviewOverlay')?.remove();
     const overlay=document.createElement('div');
     overlay.id='posterImagePreviewOverlay';
-    overlay.style.cssText='position:fixed;inset:0;z-index:2147483640;background:rgba(12,13,16,.86);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;box-sizing:border-box;';
+    overlay.style.cssText='position:fixed;inset:0;z-index:2147483640;background:rgba(12,13,16,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;box-sizing:border-box;';
     const tip=document.createElement('p');
     tip.textContent=hint||'長按下方圖片即可「複製圖片」或「儲存至相簿」';
     tip.style.cssText='margin:0;color:#f4f5f7;font-size:14px;font-weight:600;text-align:center;';
@@ -5292,8 +5527,8 @@ window.installExpiry110 = function (app) {
     const makeBtn=(label,primary,onClick)=>{
       const b=document.createElement('button');
       b.type='button';
+      b.className=`app-btn ${primary?'app-btn-primary':'app-btn-secondary'} app-btn-pill`;
       b.textContent=label;
-      b.style.cssText=`padding:10px 16px;border-radius:999px;border:1px solid ${primary?'rgba(134,212,174,.45)':'rgba(255,255,255,.22)'};background:${primary?'#2b6b4f':'#38383f'};color:#f4f5f7;font-size:14px;font-weight:600;cursor:pointer;`;
       b.onclick=onClick;
       return b;
     };
@@ -5860,26 +6095,6 @@ window.installExpiry110 = function (app) {
       return '';
     }
   }
-  const WIDGET_CONFIG_KEY='lifespan_widget_config_v2';
-  function loadWidgetConfig() {
-    const raw=read(WIDGET_CONFIG_KEY,null);
-    const mode=raw?.mode==='custom'?'custom':'auto';
-    const validSort=['expiry_asc','expiry_desc','recent','name'];
-    const sortBy=validSort.includes(raw?.sortBy)?raw.sortBy:'expiry_asc';
-    const includeUndated=raw?.includeUndated!==false;
-    const pinnedIds=Array.isArray(raw?.pinnedIds)?raw.pinnedIds.map(String).filter(Boolean).slice(0,4):[];
-    return {mode,sortBy,includeUndated,pinnedIds};
-  }
-  function saveWidgetConfig(next) {
-    const clean={
-      mode:next?.mode==='custom'?'custom':'auto',
-      sortBy:['expiry_asc','expiry_desc','recent','name'].includes(next?.sortBy)?next.sortBy:'expiry_asc',
-      includeUndated:next?.includeUndated!==false,
-      pinnedIds:Array.isArray(next?.pinnedIds)?[...new Set(next.pinnedIds.map(String).filter(Boolean))].slice(0,4):[]
-    };
-    localStorage.setItem(WIDGET_CONFIG_KEY,JSON.stringify(clean));
-    return clean;
-  }
   function buildTripsWidgetList(today) {
     try {
       const raw = JSON.parse(localStorage.getItem('lifespan_trips_v1') || 'null');
@@ -6024,7 +6239,7 @@ window.installExpiry110 = function (app) {
       try {
         const d = new Date(base.getTime() + i * 86400000);
         const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const s = B.generateDailySlip(state, items, ymd, d);
+        const s = B.generateDailySlip(state, items, ymd, d, { previewOnly: i > 0 });
         if (!s) continue;
         out[ymd] = {
           plantName: s.plantName || '晴雨藍繡球',
@@ -6383,7 +6598,8 @@ window.installExpiry110 = function (app) {
       pill.classList.toggle('is-holiday',view.doubleSunlight);
     }
     if(copy){
-      if(!connection)copy.textContent='和家人一起記下期限，也能輪流澆水共育空間植物。';
+      if(!isGoogleSignedIn())copy.textContent='登入 Google 帳號即可建立或加入共享空間，與家人好友共育植物。';
+      else if(!connection)copy.textContent='和家人一起記下期限，也能輪流澆水共育空間植物。';
       else if(view.doubleSunlight)copy.textContent=`今日雙人暖陽加成生效！${view.wateredByToday.map(m=>m.name).slice(0,2).join('與')}一起灌溉了「${view.plantName}」（${view.progress}/${view.maxProgress}）`;
       else if(view.wateredByToday.length===1)copy.textContent=`${view.wateredByToday[0].name}今日已澆水（${view.progress}/${view.maxProgress}），另一位成員同日澆水可觸發暖陽加成。`;
       else copy.textContent=`點擊右側「${view.plantName}」即可澆水（進度 ${view.progress}/${view.maxProgress}），兩人同日澆水享暖陽加成。`;
@@ -6394,6 +6610,7 @@ window.installExpiry110 = function (app) {
   }
   function executeSharedPlantWater() {
     if(!B)return;
+    if(!requireGoogleAuthForShared('登入 Google 帳號即可與成員一起澆水培育植物'))return;
     if(!connection){openShared();app.toast('建立或加入共享空間後，即可和成員一起澆水培育植物');return;}
     const today=app.today(), me=editorIdentity(), dev=loadBotanicalDev();
     let res=null;
@@ -6418,6 +6635,7 @@ window.installExpiry110 = function (app) {
   const sharedCropConfirm=createCropConfirmController('btnSharedConfirmCropSwitch','sharedCropConfirmLabel',executeSharedPlantWater);
   function handleSharedPlantWater() {
     if(!B)return;
+    if(!requireGoogleAuthForShared('登入 Google 帳號即可與成員一起澆水培育植物'))return;
     if(!connection){openShared();app.toast('建立或加入共享空間後，即可和成員一起澆水培育植物');return;}
     const today=app.today(), me=editorIdentity(), dev=loadBotanicalDev();
     const beforeSharedView=B.describeSharedGardenView(sharedData.sharedGarden||B.createDefaultSharedGarden(),today);
@@ -6453,6 +6671,7 @@ window.installExpiry110 = function (app) {
   }
   function openSharedGardenDetail() {
     if(!B)return;
+    if(!requireGoogleAuthForShared('登入 Google 帳號即可查看空間共同培育植物'))return;
     const today=app.today();
     const garden=connection?(sharedData.sharedGarden||B.createDefaultSharedGarden()):B.createDefaultSharedGarden();
     const view=B.describeSharedGardenView(garden,today);
@@ -6484,7 +6703,226 @@ window.installExpiry110 = function (app) {
     $('sharedBotanicalBg').onclick=handleSharedPlantWater;
     bindRoleButtonKeydown($('sharedBotanicalBg'),handleSharedPlantWater);
   }
+  function renderSharedSpaceSwitcherPill() {
+    const btn=$('btnSharedSpaceSwitcher'), label=$('sharedSpaceSwitcherLabel');
+    if(!btn||!label)return;
+    const show=Boolean(isGoogleSignedIn()&&connection);
+    btn.hidden=!show;
+    if(!show)return;
+    const title=(connection.name||'').trim()||`空間 ${connection.id.slice(0,8)}`;
+    label.textContent=title;
+    btn.title=`切換共享空間（目前：${title}）`;
+  }
+  async function openSharedSwitcher() {
+    if(!requireGoogleAuthForShared())return;
+    if(!connection){openShared();return;}
+    let active=true, switching=false;
+    open(
+      '切換共享空間',
+      '<p class="shared-switcher-intro">點選空間即可立即切換，原本的共享空間會保留在帳號中隨時可切回。</p><div class="shared-switcher-list" id="sharedSwitcherList"></div><div class="shared-switcher-actions"><button type="button" id="sharedSwitcherCreateBtn" class="app-btn app-btn-primary app-btn-block">＋ 建立新共享空間</button><button type="button" id="sharedSwitcherJoinBtn" class="app-btn app-btn-secondary app-btn-block">貼上邀請碼加入其他空間</button></div>',
+      'sharedSwitcher'
+    );
+    disposeFeature=()=>{active=false;};
+    $('sharedSwitcherCreateBtn').onclick=()=>openAddSharedSpaceModal('create');
+    $('sharedSwitcherJoinBtn').onclick=()=>openAddSharedSpaceModal('join');
+
+    const renderList=(spaces)=>{
+      const host=$('sharedSwitcherList');
+      if(!active||!host)return;
+      host.innerHTML='';
+      const curId=connection?.id||'';
+      const byId=new Map();
+      if(connection){
+        byId.set(connection.id,{
+          id:connection.id,
+          token:connection.token,
+          ownerToken:connection.ownerToken||'',
+          editorToken:connection.editorToken||'',
+          name:connection.name||'',
+          role:connection.ownerToken?'owner':'member'
+        });
+      }
+      for(const s of Array.isArray(spaces)?spaces:[]){
+        if(!s||!s.id||!s.token)continue;
+        const prev=byId.get(s.id);
+        byId.set(s.id,{
+          ...s,
+          name:(s.name||prev?.name||'').trim(),
+          role:s.ownerToken||s.role==='owner'||prev?.role==='owner'?'owner':'member'
+        });
+      }
+      const list=[...byId.values()];
+      list.sort((a,b)=>(a.id===curId?-1:b.id===curId?1:0));
+      for(const entry of list){
+        const isCurrent=entry.id===curId;
+        const card=document.createElement('button');
+        card.type='button';
+        card.className='shared-switcher-card'+(isCurrent?' is-active':'');
+        const displayName=(entry.name||'').trim()||`空間 ${entry.id.slice(0,8)}`;
+        const roleLabel=entry.role==='owner'?'建立者':'成員';
+        card.innerHTML=`<span class="shared-switcher-card-main"><span class="shared-switcher-card-title">${esc(displayName)}</span><span class="shared-switcher-card-meta"><span>${esc(entry.id.slice(0,8))}</span><span class="shared-switcher-role-tag">${roleLabel}</span></span></span><span class="shared-switcher-card-state">${isCurrent?'✓ 使用中':'切換 ›'}</span>`;
+        card.onclick=caught(async()=>{
+          if(switching)return;
+          if(isCurrent){dialog.close();return;}
+          if(busy){app.toast('請等待目前同步完成');return;}
+          switching=true;
+          host.querySelectorAll('button').forEach(b=>{b.disabled=true;});
+          const stateEl=card.querySelector('.shared-switcher-card-state');
+          if(stateEl)stateEl.innerHTML='<span class="app-btn-spinner" aria-hidden="true"></span> 切換中';
+          try {
+            if(connection?.dirty){
+              if(!navigator.onLine)throw new Error('目前離線且有未同步變更，請先連線同步後再切換空間');
+              await sync(false);
+              if(connection?.dirty||conflict)throw new Error('目前空間仍有未同步變更或衝突，請先完成同步再切換');
+            }
+            const ok=await restoreSharedFromAccount(entry,{force:true,keepOtherCaches:true,instantSwitch:true});
+            if(!ok)throw new Error('切換空間失敗，請稍後再試');
+            if(active)dialog.close();
+          } finally {
+            switching=false;
+            if(active&&host.isConnected){
+              host.querySelectorAll('button').forEach(b=>{b.disabled=false;});
+            }
+          }
+        });
+        host.append(card);
+      }
+    };
+
+    const cachedSpaces=window.ExpiryGoogleAuth?.getCachedBoundSharedSpaces?.()||[];
+    let lastRenderedSig='';
+    const renderIfChanged=(spaces)=>{
+      const sig=(Array.isArray(spaces)?spaces:[]).map(s=>`${s?.id||''}:${s?.name||''}:${s?.role||''}`).join('|');
+      if(lastRenderedSig&&sig===lastRenderedSig)return;
+      lastRenderedSig=sig;
+      renderList(spaces);
+    };
+    renderIfChanged(cachedSpaces);
+    if(typeof window.ExpiryGoogleAuth?.getBoundSharedSpaces==='function'){
+      window.ExpiryGoogleAuth.getBoundSharedSpaces().then(list=>{
+        if(active)renderIfChanged(list);
+      }).catch(()=>{});
+    }
+  }
+  function openAddSharedSpaceModal(mode='create') {
+    if(!requireGoogleAuthForShared())return;
+    let active=true, operating=false, creationReady=false, challengeId;
+    creationChallenge='';
+    if(mode==='create'){
+      open(
+        '建立新共享空間',
+        '<div class="shared-add-space-form"><p class="shared-switcher-intro">建立全新獨立空間並立即切換過去；原本的共享空間仍會安全保留在你的帳號清單中。</p><label>新空間名稱（選填，之後可改）<input id="newSharedSpaceName" maxlength="30" autocomplete="off" placeholder="例如：家裡、辦公室、旅伴空間"></label><div id="newSharedSpaceChallenge">正在確認安全驗證…</div><div class="shared-switcher-actions"><button type="button" id="confirmCreateNewSpace" class="app-btn app-btn-primary app-btn-block" disabled>建立並切換至新空間</button><button type="button" id="backToSharedSwitcher" class="app-btn app-btn-secondary app-btn-block">返回空間列表</button></div></div>',
+        'sharedAddSpace'
+      );
+      disposeFeature=()=>{active=false;if(challengeId!==undefined)window.turnstile?.remove(challengeId);};
+      $('backToSharedSwitcher').onclick=openSharedSwitcher;
+      const createBtn=$('confirmCreateNewSpace'), challenge=$('newSharedSpaceChallenge');
+      const updateCreateBtn=()=>{if(active&&createBtn)createBtn.disabled=operating||!creationReady;};
+      (async()=>{
+        const response=await fetch(SYNC_ENDPOINT+'/api/shared-config',{redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)});
+        if(!response.ok)throw new Error('無法確認安全驗證');
+        const config=await response.json();if(!active)return;
+        if(config.requireChallenge===false){creationReady=true;updateCreateBtn();challenge.remove();return;}
+        if(!config.siteKey){challenge.textContent='暫時無法建立共享空間，請稍後再試。';return;}
+        if(!window.turnstile)await new Promise((resolve,reject)=>{
+          const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.onload=resolve;script.onerror=reject;document.head.append(script);
+        });
+        if(!active)return;challenge.textContent='';
+        challengeId=window.turnstile.render(challenge,{sitekey:config.siteKey,action:'shared_create',callback:token=>{if(!active)return;creationChallenge=token;creationReady=true;updateCreateBtn();},'expired-callback':()=>{if(!active)return;creationChallenge='';creationReady=false;updateCreateBtn();},'error-callback':()=>{if(!active)return;creationChallenge='';creationReady=false;updateCreateBtn();}});
+      })().catch(()=>{if(active&&challenge)challenge.textContent='無法完成安全驗證，請稍後重試。';});
+
+      createBtn.onclick=caught(async()=>{
+        if(!active||operating||!creationReady||busy)return;
+        operating=true;createBtn.disabled=true;createBtn.classList.add('is-loading');createBtn.textContent='建立中…';
+        const epoch=sharedResetEpoch;
+        const prevConn=connection?structuredClone(connection):null;
+        const prevData=structuredClone(sharedData);
+        const prevBase=sharedBase?structuredClone(sharedBase):null;
+        try {
+          if(connection?.dirty&&navigator.onLine)await sync(false);
+          if(epoch!==sharedResetEpoch||!isGoogleSignedIn())return;
+          const customName=($('newSharedSpaceName')?.value||'').trim().slice(0,30);
+          const fresh={endpoint:SYNC_ENDPOINT,id:randomHex(16),token:randomHex(32),ownerToken:randomHex(32),editorToken:randomHex(32),name:customName,revision:0,dirty:true,isolated:true,connectedAt:Date.now(),status:'同步中'};
+          const remote=await request(fresh,'PUT',{revision:0,snapshot:emptyShared()});
+          if(epoch!==sharedResetEpoch||!isGoogleSignedIn())return;
+          if(!remote||!Number.isSafeInteger(remote.revision))throw new Error('建立未完成，請稍後再試');
+          stopLiveUpdates();clearTimeout(syncTimer);
+          liveBlockedKey='';syncRetryCount=0;editorRoom=null;editorRecord=null;sharedMemberRegisteredKey='';conflict=null;
+          connection={...fresh,revision:remote.revision,dirty:false,needsRead:false,status:'已同步',lastSyncedAt:Date.now()};
+          generation++;
+          const snap=L.validateSnapshot(remote.snapshot||emptyShared());
+          rememberSharedBase(snap);
+          applySharedSnapshot(snap,{fromRemote:true});
+          persistConnection();
+          refresh();
+          window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',connection);
+          if(active)openShared();
+        } catch(error) {
+          if(epoch===sharedResetEpoch&&isGoogleSignedIn()){
+            connection=prevConn;sharedData=prevData;sharedBase=prevBase;
+            persistConnection();refresh();
+          }
+          throw error;
+        } finally {
+          operating=false;
+          if(active&&createBtn?.isConnected){createBtn.classList.remove('is-loading');createBtn.textContent='建立並切換至新空間';updateCreateBtn();}
+        }
+      });
+      return;
+    }
+
+    open(
+      '加入其他共享空間',
+      `<div class="shared-add-space-form"><p class="shared-switcher-intro">貼上家人或朋友的共享空間邀請碼即可加入並切換；原本的空間仍會保留在帳號清單中。</p><label>用戶名稱（必填）<input id="addSharedJoinName" maxlength="30" required autocomplete="nickname" placeholder="例如：小明" value="${esc(editorProfile?.name && editorProfile.name !== '未命名編輯人' ? editorProfile.name : '')}"></label><label>共享空間邀請碼<input id="addSharedJoinInvite" autocomplete="off" spellcheck="false" placeholder="貼上共享空間邀請碼"></label><div class="shared-switcher-actions"><button type="button" id="confirmJoinOtherSpace" class="app-btn app-btn-primary app-btn-block">加入並切換至此空間</button><button type="button" id="backToSharedSwitcher" class="app-btn app-btn-secondary app-btn-block">返回空間列表</button></div></div>`,
+      'sharedAddSpace'
+    );
+    disposeFeature=()=>{active=false;};
+    $('backToSharedSwitcher').onclick=openSharedSwitcher;
+    const joinBtn=$('confirmJoinOtherSpace');
+    joinBtn.onclick=caught(async()=>{
+      if(!active||operating||busy)return;
+      const name=($('addSharedJoinName')?.value||'').trim();
+      if(!name||name.length>30)throw new Error('請填寫用戶名稱（最多 30 字）');
+      const [id,token,ownerToken]=decodeInvite($('addSharedJoinInvite')?.value||'');
+      operating=true;joinBtn.disabled=true;joinBtn.classList.add('is-loading');joinBtn.textContent='加入中…';
+      const epoch=sharedResetEpoch;
+      const prevConn=connection?structuredClone(connection):null;
+      const prevData=structuredClone(sharedData);
+      const prevBase=sharedBase?structuredClone(sharedBase):null;
+      try {
+        if(connection?.dirty&&navigator.onLine)await sync(false);
+        if(epoch!==sharedResetEpoch||!isGoogleSignedIn())return;
+        const profile={id:editorProfile?.id||crypto.randomUUID(),name,avatar:validAvatar(editorProfile?.avatar)?editorProfile.avatar:''};
+        localStorage.setItem(EDITOR_PROFILE,JSON.stringify(profile));editorProfile=profile;
+        const next={endpoint:SYNC_ENDPOINT,id,token,...(ownerToken?{ownerToken}:{}),editorToken:randomHex(32),revision:0,dirty:false};
+        const remote=await request(next,'POST',{revision:0,action:'registerMember',asMember:!ownerToken});
+        if(epoch!==sharedResetEpoch||!isGoogleSignedIn())return;
+        if(!remote?.snapshot)throw new Error('共享空間不存在或邀請碼已失效');
+        const data=L.validateSnapshot(remote.snapshot);
+        stopLiveUpdates();clearTimeout(syncTimer);
+        liveBlockedKey='';syncRetryCount=0;editorRoom=null;editorRecord=null;sharedMemberRegisteredKey='';conflict=null;
+        connection={...next,revision:remote.revision,dirty:false,needsRead:false,isolated:true,status:'已同步',lastSyncedAt:Date.now()};
+        generation++;
+        rememberSharedBase(data);
+        applySharedSnapshot(data,{fromRemote:true});
+        persistConnection();
+        refresh();
+        window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',connection);
+        if(active)dialog.close();
+      } catch(error) {
+        if(epoch===sharedResetEpoch&&isGoogleSignedIn()){
+          connection=prevConn;sharedData=prevData;sharedBase=prevBase;
+          persistConnection();refresh();
+        }
+        throw error;
+      } finally {
+        operating=false;
+        if(active&&joinBtn?.isConnected){joinBtn.disabled=false;joinBtn.classList.remove('is-loading');joinBtn.textContent='加入並切換至此空間';}
+      }
+    });
+  }
   if($('btnSharedPlantName'))$('btnSharedPlantName').onclick=openSharedGardenDetail;
+  if($('btnSharedSpaceSwitcher'))$('btnSharedSpaceSwitcher').onclick=openSharedSwitcher;
   setInterval(()=>{if(B&&!document.hidden&&lastRenderedDay&&lastRenderedDay!==app.today()){renderBotanical();renderSharedGarden();syncAndroidWidget();}},60000);
   setInterval(()=>{if(!document.hidden)syncAndroidWidget();},15*60*1000);
   function renderWaterReminderSettings(botanicalState) {
@@ -6535,23 +6973,39 @@ window.installExpiry110 = function (app) {
       : '尚未同步';
   }
   function refresh() {
+    const signedIn=isGoogleSignedIn();
+    if(!signedIn&&connection){resetSharedSpace();return;}
     updateSharedSyncTime();
     const list=document.documentElement.dataset.screenFit==='tablet';document.body.classList.toggle('compact-list-mode',list);
     const last=read(BACKUP,null);$('lastBackupText').textContent=last?'上次備份：'+new Date(last).toLocaleString('zh-TW',{hour12:false}):'尚未備份，建議定期匯出';
-    $('syncStatus').textContent=connection?(connection.status||'待同步')+(connection.lastSyncedAt?' · '+new Date(connection.lastSyncedAt).toLocaleString('zh-TW',{hour12:false}):''):'尚未連線；資料儲存在本機';
+    $('syncStatus').textContent=!signedIn?'請先登入 Google 帳號以使用共享空間':connection?(connection.status||'待同步')+(connection.lastSyncedAt?' · '+new Date(connection.lastSyncedAt).toLocaleString('zh-TW',{hour12:false}):''):'尚未連線；可建立或加入共享空間';
+    const manageDesc=$('manageSharedSpaceDesc');
+    if(manageDesc){
+      if(!signedIn)manageDesc.textContent='登入 Google 帳號即可使用共享空間';
+      else if(connection)manageDesc.textContent=`${(connection.name||'').trim()||`空間 ${connection.id.slice(0,8)}`} · 成員、邀請與編輯人`;
+      else manageDesc.textContent='尚未加入空間，點擊建立或加入';
+    }
+    const profileRow=$('sharedEditorProfileSettings');
+    if(profileRow){
+      profileRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(signedIn?editorProfile:null));
+      const desc=profileRow.querySelector('.settings-desc');
+      if(desc)desc.textContent=signedIn?(editorProfile?.name||'自訂編輯人名稱與頭像'):'登入 Google 帳號後即可設定';
+    }
     renderBotanical();
     renderSharedGarden();
+    renderSharedSpaceSwitcherPill();
     renderSharedBoardBar();
     renderShared();
     syncAndroidWidget();
     startLiveUpdates();
   }
   document.addEventListener('expiry-data-change',()=>{changed();syncAndroidWidget();});
-  window.addEventListener('online',()=>{startLiveUpdates();if(connection?.dirty)sync(false);});
+  window.addEventListener('online',()=>{resetLiveBackoffAndStart();if(connection?.dirty)sync(false);else if(connection&&connection.revision>0)sync(false);});
   window.addEventListener('offline',stopLiveUpdates);
   window.addEventListener('pagehide',stopLiveUpdates);
+  window.addEventListener('pageshow',e=>{if(e.persisted){resetLiveBackoffAndStart();}});
   window.addEventListener('focus',checkWidgetLaunchAction);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopLiveUpdates();else {if(B&&lastRenderedDay!==app.today()){renderBotanical();renderSharedGarden();}syncAndroidWidget();startLiveUpdates();if(connection?.dirty)sync(false);checkWidgetLaunchAction();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopLiveUpdates();else {if(B&&lastRenderedDay!==app.today()){renderBotanical();renderSharedGarden();}syncAndroidWidget();resetLiveBackoffAndStart();if(connection?.dirty)sync(false);checkWidgetLaunchAction();}});
   // 啟動後分批背景預熱（圖鑑 32 種花朵 SVG、8 位訪客 SVG、今日抽籤資料、旅遊清單與音效引擎），讓點擊任何功能都即時順暢
   function scheduleStartupPreload() {
     const runIdle = (fn, delay) => {
@@ -6600,6 +7054,7 @@ window.installExpiry110 = function (app) {
     window.addEventListener('pointerdown', warmAudioOnce, { once: true, passive: true });
   }
   async function batchAddLocalToShared(sourceItems) {
+    if (!requireGoogleAuthForShared('請先登入 Google 帳號，即可將物品加入共享空間')) throw new Error('請先登入 Google 帳號');
     if (!connection) throw new Error('請先建立或加入共享空間');
     if (!Array.isArray(sourceItems) || !sourceItems.length) return [];
     const room = connection;
@@ -6765,26 +7220,136 @@ window.installExpiry110 = function (app) {
   }
 
   cleanupSharedDeleted();backfillCachedEditors();refresh();if(connection)setTimeout(()=>sync(false),500);setTimeout(checkWidgetLaunchAction,350);scheduleStartupPreload();
-  async function restoreSharedFromAccount(entry, { force = false } = {}) {
-    if(!entry||!entry.id||!entry.token)return false;
-    if(connection&&connection.id===entry.id)return true;
-    if(connection&&!force)return false;
+  async function restoreSharedFromAccount(entry, { force = false, fromInvite = false, keepOtherCaches = false, instantSwitch = false } = {}) {
+    if(!isGoogleSignedIn()||!entry||!entry.id||!entry.token)return false;
+    if(!fromInvite&&!force&&connection&&connection.id===entry.id)return true;
+    if(!fromInvite&&connection&&!force)return false;
+    const prevConnection=connection?structuredClone(connection):null;
+    const prevSharedData=structuredClone(sharedData);
+    const prevSharedBase=sharedBase?structuredClone(sharedBase):null;
+    if(keepOtherCaches&&connection?.id&&sharedData){
+      touchSharedMemCache(connection.id,{
+        data:structuredClone(sharedData),
+        base:sharedBase?structuredClone(sharedBase):null,
+        revision:connection.revision||0,
+        lastSyncedAt:connection.lastSyncedAt||null,
+        members:Array.isArray(connection.members)?structuredClone(connection.members):[],
+        accountSubs:Array.isArray(connection.accountSubs)?[...connection.accountSubs]:[]
+      });
+    }
+    const next={
+      endpoint:SYNC_ENDPOINT,
+      id:entry.id,
+      token:entry.token,
+      // 接受他人邀請時，強制清除 ownerToken 降為一般 member，並核發全新 editorToken 讓曾被移除裝置可重新加入
+      ownerToken:fromInvite?'':(entry.ownerToken||''),
+      editorToken:fromInvite?randomHex(32):(entry.editorToken||randomHex(32)),
+      name:typeof entry.name==='string'?entry.name.trim().slice(0,30):(prevConnection?.id===entry.id?prevConnection.name||'':''),
+      revision:0,
+      dirty:false,
+      isolated:true,
+      needsRead:true,
+      connectedAt:Date.now(),
+      status:'同步中',
+      lastSyncedAt:null
+    };
+    const restoreEpoch=sharedResetEpoch;
+    if(fromInvite) {
+      try {
+        const remote=await request(next,'POST',{revision:0,action:'registerMember',asMember:true});
+        if(restoreEpoch!==sharedResetEpoch||!isGoogleSignedIn())return false;
+        if(!remote||!remote.snapshot)return false;
+        const data=L.validateSnapshot(remote.snapshot);
+        stopLiveUpdates();clearTimeout(syncTimer);
+        if(!keepOtherCaches){
+          const keys=Object.keys(localStorage).filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI);
+          keys.forEach(key=>localStorage.removeItem(key));
+          largeStore.delPrefixes([SHARED_DATA,SHARED_BASE]);
+        }
+        liveBlockedKey='';syncRetryCount=0;editorRoom=null;editorRecord=null;sharedMemberRegisteredKey='';
+        connection={
+          ...next,
+          revision:remote.revision||1,
+          dirty:false,
+          needsRead:false,
+          members:Array.isArray(remote.members)?remote.members:[],
+          accountSubs:Array.isArray(remote.accountSubs)?remote.accountSubs:[],
+          status:'已同步',
+          lastSyncedAt:Date.now()
+        };
+        conflict=null;
+        generation++;
+        rememberSharedBase(data);
+        applySharedSnapshot(data,{fromRemote:true});
+        persistConnection();
+        refresh();
+        window.ExpiryGoogleAuth?.syncSpaceBinding?.('shared',connection);
+        try{document.dispatchEvent(new CustomEvent('expiry-shared-members-updated'));}catch{}
+        return true;
+      } catch {
+        if(restoreEpoch===sharedResetEpoch&&isGoogleSignedIn()){
+          connection=prevConnection;
+          sharedData=prevSharedData;
+          sharedBase=prevSharedBase;
+        }
+        return false;
+      }
+    }
     if(force&&connection){
       stopLiveUpdates();clearTimeout(syncTimer);
-      const keys=Object.keys(localStorage).filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI);
-      keys.forEach(key=>localStorage.removeItem(key));
-      largeStore.delPrefixes([SHARED_DATA,SHARED_BASE]);
-      liveBlockedKey='';syncRetryCount=0;editorRoom=null;editorRecord=null;
+      if(!keepOtherCaches){
+        const keys=Object.keys(localStorage).filter(key=>key.startsWith(SHARED_DATA)||key.startsWith(SHARED_BASE)||key===SHARED_UI);
+        keys.forEach(key=>localStorage.removeItem(key));
+        largeStore.delPrefixes([SHARED_DATA,SHARED_BASE]);
+      }
+      liveBlockedKey='';syncRetryCount=0;editorRoom=null;editorRecord=null;sharedMemberRegisteredKey='';
     }
-    const next={endpoint:SYNC_ENDPOINT,id:entry.id,token:entry.token,ownerToken:entry.ownerToken||'',editorToken:entry.editorToken||randomHex(32),name:typeof entry.name==='string'?entry.name.trim().slice(0,30):'',revision:0,dirty:false,isolated:true,needsRead:true,connectedAt:Date.now(),status:'同步中',lastSyncedAt:null};
-    connection=next;
-    sharedData=emptyShared();
-    sharedBase=null;
+    let cachedSnap=null, cachedBaseSnap=null, cachedMeta=null;
+    if(keepOtherCaches){
+      const mem=getSharedMemCache(entry.id);
+      if(mem?.data){
+        cachedSnap=structuredClone(mem.data);
+        cachedBaseSnap=mem.base?structuredClone(mem.base):null;
+        cachedMeta=mem;
+      } else if(largeStore.available){
+        try {
+          const [rawData,rawBase]=await Promise.all([
+            largeStore.get(SHARED_DATA+entry.id),
+            largeStore.get(SHARED_BASE+entry.id)
+          ]);
+          if(restoreEpoch!==sharedResetEpoch||!isGoogleSignedIn())return false;
+          if(rawData)cachedSnap=L.validateSnapshot(rawData);
+          if(rawBase)cachedBaseSnap=L.validateSnapshot(rawBase);
+        } catch {}
+      }
+    }
+    if(restoreEpoch!==sharedResetEpoch||!isGoogleSignedIn())return false;
+    connection={
+      ...next,
+      ...(cachedMeta?{
+        revision:cachedMeta.revision||0,
+        lastSyncedAt:cachedMeta.lastSyncedAt||null,
+        members:cachedMeta.members||[],
+        accountSubs:cachedMeta.accountSubs||[],
+        status:'已同步'
+      }:{})
+    };
+    sharedData=cachedSnap||emptyShared();
+    sharedBase=cachedBaseSnap||cachedSnap||null;
     conflict=null;
     generation++;
+    recordSharedCacheAccess(entry.id);
     persistConnection();
     refresh();
-    try { await sync(force); return true; } catch { return false; }
+    if(instantSwitch&&cachedSnap){
+      // 已有本機／記憶體快取時立即完成切換並關閉彈窗，雲端增量同步改在背景進行
+      sync(false).catch(()=>{});
+      return true;
+    }
+    try {
+      await sync(false);
+      return Boolean(connection&&connection.id===entry.id&&connection.revision>0);
+    } catch { return false; }
   }
   function ensureDefaultEditorFromGoogle(googleUser) {
     const gName=typeof googleUser?.name==='string'?googleUser.name.trim().slice(0,30):'';
@@ -6798,5 +7363,57 @@ window.installExpiry110 = function (app) {
     if(settingsRow){settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(profile));const desc=settingsRow.querySelector('.settings-desc');if(desc)desc.textContent=profile.name;}
     return true;
   }
-  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer:(...args)=>window.openImageViewer?.(...args),refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,restoreSharedFromAccount,ensureDefaultEditorFromGoogle,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
+  async function resetForLogout() {
+    clearTimeout(widgetSyncTimer);widgetSyncTimer=null;
+    resetSharedSpace();
+    sharedMemCache.clear();
+    shopping=[];
+    for(const key of [SHOP,BACKUP,RECOVERY,EDITOR_PROFILE,SHARED_CACHE_ORDER_KEY,'lifespan_botanical_dev_v1']) {
+      try { localStorage.removeItem(key); } catch {}
+    }
+    await largeStore.delPrefixes([SHARED_DATA,SHARED_BASE,RECOVERY]);
+    editorProfile=null;
+    const settingsRow=$('sharedEditorProfileSettings');
+    if(settingsRow){
+      settingsRow.querySelector('.settings-icon')?.replaceChildren(editorAvatar(null));
+      const desc=settingsRow.querySelector('.settings-desc');
+      if(desc)desc.textContent='登入 Google 帳號後即可設定';
+    }
+    refresh();
+    syncAndroidWidget();
+  }
+  function getKnownMemberAvatars() {
+    if(!isGoogleSignedIn())return [];
+    const out=[];
+    const seen=new Set();
+    const push=(entry)=>{
+      if(!entry||typeof entry!=='object')return;
+      const name=String(entry.name||'').trim();
+      const avatar=validAvatar(entry.avatar)?entry.avatar:'';
+      if(!name||!avatar)return;
+      const key=`${entry.id||''}|${name}`;
+      if(seen.has(key))return;
+      seen.add(key);
+      out.push({id:String(entry.id||''),name,avatar});
+    };
+    if(editorProfile)push(editorProfile);
+    if(Array.isArray(connection?.members)){
+      for(const m of connection.members)push(m);
+    }
+    if(Array.isArray(sharedData?.boardMessages)){
+      const sortedMsgs=[...sharedData.boardMessages].sort((a,b)=>(Number(b?.createdAt)||0)-(Number(a?.createdAt)||0));
+      for(const msg of sortedMsgs)push(msg?.author);
+    }
+    const allSharedItems=[...(sharedData?.items||[]),...(sharedData?.archivedItems||[]),...(sharedData?.recentlyDeletedItems||[])];
+    if(allSharedItems.length){
+      const sortedItems=allSharedItems.sort((a,b)=>(Number(b?.updatedAt)||0)-(Number(a?.updatedAt)||0));
+      for(const item of sortedItems){
+        push(item?.lastEditedBy);
+        push(item?.createdBy);
+        push(item?.claimedBy);
+      }
+    }
+    return out;
+  }
+  return {snapshot,backup,previewImport,fillForm,validateForm,decorate,decorateCard,logItemUsage,onItemArchived,openMonthlyDigestModal,openWidgetPreviewModal,syncWidget:syncAndroidWidget,openDailySlip,openSharedGardenDetail,openImageViewer:(...args)=>window.openImageViewer?.(...args),refresh,sheet,changed,sync,applySnapshot,openSharedItem,prepareSharedEditor,quickShared,sharedSnapshot:()=>structuredClone(sharedData),applySharedSnapshot,sharedCategories,sharedIcon,saveSharedItem,sharedAction,openSharedCategories,openSharedPicker,sharedConnected:()=>!!connection,getSharedConnection:()=>connection?{...connection}:null,getKnownMemberAvatars,restoreSharedFromAccount,ensureDefaultEditorFromGoogle,resetForLogout,sharedFilter:()=>sharedUI.filter,openSharedSettings:openShared,batchAddLocalToShared,batchRemoveSharedByIds,batchDeleteSharedItems,batchRestoreSharedItems,batchCopySharedToLocal};
 };

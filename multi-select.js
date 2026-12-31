@@ -576,10 +576,11 @@
           onClick: () => runBatchAction(mode, 'shared')
         });
       } else {
+        const signedIn = !!window.ExpiryGoogleAuth?.isSignedIn?.();
         options.push({
           icon: ICONS.settings,
-          label: '前往設定共享空間',
-          desc: '尚未建立或加入共享空間，點擊前往設定',
+          label: signedIn ? '前往設定共享空間' : '登入後使用共享空間',
+          desc: signedIn ? '尚未建立或加入共享空間，點擊前往設定' : '請先登入 Google 帳號以使用共享空間',
           className: 'ms-option-setup',
           onClick: () => {
             exit();
@@ -602,10 +603,11 @@
           onClick: () => runBatchAction(mode, 'shared')
         });
       } else {
+        const signedIn = !!window.ExpiryGoogleAuth?.isSignedIn?.();
         options.push({
           icon: ICONS.settings,
-          label: '前往設定共享空間',
-          desc: '尚未建立或加入共享空間，點擊前往設定',
+          label: signedIn ? '前往設定共享空間' : '登入後使用共享空間',
+          desc: signedIn ? '尚未建立或加入共享空間，點擊前往設定' : '請先登入 Google 帳號以使用共享空間',
           className: 'ms-option-setup',
           onClick: () => {
             exit();
@@ -950,7 +952,17 @@
         const createdLocalIds = await f110.batchCopySharedToLocal(sources, targetState);
 
         if (isMove) {
-          await f110.batchDeleteSharedItems(ids);
+          try {
+            await f110.batchDeleteSharedItems(ids);
+          } catch (moveErr) {
+            // Roll back newly created local copies to avoid duplicates when remote deletion fails
+            const rollbackSet = new Set(createdLocalIds);
+            for (const id of createdLocalIds) host.cancelNotification?.(id);
+            host.setItems(host.getItems().filter(x => !rollbackSet.has(x.id)));
+            host.saveItems();
+            host.renderApp();
+            throw moveErr;
+          }
           exit({ immediate: true });
           host.renderApp();
           const label = targetState === 'pending' ? '本機（待用物品）' : '本機（使用中）';

@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zIOWMasVAFsVNEgjoGoIiofyd68RBulgp9DN8T+LjlI=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-3/GaG/wC038Yk8W4aYVIc29km++PBMXRU2QYSh/nluw=' 'sha256-236n7c5RUVJaiboR9OrW0XS6I3mgIeRAZzksyiRAIG8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gOB35snltPJzpEfGHZOsT3vkM1nCGU+shmaIwlBJZ8k=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-IRHXe5IUJEjlGoSqnjodjl3gBFRKchHdVRwaj6UPZi0=' 'sha256-MmdYp435BmfDqrbXdvikuaXhS5TLmTmoxZOy5bNtFM8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -326,11 +326,31 @@
     if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
       try { screen.orientation?.lock?.('portrait')?.catch?.(() => {}); } catch {}
     }
+    (function syncSystemFavicon() {
+      const mql = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+      const apply = () => {
+        const href = (mql && mql.matches) ? 'icon-dark.png' : 'icon-light.png';
+        const fav = document.getElementById('appFavicon');
+        if (fav && fav.getAttribute('href') !== href) fav.setAttribute('href', href);
+        const touch = document.getElementById('appTouchIcon');
+        if (touch && touch.getAttribute('href') !== href) touch.setAttribute('href', href);
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', apply, { once: true });
+      } else {
+        apply();
+      }
+      if (mql) {
+        if (typeof mql.addEventListener === 'function') mql.addEventListener('change', apply);
+        else if (typeof mql.addListener === 'function') mql.addListener(apply);
+      }
+    })();
   </script>
   <title>花間時光</title>
+  <link id="appFavicon" rel="icon" type="image/png" href="icon-light.png">
   <link rel="icon" type="image/png" media="(prefers-color-scheme: light)" href="icon-light.png">
   <link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="icon-dark.png">
-  <link rel="apple-touch-icon" href="icon-light.png">
+  <link id="appTouchIcon" rel="apple-touch-icon" href="icon-light.png">
   <meta name="description" content="極簡物品生命週期與保固管家：更換濾網耗材、食品效期、保固時間、日化開封天數。">
   <meta name="theme-color" content="#e3ebdc" id="metaThemeColor">
   <meta name="color-scheme" content="dark light">
@@ -1765,17 +1785,6 @@
 
           <div class="view-panel" id="viewPanelShared" inert>
             <div class="shared-page-header">
-              <div class="shared-invite-banner-wrap is-collapsed" id="sharedInviteBannerWrap" hidden aria-live="polite">
-                <div class="shared-invite-banner-inner">
-                  <div class="shared-invite-banner" id="sharedInviteBanner">
-                    <div class="shared-invite-banner-copy">
-                      <span id="sharedInviteBannerTitle">你有新的好友或空間邀請</span>
-                      <span class="shared-invite-banner-sub" id="sharedInviteBannerSub">點擊查看並一鍵加入</span>
-                    </div>
-                    <button type="button" class="friends-btn-primary friends-pressable" id="btnSharedInviteBannerView">查看</button>
-                  </div>
-                </div>
-              </div>
               <section class="journal-heading shared-heading has-botanical-bg" id="sharedJournalHeading"
                 aria-label="共享生活手帳">
                 <div role="button" tabindex="0" class="journal-botanical-bg" id="sharedBotanicalBg"
@@ -1795,6 +1804,14 @@
                       aria-label="查看共同培育植物詳情">
                       <span class="botanical-water-dot" aria-hidden="true"></span>
                       <span id="sharedPlantLabel">晴雨藍繡球</span>
+                    </button>
+                    <button type="button" id="btnSharedSpaceSwitcher" class="shared-space-switcher-pill" hidden
+                      aria-label="切換共享空間" aria-haspopup="dialog">
+                      <span class="shared-space-switcher-icon" aria-hidden="true">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+                      </span>
+                      <span id="sharedSpaceSwitcherLabel" class="shared-space-switcher-label">共享空間</span>
+                      <svg class="shared-space-switcher-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                     </button>
                   </div>
                 </div>
@@ -1881,7 +1898,6 @@
         <span class="dock-label">主頁</span>
       </button>
       <button class="dock-tab" id="dockTabShared" data-tab="shared">
-        <span class="dock-invite-dot" id="dockSharedInviteDot" hidden aria-hidden="true"></span>
         <div class="dock-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="9" cy="7" r="3" />
@@ -5853,7 +5869,20 @@
             } catch { resolve(false); }
           }), 4000, false);
         }
-        return { get, putMany, available: typeof indexedDB !== 'undefined' };
+        async function clear() {
+          const db = await openDb();
+          if (!db) return false;
+          return withTimeout(new Promise(resolve => {
+            try {
+              const tx = db.transaction(STORE, 'readwrite');
+              tx.objectStore(STORE).clear();
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+              tx.onabort = () => resolve(false);
+            } catch { resolve(false); }
+          }), 3000, false);
+        }
+        return { get, putMany, clear, available: typeof indexedDB !== 'undefined' };
       })();
 
       function evictDisposableStorageCaches() {
@@ -6419,6 +6448,12 @@
       // ==========================================
       // 3. 生命週期指標計算 (支援無到期日項目)
       // ==========================================
+      function parseLocalCalDate(str) {
+        if (typeof str !== 'string') return null;
+        const m = str.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) return null;
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      }
       function calculateMetrics(item) {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -6428,9 +6463,11 @@
 
         let elapsedDays = 0;
         if (item.startDate) {
-          const start = new Date(item.startDate);
-          start.setHours(0, 0, 0, 0);
-          elapsedDays = Math.max(0, Math.ceil((today - start) / (1000 * 60 * 60 * 24)));
+          const start = parseLocalCalDate(item.startDate) || new Date(item.startDate);
+          if (!isNaN(start.getTime())) {
+            start.setHours(0, 0, 0, 0);
+            elapsedDays = Math.max(0, Math.round((today - start) / 86400000));
+          }
         }
 
         // 模式 A：無到期日／僅記使用天數（不參與任何過期/即將到期計數）
@@ -6446,19 +6483,19 @@
           };
         }
 
-        // 模式 B：有到期日項目的嚴格三段天數判定（以毫秒相除轉為整數天數）
-        const exp = new Date(expDateStr);
+        // 模式 B：有到期日項目的嚴格三段天數判定（本地日曆 + Math.round 避免 UTC/DST 偏移）
+        const exp = parseLocalCalDate(expDateStr) || new Date(expDateStr);
         exp.setHours(0, 0, 0, 0);
-        const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+        const diffDays = Math.round((exp - today) / 86400000);
 
         let percent = 100;
         let totalDays = 1;
         let hasValidStart = false;
         if (item.startDate) {
-          const start = new Date(item.startDate);
+          const start = parseLocalCalDate(item.startDate) || new Date(item.startDate);
           if (!isNaN(start.getTime())) {
             start.setHours(0, 0, 0, 0);
-            totalDays = Math.max(1, Math.ceil((exp - start) / (1000 * 60 * 60 * 24)));
+            totalDays = Math.max(1, Math.round((exp - start) / 86400000));
             percent = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
             hasValidStart = true;
           }
@@ -6621,10 +6658,20 @@
         // Older imported items may carry this alias; keep the canonical date authoritative.
         if ('expiryDate' in item) item.expiryDate = item.endDate;
       }
+      function safeImageSrc(src) {
+        if (typeof src !== 'string') return '';
+        const s = src.trim();
+        if (!s) return '';
+        if (/^data:image\/(?:png|jpe?g|webp|gif|avif);base64,/i.test(s) || /^https:\/\//i.test(s) || /^blob:/i.test(s) || /^idb-img:\/\//i.test(s)) {
+          return escapeHtml(s);
+        }
+        return '';
+      }
       function renderItemIconHtml(item, customImgClass = 'card-thumb-img') {
         if (!item) return '<span>📦</span>';
-        if (item.image) {
-          return `<img src="${item.image}" class="${customImgClass}" alt="${escapeHtml(item.name || '物品')}">`;
+        const safeImg = safeImageSrc(item.image);
+        if (safeImg) {
+          return `<img src="${safeImg}" class="${customImgClass}" alt="${escapeHtml(item.name || '物品')}">`;
         }
         const allCats = (typeof getAllCategories === 'function') ? getAllCategories() : {};
         const catObj = allCats[item.category];
@@ -7538,16 +7585,16 @@
         ` : ''}
         <div class="sheet-detail-row">
           <span>開始 / 購買日</span>
-          <span>${item.startDate}</span>
+          <span>${escapeHtml(item.startDate || '')}</span>
         </div>
         ${m.hasEndDate ? `
           <div class="sheet-detail-row">
             <span>預計到期日</span>
-            <span>${item.endDate}</span>
+            <span>${escapeHtml(item.endDate || '')}</span>
           </div>
           <div class="sheet-detail-row">
             <span>到期提醒</span>
-            <span>${getWarnDaysLabel(item)}</span>
+            <span>${escapeHtml(getWarnDaysLabel(item))}</span>
           </div>
         ` : `
           <div class="sheet-detail-row">
@@ -9714,7 +9761,7 @@
         a.href = url;
         a.download = `花間時光備份_${getTodayString()}.json`;
         a.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
         showToast('備份檔案已匯出');
       });
 
@@ -11343,7 +11390,7 @@
       // ==========================================
       function isAnyModalOpen() {
         // Closing overlays still cover the page and must keep the background locked.
-        return !!document.querySelector('#featuresDialog[open], .trips-sheet-backdrop.open, #globalImageViewer[open]') || Array.from(document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop'))
+        return !!document.querySelector('#featuresDialog[open], .trips-sheet-backdrop.open, #globalImageViewer[open], .icon-picker-dialog[open], .ms-sheet-backdrop.is-open, .cloud-consent-overlay') || Array.from(document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop'))
           .some(el => el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('active') || el.classList.contains('is-open'));
       }
 
@@ -11390,16 +11437,38 @@
         }
       }
 
-      // 自動監聽所有 Modal 與 Action Sheet 的開關變化
+      // 自動監聽所有 Modal、Action Sheet 與動態掛載的 Dialog/Overlay 開關變化
+      const observedOverlays = new WeakSet();
       const modalObserver = new MutationObserver(function () {
         updateBodyScrollLock();
       });
-      document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop').forEach(el => {
-        modalObserver.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
-      });
+      function observeOverlayNode(el) {
+        if (!el || observedOverlays.has(el)) return;
+        observedOverlays.add(el);
+        modalObserver.observe(el, { attributes: true, attributeFilter: ['style', 'class', 'open'] });
+        if (el.tagName === 'DIALOG') el.addEventListener('close', updateBodyScrollLock);
+      }
+      document.querySelectorAll('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, #globalImageViewer, .icon-picker-dialog, .ms-sheet-backdrop').forEach(observeOverlayNode);
+      new MutationObserver(function (records) {
+        let changed = false;
+        for (const r of records) {
+          for (const node of r.addedNodes) {
+            if (node.nodeType === 1 && node.matches('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, #globalImageViewer, .icon-picker-dialog, .ms-sheet-backdrop, .cloud-consent-overlay')) {
+              observeOverlayNode(node);
+              changed = true;
+            }
+          }
+          for (const node of r.removedNodes) {
+            if (node.nodeType === 1 && node.matches('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, #globalImageViewer, .icon-picker-dialog, .ms-sheet-backdrop, .cloud-consent-overlay')) {
+              changed = true;
+            }
+          }
+        }
+        if (changed) updateBodyScrollLock();
+      }).observe(document.body, { childList: true });
 
       function preventLockedTouchMove(event) {
-        if (bodyScrollLock && !event.target.closest('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, .trips-sheet-backdrop, .icon-picker-dialog[open]') && event.cancelable)
+        if (bodyScrollLock && !event.target.closest('.ios-modal-backdrop, .ios-action-backdrop, #featuresDialog, .trips-sheet-backdrop, .icon-picker-dialog[open], #globalImageViewer, .ms-sheet-backdrop, .cloud-consent-overlay') && event.cancelable)
           event.preventDefault();
       }
 
@@ -11410,14 +11479,22 @@
 
       // Android system back gesture / hardware back handler (One UI 8 / Android 16)
       window.__handleAndroidBack = function () {
-        if (window.expiryMultiSelect?.isActive?.()) {
-          window.expiryMultiSelect.exit();
-          return true;
-        }
         const imageViewer = document.querySelector('#globalImageViewer[open]');
         if (imageViewer) {
-          if (typeof imageViewer.close === 'function') imageViewer.close();
+          if (typeof imageViewer._closeViewer === 'function') imageViewer._closeViewer('cancel');
+          else if (typeof imageViewer.close === 'function') imageViewer.close();
           else imageViewer.removeAttribute('open');
+          return true;
+        }
+        if (window.expiryMultiSelect?.isActive?.()) {
+          const openMsSheet = document.querySelector('.ms-sheet-backdrop.is-open');
+          if (openMsSheet) {
+            const closeMsBtn = openMsSheet.querySelector('.ms-sheet-close, .btn-modal-close');
+            if (closeMsBtn) closeMsBtn.click();
+            else window.expiryMultiSelect.exit();
+          } else {
+            window.expiryMultiSelect.exit();
+          }
           return true;
         }
         if (actionSheet && (actionSheet.style.display === 'flex' || actionSheet.style.display === 'block') && !actionSheet.classList.contains('modal-closing')) {
@@ -11666,7 +11743,6 @@
         let lastY = Math.max(0, window.scrollY), direction = 0, intent = 0;
         let headerDistance = 1, dockDistance = 1, viewportWidth = innerWidth;
         let headerHidden = false, dockHidden = false, frame = 0;
-        const activeMotions = new Map();
         const mobileNavigation = matchMedia('(max-width: 600px)');
         function protectedNavigation() {
           const focused = document.activeElement;
@@ -11674,8 +11750,6 @@
             (floatingIslandDock.contains(focused) && focused.matches(':focus-visible'));
         }
         function applyNavTarget(element, next, distance, hiddenClass, immediate) {
-          const prevAnim = activeMotions.get(element);
-          if (prevAnim) { prevAnim.cancel(); activeMotions.delete(element); }
           element.style.setProperty('--nav-offset', next ? `${element === stickyHeader ? -distance : distance}px` : '0px');
           element.style.setProperty('--nav-opacity', '1');
           element.dataset.navigationState = next ? 'hidden' : 'visible';
@@ -13942,13 +14016,13 @@
                 id: String(it.id || ''),
                 name: String(it.name || '未命名物品'),
                 category: String(it.category || 'other'),
-                categoryLabel: cats[it.category]?.name || it.category || '其他',
-                isPending: Boolean(it.isPending),
+                categoryLabel: cats[it.category]?.label || cats[it.category]?.name || it.category || '其他',
+                isPending: isPending(it),
                 hasEndDate: Boolean(it.hasEndDate),
                 endDate: String(it.endDate || ''),
                 remainingDays: Number.isFinite(m?.remainingDays) ? m.remainingDays : null,
                 status: String(m?.status || 'normal'),
-                note: String(it.note || '')
+                note: String(it.notes || it.note || '')
               };
             });
           }
@@ -13965,21 +14039,106 @@
           unlockOverlay: unlockBodyScroll,
           applyAllSyncedSettings: (settings) => {
             try {
-              if (settings && Object.hasOwn(settings, 'lifespan_tracker_theme') && typeof applyTheme === 'function') {
-                applyTheme(settings.lifespan_tracker_theme);
+              if (settings && Object.hasOwn(settings, 'lifespan_tracker_theme') && typeof setTheme === 'function') {
+                setTheme(settings.lifespan_tracker_theme, false);
               }
               if (settings && Object.hasOwn(settings, 'lifespan_screen_fit') && typeof setScreenFit === 'function') {
                 setScreenFit(settings.lifespan_screen_fit, false);
               }
               if (settings && Object.hasOwn(settings, 'lifespan_push_notification_enabled')) {
-                const toggle = document.getElementById('pushNotificationToggle');
+                const toggle = document.getElementById('toggleNotificationSwitch');
                 if (toggle) toggle.checked = settings.lifespan_push_notification_enabled === 'true';
               }
               if (settings && Object.hasOwn(settings, 'lifespan_holiday_ambient_enabled_v1')) {
-                const hToggle = document.getElementById('holidayAmbientToggle');
-                if (hToggle) hToggle.checked = settings.lifespan_holiday_ambient_enabled_v1 !== 'false';
+                const hToggle = document.getElementById('toggleHolidayAmbient');
+                const enabled = settings.lifespan_holiday_ambient_enabled_v1 !== 'false';
+                if (hToggle) hToggle.checked = enabled;
+                document.body?.classList.toggle('bg-anim-off', !enabled);
               }
             } catch {}
+          },
+          resetToLoggedOutState: async () => {
+            try { window.expiryMultiSelect?.exit?.({ immediate: true }); } catch {}
+            const settingsKeys = Array.isArray(window.ExpiryLifecycle?.SETTINGS) ? window.ExpiryLifecycle.SETTINGS : [];
+            for (const key of settingsKeys) {
+              try { localStorage.removeItem(key); } catch {}
+            }
+            for (const key of [
+              ARCHIVE_KEY,
+              RECENTLY_DELETED_KEY,
+              'lifespan_weather_location_v1',
+              'lifespan_bg_animation_off_v1',
+              'lifespan_weather_cache_v1',
+              'lifespan_botanical_dev_v1',
+              'lifespan_first_flower_topup_v2',
+              'lifespan_fortune_draw_reset_v2',
+              'expiry_cloud_photo_consent_openai_v2',
+              'expiry_smart_lens_quota_v1'
+            ]) {
+              try { localStorage.removeItem(key); } catch {}
+            }
+            try { localStorage.setItem(STORAGE_KEY, '[]'); } catch {}
+            try { localStorage.setItem(DEVICE_INITIALIZED_KEY, 'true'); } catch {}
+            try {
+              sessionStorage.removeItem(SESSION_CATEGORY_KEY);
+              for (const k of Object.keys(sessionStorage)) {
+                if (/^(?:lifespan_|expiry_)/i.test(k)) sessionStorage.removeItem(k);
+              }
+            } catch {}
+            try { await localImageStore.clear(); } catch {}
+
+            items = [];
+            archivedItems = [];
+            recentlyDeletedItems = [];
+            loadCustomCategories();
+            currentSortMode = 'expiry_asc';
+            currentPillFilter = 'all';
+            currentCategoryChip = 'all';
+            searchQuery = '';
+            const searchEl = document.getElementById('inventorySearch');
+            if (searchEl) searchEl.value = '';
+
+            try { closeActionSheet(true); } catch {}
+            try { closeModal(); } catch {}
+            try { closeArchiveModal(); } catch {}
+            try { closeRecentlyDeletedModal(); } catch {}
+            try { closeSettingsModal(); } catch {}
+
+            try { setTheme('light', false); } catch {}
+            try { setScreenFit(getDefaultScreenFit(), false); } catch {}
+            const pushToggle = document.getElementById('toggleNotificationSwitch');
+            if (pushToggle) pushToggle.checked = false;
+            const holidayToggle = document.getElementById('toggleHolidayAmbient');
+            if (holidayToggle) holidayToggle.checked = true;
+            try {
+              document.body?.classList.remove('bg-anim-off');
+              const weatherLocSelect = document.getElementById('selectWeatherLocation');
+              if (weatherLocSelect) weatherLocSelect.value = 'taipei';
+              window.ExpiryWeather?.refreshHomeWeather?.(false);
+            } catch {}
+
+            try { await (features110 || window.expiry110)?.resetForLogout?.(); } catch {}
+            try { window.expiryTrips?.resetForLogout?.(); } catch {}
+            try { localStorage.removeItem('lifespan_active_session_dirty_v1'); } catch {}
+
+            try {
+              const plugin = getCapacitorNotifications();
+              if (plugin?.getPending && plugin?.cancel) {
+                const pending = await plugin.getPending();
+                if (pending.notifications?.length) await plugin.cancel({ notifications: pending.notifications });
+              }
+            } catch {}
+
+            try { renderCategoryChips(); } catch {}
+            try { populateCategorySelect(); } catch {}
+            try { populateFirstPageCategorySelect(); } catch {}
+            try { updateArchiveBadge(); } catch {}
+            try { updateTrashBadge(); } catch {}
+            try { renderApp(); } catch {}
+            try { syncContainerHeight(currentNavTab); } catch {}
+          },
+          reloadAfterLogout: () => {
+            window.location.reload();
           }
         });
       }
@@ -14266,6 +14425,19 @@
         btn.innerHTML = getCategoryIcon(original);
       });
       refresh();
+
+      // Prevent native long-press text selection / copy menu on interactive buttons and cards
+      // while preserving text selection inside form inputs, invite codes, friend codes, and image viewer.
+      const allowSelectSel = 'input, textarea, select, [contenteditable="true"], [contenteditable=""], .selectable, #sharedInviteCode, #sharedOwnerRecovery, #tripsCodeReadonly, #friendsMyCodeVal, .friends-code-value, .image-viewer-img';
+      const noLongPressMenuSel = 'button, [role="button"], .ios-item-card, .trips-list-card, .trips-event-card, .trips-booking-card, .trips-check-row, .friends-card, .friends-quick-row, .shared-switcher-card, .shared-record-row, .shared-board-bar, .settings-row-btn, .order-item-row, .picker-item-row, .cat-manage-item, .dock-tab, .home-filter-btn';
+      const guardLongPressCopy = (e) => {
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+        if (target.closest(allowSelectSel)) return;
+        if (target.closest(noLongPressMenuSel)) e.preventDefault();
+      };
+      document.addEventListener('contextmenu', guardLongPressCopy, { passive: false });
+      document.addEventListener('selectstart', guardLongPressCopy);
     })();
   </script>
 
