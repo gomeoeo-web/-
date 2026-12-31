@@ -112,6 +112,8 @@ window.installExpiry110 = function (app) {
   }
   function editProfile(backToShared=false) {
     if(!requireGoogleAuthForShared('請先登入 Google 帳號以設定共享空間編輯人'))return;
+    const latestStored=read(EDITOR_PROFILE,null);
+    if(latestStored&&typeof latestStored==='object'&&latestStored.name)editorProfile=latestStored;
     let avatar=validAvatar(editorProfile?.avatar)?editorProfile.avatar:'',loading=false;
     open('共享空間編輯人',`<p>設定此裝置的編輯人。編輯共享物品時會記錄名稱、頭像與時間。</p><div id="sharedProfilePreview" class="shared-profile-preview"></div><label>編輯人名稱<input id="sharedProfileName" maxlength="30" placeholder="例如：小明" value="${esc(editorProfile?.name||'')}"></label><label>頭像<input id="sharedProfileAvatar" type="file" accept="image/png,image/jpeg,image/webp"><span id="sharedProfileUploadStatus" class="upload-status-text" hidden>上傳中…</span></label><div class="feature-actions">${button('sharedProfileRemove','移除頭像')}${button('sharedProfileSave','儲存')}${button('sharedProfileCancel','取消')}</div>`,'sharedProfile');
     const preview=()=>{$('sharedProfilePreview').replaceChildren(editorAvatar({name:$('sharedProfileName').value||'人',avatar}));};preview();
@@ -130,7 +132,8 @@ window.installExpiry110 = function (app) {
     });
     $('sharedProfileSave').onclick=caught(()=>{
       if(loading)return;const name=$('sharedProfileName').value.trim();if(!name)throw new Error('請填寫編輯人名稱');
-      const profile={id:editorProfile?.id||crypto.randomUUID(),name,avatar};localStorage.setItem(EDITOR_PROFILE,JSON.stringify(profile));editorProfile=profile;
+      const profile={id:editorProfile?.id||crypto.randomUUID(),name,avatar,updatedAt:Date.now()};
+      localStorage.setItem(EDITOR_PROFILE,JSON.stringify(profile));editorProfile=profile;
       backfillCachedEditors();
       const profileChanged=propagateEditorProfile(profile);
       const settingsRow=$('sharedEditorProfileSettings');
@@ -138,8 +141,12 @@ window.installExpiry110 = function (app) {
       if(app.sheetScope()==='shared'){const activeItem=sharedData.items.find(x=>x.id===app.activeId());if(activeItem)sheet(activeItem);}
       refresh();
       window.ExpiryGoogleAuth?.schedulePersonalSync?.();
+      window.ExpiryGoogleAuth?.syncPersonalNow?.({silent:true});
       window.expiryTrips?.syncEditorProfileToCloudTrips?.();
-      if(connection&&!profileChanged)sync(false);
+      if(connection){
+        if(!profileChanged)sync(false);
+        request(connection,'POST',{revision:connection.revision,action:'registerMember'}).catch(()=>{});
+      }
       app.toast('編輯人設定已儲存');if(backToShared)openSharedSettings();else dialog.close();
     });
     $('sharedProfileCancel').onclick=()=>backToShared?openSharedSettings():dialog.close();
@@ -1499,12 +1506,11 @@ window.installExpiry110 = function (app) {
     };
     const currentSpaceLabel=connection?((connection.name||'').trim()||`空間 ${connection.id.slice(0,8)}`):'';
     const manage=settingsRow('btnOpenArchive','sharedSpaceManage','目前空間與邀請管理',currentSpaceLabel?`${currentSpaceLabel} · 改名、好友邀請與邀請碼`:'建立或加入共享空間',sharedSettings.querySelector('svg').outerHTML);
-    const copyAllLocal=settingsRow('btnOpenArchive','sharedCopyAllToLocal','全部加入本機物品',sharedData.items.length?`將共享空間的 ${sharedData.items.length} 項物品複製到本機（共享物品保留）`:'共享空間目前沒有物品','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9M6 15l6-6 6 6M4 7V3h16v4"/></svg>');
     const archive=settingsRow('btnOpenArchive','sharedArchivedRecords','已封存共享空間物品','永久封存不刪除，隨時可解除封存');
     const deleted=settingsRow('btnOpenRecentlyDeleted','sharedDeletedRecords','最近刪除共享空間物品','保留 7 天內刪除之物品，7 天後自動清除');
     const profile=settingsRow('btnOpenArchive','sharedEditorProfile','共享空間編輯人',editorProfile?.name||'自訂編輯人名稱與頭像',editorAvatar(editorProfile).outerHTML);
     const members=settingsRow('btnOpenArchive','sharedMembers','查看共享空間成員','查看成員與編輯人資訊','<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5.65"/></svg>');
-    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${copyAllLocal}${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
+    open('共享空間設定',`<div class="settings-group">${manage}${profile}${members}</div><div class="settings-group">${archive}${deleted}</div><div class="feature-actions">${button('sharedLiveSyncNow','<span id="sharedLiveSyncLabel">立即同步</span>')}</div>`,'sharedSettings');
     const syncTime=document.createElement('span');syncTime.id='sharedLastSyncTime';syncTime.setAttribute('aria-live','polite');
     $('sharedLiveSyncNow').append(syncTime);updateSharedSyncTime();updateSharedSyncUi();
     $('sharedLiveSyncNow').onclick=()=>{showSharedSyncError('');sync(true);};
@@ -1513,20 +1519,6 @@ window.installExpiry110 = function (app) {
     const deletedCount=sharedData.recentlyDeletedItems.length;
     if(deletedCount){const badge=document.createElement('span');badge.id='sharedTrashBadgeCount';badge.className='trash-badge-count';badge.textContent=deletedCount;badge.setAttribute('aria-label',`最近刪除 ${deletedCount} 項`);$('sharedDeletedRecords').querySelector('.settings-row-actions').prepend(badge);}
     $('sharedSpaceManage').onclick=openShared;
-    $('sharedCopyAllToLocal').onclick=()=>{
-      if(!sharedData.items.length){app.toast('共享空間目前沒有物品');return;}
-      const count=sharedData.items.length;
-      open('全部加入本機物品',`<p>將共享空間目前的 ${count} 項物品複製到本機物品清單？</p><p>共享空間原有物品會保留，不會被刪除；本機既有物品也會保留。</p><div class="feature-actions">${button('sharedCopyAllCancel','取消')}${button('sharedCopyAllConfirm','確認加入本機')}</div>`,'sharedCopyAllToLocal');
-      $('sharedCopyAllCancel').onclick=openSharedSettings;
-      $('sharedCopyAllConfirm').onclick=caught(async()=>{
-        if(addingToLocal)return;
-        addingToLocal=true;$('sharedCopyAllConfirm').disabled=true;
-        try {
-          await copySharedItemsToLocal(sharedData.items);
-          dialog.close();app.toast(`已將 ${count} 項共享物品加入本機`);
-        } finally {addingToLocal=false;if($('sharedCopyAllConfirm'))$('sharedCopyAllConfirm').disabled=false;}
-      });
-    };
     $('sharedDeletedRecords').onclick=()=>openSharedRecords('deleted');
     $('sharedArchivedRecords').onclick=()=>openSharedRecords('archived');
   }
@@ -2133,17 +2125,21 @@ window.installExpiry110 = function (app) {
       alreadyClaimed=localStorage.getItem(FIRST_FLOWER_GIFT_KEY)==='1';
       topupDone=localStorage.getItem(FIRST_FLOWER_TOPUP_KEY)==='1';
     }catch{}
-    const isUnbloomedStarter=!(synced.collection&&synced.collection.length)
-      &&!synced.holiday
-      &&(synced.bonusWaterCharges||0)===0
-      &&(synced.days||0)<14
-      &&!topupDone;
-    if((synced.v2BonusGranted||alreadyClaimed)&&!isUnbloomedStarter){
+    const hasEverProgressed=Boolean(
+      synced.v2BonusGranted
+      ||alreadyClaimed
+      ||topupDone
+      ||(synced.collection&&synced.collection.length>0)
+      ||synced.holiday
+      ||(synced.days||0)>0
+      ||synced.lastWateredDate
+    );
+    if(hasEverProgressed){
       if(!synced.v2BonusGranted)synced.v2BonusGranted=true;
       if(!alreadyClaimed){try{localStorage.setItem(FIRST_FLOWER_GIFT_KEY,'1');}catch{}}
+      if(!topupDone){try{localStorage.setItem(FIRST_FLOWER_TOPUP_KEY,'1');}catch{}}
     }else if(typeof B.grantV2UpdateWaterBonus==='function'){
       const giftAmount=Math.max(1,14-(synced.days||0));
-      if(isUnbloomedStarter)synced.v2BonusGranted=false;
       const gifted=B.grantV2UpdateWaterBonus(synced,app.today(),giftAmount);
       synced=gifted.state;
       try{
@@ -6560,6 +6556,18 @@ window.installExpiry110 = function (app) {
       bg?.classList.remove('watering-pulse');
     },fullWatering?3000:2200);
   }
+  function sharedWaterIdentity() {
+    const me=editorIdentity();
+    const user=window.ExpiryGoogleAuth?.getUser?.();
+    const hashedSub=user?.sub?window.ExpiryGoogleAuth?.getHashedSub?.(user.sub):'';
+    if(hashedSub)return {...me,id:'acct_'+hashedSub.slice(0,24)};
+    return me;
+  }
+  function hasUserWateredSharedToday(wateredByToday, waterMe) {
+    if(!Array.isArray(wateredByToday)||!wateredByToday.length)return false;
+    const rawId=editorProfile?.id||'';
+    return wateredByToday.some(m=>m&&(m.id===waterMe.id||(rawId&&m.id===rawId)));
+  }
   let pendingSharedGrowFrom=null;
   function renderSharedGarden() {
     if(!B||typeof B.describeSharedGardenView!=='function')return;
@@ -6568,8 +6576,8 @@ window.installExpiry110 = function (app) {
     const view=B.describeSharedGardenView(garden,today);
     const growFrom=pendingSharedGrowFrom;
     pendingSharedGrowFrom=null;
-    const me=editorIdentity();
-    const iWateredToday=connection&&view.wateredByToday.some(m=>m.id===me.id);
+    const me=sharedWaterIdentity();
+    const iWateredToday=connection&&hasUserWateredSharedToday(view.wateredByToday,me);
     const heading=$('sharedJournalHeading'), bg=$('sharedBotanicalBg'), label=$('sharedPlantLabel'), copy=$('sharedJournalCopy'), pill=$('btnSharedPlantName');
     if(heading){
       heading.classList.toggle('is-watered',view.wateredToday);
@@ -6612,9 +6620,15 @@ window.installExpiry110 = function (app) {
     if(!B)return;
     if(!requireGoogleAuthForShared('登入 Google 帳號即可與成員一起澆水培育植物'))return;
     if(!connection){openShared();app.toast('建立或加入共享空間後，即可和成員一起澆水培育植物');return;}
-    const today=app.today(), me=editorIdentity(), dev=loadBotanicalDev();
+    const today=app.today(), me=sharedWaterIdentity(), dev=loadBotanicalDev();
     let res=null;
     const beforeSharedView=B.describeSharedGardenView(sharedData.sharedGarden||B.createDefaultSharedGarden(),today);
+    if(hasUserWateredSharedToday(beforeSharedView.wateredByToday,me)&&!(dev.unlocked&&dev.unlimited)){
+      playWaterSound(false);
+      triggerSharedWaterSplashEffect(false);
+      app.toast('你今天已經澆過水了，明天再來一起灌溉吧');
+      return;
+    }
     mutateShared(data=>{
       const current=data.sharedGarden||B.createDefaultSharedGarden();
       res=B.waterSharedGarden(current,me,today,{unlimited:dev.unlocked&&dev.unlimited});
@@ -6637,9 +6651,9 @@ window.installExpiry110 = function (app) {
     if(!B)return;
     if(!requireGoogleAuthForShared('登入 Google 帳號即可與成員一起澆水培育植物'))return;
     if(!connection){openShared();app.toast('建立或加入共享空間後，即可和成員一起澆水培育植物');return;}
-    const today=app.today(), me=editorIdentity(), dev=loadBotanicalDev();
+    const today=app.today(), me=sharedWaterIdentity(), dev=loadBotanicalDev();
     const beforeSharedView=B.describeSharedGardenView(sharedData.sharedGarden||B.createDefaultSharedGarden(),today);
-    const iWateredToday=beforeSharedView.wateredByToday.some(m=>m.id===me.id);
+    const iWateredToday=hasUserWateredSharedToday(beforeSharedView.wateredByToday,me);
     const canSwitchNow=beforeSharedView.progress>=beforeSharedView.maxProgress&&(!iWateredToday||(dev.unlocked&&dev.unlimited));
     if(canSwitchNow){
       sharedCropConfirm.show('確認更換');

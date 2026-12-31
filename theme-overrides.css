@@ -4019,6 +4019,46 @@ body::-webkit-scrollbar,
               filter 140ms ease,
               opacity 140ms ease;
 }
+:root body :is(.empty-icon-circle, .app-empty-icon-circle, #homeEmptyIcon, #btnAddSharedEmpty) {
+  width: 60px !important;
+  height: 60px !important;
+  min-width: 60px !important;
+  min-height: 60px !important;
+  max-width: 60px !important;
+  max-height: 60px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box;
+  border: 1px solid var(--ios-border) !important;
+  background: var(--ios-surface-elevated, var(--ios-surface)) !important;
+  color: var(--ios-text-secondary) !important;
+  -webkit-text-fill-color: var(--ios-text-secondary) !important;
+  box-shadow: none !important;
+}
+:root body button#btnAddPendingEmpty.btn-empty-add-to-cat {
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 8px 16px !important;
+  border: none !important;
+  border-radius: var(--radius-control) !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 700;
+  color: var(--button-green, #355c50) !important;
+  -webkit-text-fill-color: var(--button-green, #355c50) !important;
+}
+:root:is([data-theme="dark"], [data-theme="amoled"]) body button#btnAddPendingEmpty.btn-empty-add-to-cat {
+  color: #8fd4b2 !important;
+  -webkit-text-fill-color: #8fd4b2 !important;
+}
+
 :root body :is(button, a, [role="button"]).app-btn:active:not(:disabled):not([aria-disabled="true"]) {
   scale: 1;
   transform: scale(0.985);

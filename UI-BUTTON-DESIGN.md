@@ -91,6 +91,9 @@
 
 ---
 
+- **空態圖示圓形外框統一標準（`.empty-icon-circle` / `.app-empty-icon-circle`）**：
+  - 全站所有空態畫面（首頁無物品、待用無物品、共享空間未登入／空態等）上方圖示外框一律固定正圓 `60×60px`（`width/height: 60px; padding: 0; border-radius: 50%; aspect-ratio: 1/1;`），搭配 `1px solid var(--ios-border)` 與 `var(--ios-surface-elevated)` 底色，禁止變形為橢圓或圓角方塊。
+
 ## 5. 更新檢查清單
 
 每次新增或修改 UI 按鈕／彈窗後：

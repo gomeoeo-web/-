@@ -57,7 +57,7 @@
 .shared-tools{margin-bottom:14px}.shared-tools .btn-ios-primary{min-height:42px;font:inherit;font-size:13px;padding:10px 16px}
 /* Overview and sorting use the same rules as the home page in theme-overrides.css. */
 #sharedCleanExpired[hidden]{display:none!important}
-#btnAddSharedEmpty,#btnAddPendingEmpty{padding:0;border:1px solid var(--ios-border);font:inherit;font-size:32px;cursor:pointer;border-radius:50%!important}
+#btnAddSharedEmpty{padding:0!important;font:inherit;font-size:28px;line-height:1;cursor:pointer}
 #pendingEmpty[hidden]{display:none!important}
 #pendingEmpty,#sharedEmpty{box-sizing:border-box;height:280px;min-height:280px;padding:32px 24px;justify-content:center}
 .pending-intro{grid-template-columns:1fr}

@@ -4,7 +4,7 @@
   const SETTINGS = ['lifespan_tracker_custom_categories_v1','lifespan_preset_category_overrides',
     'lifespan_deleted_preset_categories','lifespan_tracker_category_order_v1','lifespan_tracker_custom_order_v1',
     'lifespan_tracker_first_page_cat','lifespan_tracker_home_sort','lifespan_tracker_theme','lifespan_screen_fit',
-    'lifespan_view_mode_v110','lifespan_botanical_state_v1','lifespan_first_flower_gift_claimed_v1','lifespan_watering_reminder_v1','lifespan_daily_slips_v1','lifespan_daily_draw_seed_v1','lifespan_sound_effects_v110','lifespan_widget_config_v2',
+    'lifespan_view_mode_v110','lifespan_botanical_state_v1','lifespan_first_flower_gift_claimed_v1','lifespan_first_flower_topup_v2','lifespan_watering_reminder_v1','lifespan_daily_slips_v1','lifespan_daily_draw_seed_v1','lifespan_sound_effects_v110','lifespan_widget_config_v2',
     'lifespan_push_notification_enabled','lifespan_holiday_ambient_enabled_v1','lifespan_trips_nav_app_v1','lifespan_shared_ui_v1','lifespan_shared_editor_profile_v1','lifespan_trips_v1'];
   const COLLECTIONS = ['items','archivedItems','recentlyDeletedItems','shoppingList'];
   const SOURCES = {manual:'手動設定',package:'包裝辨識',estimated:'依品類／資料推算',legacy:'既有資料（來源未記錄）'};
@@ -221,6 +221,39 @@
         const sb = JSON.parse(b.settings.lifespan_daily_draw_seed_v1);
         if (sa && sb && validDate(sa.date) && validDate(sb.date)) {
           out.settings.lifespan_daily_draw_seed_v1 = JSON.stringify(sa.date > sb.date ? sa : sb);
+        }
+      } catch {}
+    }
+    if (a.settings.lifespan_first_flower_gift_claimed_v1 === '1' || b.settings.lifespan_first_flower_gift_claimed_v1 === '1') {
+      out.settings.lifespan_first_flower_gift_claimed_v1 = '1';
+    }
+    if (a.settings.lifespan_first_flower_topup_v2 === '1' || b.settings.lifespan_first_flower_topup_v2 === '1') {
+      out.settings.lifespan_first_flower_topup_v2 = '1';
+    }
+    if (a.settings.lifespan_botanical_state_v1 && b.settings.lifespan_botanical_state_v1) {
+      try {
+        const ba = JSON.parse(a.settings.lifespan_botanical_state_v1);
+        const bb = JSON.parse(b.settings.lifespan_botanical_state_v1);
+        if (ba && bb && typeof ba === 'object' && typeof bb === 'object') {
+          // 優先保留真實有培育進度（或已領過種花禮且已消耗次數）的一方，避免未登入新機的預設狀態覆蓋雲端紀錄
+          const score = (s) => (Array.isArray(s.collection) ? s.collection.length * 1000 : 0)
+            + (Number(s.days) || 0) * 10
+            + (s.lastWateredDate ? 5 : 0)
+            + (s.v2BonusGranted && (Number(s.bonusWaterCharges) || 0) === 0 ? 3 : 0);
+          const pick = score(bb) >= score(ba) ? bb : ba;
+          if (ba.v2BonusGranted || bb.v2BonusGranted) pick.v2BonusGranted = true;
+          out.settings.lifespan_botanical_state_v1 = JSON.stringify(pick);
+        }
+      } catch {}
+    }
+    if (a.settings.lifespan_shared_editor_profile_v1 && b.settings.lifespan_shared_editor_profile_v1) {
+      try {
+        const pa = JSON.parse(a.settings.lifespan_shared_editor_profile_v1);
+        const pb = JSON.parse(b.settings.lifespan_shared_editor_profile_v1);
+        if (pa && pb && typeof pa === 'object' && typeof pb === 'object') {
+          const ta = Number(pa.updatedAt) || 0;
+          const tb = Number(pb.updatedAt) || 0;
+          out.settings.lifespan_shared_editor_profile_v1 = JSON.stringify(ta > tb ? pa : pb);
         }
       } catch {}
     }
