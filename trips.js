@@ -94,6 +94,15 @@ window.installExpiryTrips = function (app) {
     try { localStorage.setItem(NAV_APP_PREF_KEY, next); } catch {}
   }
 
+  function hasStopCoords(stop) {
+    return Boolean(
+      stop &&
+      stop.lat !== null && stop.lat !== undefined && stop.lat !== '' &&
+      stop.lng !== null && stop.lng !== undefined && stop.lng !== '' &&
+      Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lng))
+    );
+  }
+
   function buildSingleStopNavUrl(stop, mode, provider = 'google') {
     const dest = `${stop.lat},${stop.lng}`;
     if (provider === 'apple') {
@@ -633,14 +642,28 @@ window.installExpiryTrips = function (app) {
   let activeStepRef = null;
   const busStepRoadCache = new Map();
   const LEG_PALETTE = ['#3b6fb6', '#2a857a', '#b87635', '#6e52a8', '#b04b7a', '#2f855a'];
+  const DAY_OVERVIEW_PALETTE = ['#355c50', '#3b6fb6', '#b87635', '#6e52a8', '#b04b7a', '#2a857a', '#c2590e', '#4c6a92'];
   let pickOnMapMode = false;
   let mapExpanded = false;
-  let activeTileRegion = ''; // 'tw' | 'world'
+  let allDaysOverview = false;
+  let overviewReqSeq = 0;
+  let activeTileRegion = ''; // 'tw' | 'jp' | 'world'
   let mapsGoogleConfigured = null;
 
   // 地圖與路線狀態
   let map = null;
+  let activeMapEngine = ''; // 'google' | 'leaflet'
+  let activeMapLib = null; // googleMapLib | window.L
+  let mapInitPromise = null;
+  let googleMapsScriptPromise = null;
+  let googleMapsBootFailed = false;
+  let googleMapsQuotaToasted = false;
+  let worldBaseLayer = null;
+  let worldVectorLayer = null;
+  let worldVectorPromise = null;
+  let worldVectorFailed = false;
   let baseTileLayer = null;
+  let mapRegionMoveTimer = null;
   let mapMarkers = [];
   let routeLayers = [];
   let routeHitSegments = []; // [{ legIndex, pts }] 供點擊容錯偵測用
@@ -1476,77 +1499,616 @@ window.installExpiryTrips = function (app) {
   }
 
   // =========================================================================
-  // Leaflet 免費底圖（台灣自動用國土測繪繁中圖資；海外自動切換全球街道圖資）
+  // Leaflet 免費底圖（全球／日本採用 OpenFreeMap 繁中向量圖磚常駐墊底，台灣疊加國土測繪 EMAP）
   // =========================================================================
-  function isInTaiwanBounds(lat, lng) {
-    return lat >= 21.5 && lat <= 26.5 && lng >= 118.0 && lng <= 122.5;
+  const TRANSPARENT_TILE_URL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+  const VECTOR_CJK_FONT_STACK = "'jf-openhuninn-2.1', 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif";
+  let cachedLocalizedVectorStyle = null;
+
+  function supportsWebGL() {
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      if (!gl) return false;
+      const loseCtx = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+      if (loseCtx) loseCtx.loseContext();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function buildLocalizedVectorStyle(rawStyle) {
+    if (!rawStyle || !Array.isArray(rawStyle.layers)) return rawStyle;
+    const style = JSON.parse(JSON.stringify(rawStyle));
+    // 繁體中文優先，其次中文通用、簡中、當地原名（日本地區會自然顯示日文漢字）、再退回拉丁／英文
+    const zhNameExpr = [
+      'coalesce',
+      ['get', 'name:zh-Hant'],
+      ['get', 'name:zh'],
+      ['get', 'name:zh-Hans'],
+      ['get', 'name'],
+      ['get', 'name:latin'],
+      ['get', 'name:en']
+    ];
+    for (const layer of style.layers) {
+      if (layer.id === 'background' && layer.paint) {
+        layer.paint['background-color'] = '#f7f5f0';
+      }
+      // 隱藏 3D 立體大樓陰影（保留平面建物輪廓），讓日本與全球都市畫面與台灣國土測繪一樣清爽俐落、不遮擋路名與路線
+      if (layer.type === 'fill-extrusion') {
+        layer.layout = layer.layout || {};
+        layer.layout.visibility = 'none';
+        continue;
+      }
+      if (layer.type !== 'symbol' || !layer.layout || layer.layout['text-field'] === undefined) continue;
+      const rawTf = JSON.stringify(layer.layout['text-field']);
+      // 保留公路編號盾牌（ref）與門牌（housenumber）圖層，僅在地名／路名／POI／水域標籤套用繁中優先
+      const isNameLayer = /"name(:|_|")|\{name/.test(rawTf);
+      const isShieldOrHouse = /"(ref|housenumber)"|\{(ref|housenumber)/.test(rawTf) && !isNameLayer;
+      if (isNameLayer && !isShieldOrHouse) {
+        layer.layout['text-field'] = zhNameExpr;
+        layer.paint = layer.paint || {};
+        if (!layer.paint['text-halo-color']) layer.paint['text-halo-color'] = 'rgba(255,255,255,0.92)';
+        if (typeof layer.paint['text-halo-width'] !== 'number' || layer.paint['text-halo-width'] < 1.15) {
+          layer.paint['text-halo-width'] = 1.15;
+        }
+      }
+    }
+    return style;
+  }
+
+  function syncVectorLayerSize() {
+    if (!worldVectorLayer) return;
+    try {
+      const glMap = worldVectorLayer.getMaplibreMap?.();
+      if (glMap) glMap.resize();
+    } catch {}
+  }
+
+  function mountRasterFallbackWorldBase() {
+    if (!map || !window.L || worldBaseLayer) return;
+    worldBaseLayer = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      maxNativeZoom: 18,
+      zIndex: 1,
+      attribution: '&copy; Esri'
+    }).addTo(map);
+  }
+
+  function ensureWorldBaseLayer() {
+    if (!map || !window.L || worldBaseLayer) return;
+    const canVector = !worldVectorFailed && Boolean(window.maplibregl) && typeof window.L.maplibreGL === 'function' && supportsWebGL();
+    if (!canVector) {
+      worldVectorFailed = true;
+      mountRasterFallbackWorldBase();
+      return;
+    }
+    if (worldVectorPromise) return;
+    const loadStyle = cachedLocalizedVectorStyle
+      ? Promise.resolve(cachedLocalizedVectorStyle)
+      : fetch(OPENFREEMAP_STYLE_URL, { signal: AbortSignal.timeout(7000) })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((raw) => {
+          cachedLocalizedVectorStyle = buildLocalizedVectorStyle(raw);
+          return cachedLocalizedVectorStyle;
+        });
+
+    worldVectorPromise = loadStyle.then((localizedStyle) => {
+      if (!map || worldBaseLayer) return;
+      const paneName = map.getPane('vectorBasePane') ? 'vectorBasePane' : 'tilePane';
+      const glLayer = window.L.maplibreGL({
+        pane: paneName,
+        style: localizedStyle,
+        interactive: false,
+        attributionControl: false,
+        localIdeographFontFamily: VECTOR_CJK_FONT_STACK,
+        fadeDuration: 150
+      }).addTo(map);
+      worldVectorLayer = glLayer;
+      worldBaseLayer = glLayer;
+      const glMap = glLayer.getMaplibreMap?.();
+      if (glMap) {
+        glMap.once('load', () => syncVectorLayerSize());
+      }
+      requestAnimationFrame(() => syncVectorLayerSize());
+    }).catch(() => {
+      worldVectorFailed = true;
+      worldVectorPromise = null;
+      mountRasterFallbackWorldBase();
+      // 若正在日本區域且向量圖磚無法載入，補上日本地理院淡色地図作為備援
+      if (activeTileRegion === 'jp') {
+        activeTileRegion = '';
+        updateBaseTileLayer('jp');
+      }
+    });
+  }
+
+  function isInTaiwanBounds(lat, lng, pad = 0) {
+    return lat >= 21.5 - pad && lat <= 26.5 + pad && lng >= 118.0 - pad && lng <= 122.5 + pad;
+  }
+
+  function isInJapanBounds(lat, lng, pad = 0) {
+    // 分區涵蓋沖繩・先島諸島、九州（含五島列島）・四國・西日本、本州中北部・北海道與伊豆小笠原，避免誤判韓國與中國沿岸
+    const inRyukyu = lat >= 24.0 - pad && lat <= 30.5 + pad && lng >= 122.8 - pad && lng <= 131.5 + pad;
+    const inKyushuSouth = lat > 30.5 - pad && lat <= 34.8 + pad && lng >= 128.5 - pad && lng <= 141.5 + pad;
+    const inWestHonshu = lat > 34.8 - pad && lat <= 36.2 + pad && lng >= 129.6 - pad && lng <= 141.5 + pad;
+    const inNorthEastJapan = lat > 35.6 - pad && lat <= 45.8 + pad && lng >= 132.5 - pad && lng <= 146.2 + pad;
+    const inIzuOgasawara = lat >= 24.0 - pad && lat <= 35.6 + pad && lng >= 138.8 - pad && lng <= 142.5 + pad;
+    return inRyukyu || inKyushuSouth || inWestHonshu || inNorthEastJapan || inIzuOgasawara;
+  }
+
+  function detectMapRegionAtLatLng(lat, lng, zoom = 13, currentRegion = '') {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return 'tw';
+    // 縮放遲滯（hysteresis）：已在區域圖層時 Zoom >= 5 維持不動、Zoom <= 4 才退回全球；在全球圖層時 Zoom >= 6 才切入區域圖層
+    if (Number.isFinite(zoom)) {
+      if (currentRegion === 'tw' || currentRegion === 'jp') {
+        if (zoom <= 4) return 'world';
+      } else if (currentRegion === 'world') {
+        if (zoom < 6) return 'world';
+      } else if (zoom < 5) {
+        return 'world';
+      }
+    }
+    // 邊界遲滯（hysteresis）：避免在海岸或邊界附近微幅縮放／拖曳時來回跳動
+    if (currentRegion === 'tw' && isInTaiwanBounds(lat, lng, 0.4)) return 'tw';
+    if (currentRegion === 'jp' && isInJapanBounds(lat, lng, 0.8)) return 'jp';
+    if (isInTaiwanBounds(lat, lng, 0)) return 'tw';
+    if (isInJapanBounds(lat, lng, 0)) return 'jp';
+    return 'world';
   }
 
   function updateBaseTileLayer(region = 'tw') {
-    if (!map || !window.L) return;
-    if (activeTileRegion === region && baseTileLayer) return;
+    if (!map || activeMapEngine !== 'leaflet' || !window.L) return;
+    ensureWorldBaseLayer();
+    const needsOverlay = region === 'tw' || (region === 'jp' && worldVectorFailed);
+    const hasExpectedOverlay = needsOverlay ? Boolean(baseTileLayer) : !baseTileLayer;
+    if (activeTileRegion === region && hasExpectedOverlay) return;
     activeTileRegion = region;
-    if (baseTileLayer) map.removeLayer(baseTileLayer);
+    if (baseTileLayer) {
+      map.removeLayer(baseTileLayer);
+      baseTileLayer = null;
+    }
     const titleEl = document.getElementById('tripsMapRegionLabel');
+    if (titleEl) titleEl.hidden = false;
     if (region === 'world') {
-      baseTileLayer = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 19,
-        maxNativeZoom: 18,
-        attribution: '&copy; Esri'
-      }).addTo(map);
       if (titleEl) titleEl.textContent = '全球地圖';
+    } else if (region === 'jp') {
+      // 直接使用底層 OpenFreeMap 免費向量底圖（繁中／漢字、清爽街道、免 API Key）；僅在裝置不支援 WebGL 時降級為地理院淡色地図
+      if (worldVectorFailed) {
+        baseTileLayer = window.L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+          bounds: [[24.0, 122.8], [45.8, 146.2]],
+          minNativeZoom: 5,
+          maxZoom: 19,
+          maxNativeZoom: 18,
+          zIndex: 2,
+          errorTileUrl: TRANSPARENT_TILE_URL,
+          attribution: '&copy; 地理院タイル（国土地理院）'
+        }).addTo(map);
+      }
+      if (titleEl) titleEl.textContent = '日本地圖';
     } else {
-      let twTileLoaded = false;
-      let twTileErrors = 0;
-      const twLayer = window.L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', {
+      baseTileLayer = window.L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', {
+        bounds: [[21.5, 118.0], [26.5, 122.5]],
         maxZoom: 19,
         maxNativeZoom: 18,
+        zIndex: 2,
+        errorTileUrl: TRANSPARENT_TILE_URL,
         attribution: '&copy; 國土測繪中心'
-      });
-      twLayer.on('tileload', () => { twTileLoaded = true; });
-      twLayer.on('tileerror', () => {
-        if (twTileLoaded || baseTileLayer !== twLayer) return;
-        twTileErrors += 1;
-        if (twTileErrors >= 4) {
-          updateBaseTileLayer('world');
-        }
-      });
-      baseTileLayer = twLayer.addTo(map);
+      }).addTo(map);
       if (titleEl) titleEl.textContent = '台灣地圖';
     }
   }
 
-  function syncAutoMapRegion(trip = getActiveTrip(), day = getActiveDay()) {
-    const stops = (day?.stops?.length ? day.stops : (trip?.data?.days || []).flatMap((d) => d.stops || []));
-    if (!stops.length) {
-      updateBaseTileLayer('tw');
-      return;
-    }
-    const anyOutsideTaiwan = stops.some((s) => !isInTaiwanBounds(Number(s.lat), Number(s.lng)));
-    updateBaseTileLayer(anyOutsideTaiwan ? 'world' : 'tw');
+  function syncMapRegionFromViewport(immediate = false) {
+    if (!map) return;
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    const nextRegion = detectMapRegionAtLatLng(center.lat, center.lng, zoom, immediate ? '' : activeTileRegion);
+    updateBaseTileLayer(nextRegion);
   }
 
-  function ensureMapReady() {
-    if (map || !window.L) return Boolean(map);
-    const container = document.getElementById('tripsMapCanvas');
-    if (!container) return false;
-    map = window.L.map(container, { zoomControl: false, attributionControl: false }).setView([25.0441, 121.5294], 13);
-    updateBaseTileLayer();
+  function scheduleSyncMapRegionFromViewport() {
+    if (mapRegionMoveTimer) clearTimeout(mapRegionMoveTimer);
+    mapRegionMoveTimer = setTimeout(() => {
+      mapRegionMoveTimer = null;
+      syncMapRegionFromViewport(false);
+    }, 150);
+  }
 
-    // 拖曳或縮放地圖時自動淡出右下角按鈕讓出視野，停手後柔和恢復
+  function syncAutoMapRegion(trip = getActiveTrip(), day = getActiveDay()) {
+    const rawStops = (day?.stops?.length ? day.stops : (trip?.data?.days || []).flatMap((d) => d.stops || []));
+    const stops = rawStops.filter(hasStopCoords);
+    if (!stops.length) {
+      if (map) {
+        syncMapRegionFromViewport(true);
+      } else {
+        updateBaseTileLayer('tw');
+      }
+      return;
+    }
+    const regions = new Set(stops.map((s) => detectMapRegionAtLatLng(Number(s.lat), Number(s.lng))));
+    if (regions.size === 1) {
+      updateBaseTileLayer([...regions][0]);
+    } else {
+      updateBaseTileLayer('world');
+    }
+  }
+
+  function loadGoogleMapsJsSdk(apiKey) {
+    if (window.google?.maps?.Map) return Promise.resolve(true);
+    if (googleMapsScriptPromise) return googleMapsScriptPromise;
+    googleMapsScriptPromise = new Promise((resolve) => {
+      const cbName = '__expiryGmapsReady_' + Date.now().toString(36);
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { delete window[cbName]; } catch {}
+        if (!ok) googleMapsScriptPromise = null;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), 9000);
+      window[cbName] = () => done(Boolean(window.google?.maps?.Map));
+      const s = document.createElement('script');
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&language=zh-TW&region=TW&v=weekly&loading=async&callback=${cbName}`;
+      s.async = true;
+      s.defer = true;
+      s.onerror = () => done(false);
+      document.head.appendChild(s);
+    });
+    return googleMapsScriptPromise;
+  }
+
+  function createGoogleMapEngine(container) {
+    const gm = window.google.maps;
+    container.innerHTML = '';
+    const gmap = new gm.Map(container, {
+      center: { lat: 25.0441, lng: 121.5294 },
+      zoom: 13,
+      disableDefaultUI: true,
+      clickableIcons: false,
+      keyboardShortcuts: false,
+      gestureHandling: 'greedy',
+      backgroundColor: '#e8f0f7'
+    });
+    const infoWindow = new gm.InfoWindow();
+    let pendingMaxZoomListener = null;
+
+    // 隱藏的 OverlayView 專門用來換算經緯度 → 容器像素座標（供點擊路線容錯偵測使用）
+    class ProjHelper extends gm.OverlayView {
+      onAdd() {}
+      draw() {}
+      onRemove() {}
+    }
+    const projHelper = new ProjHelper();
+    projHelper.setMap(gmap);
+
+    class HtmlPinOverlay extends gm.OverlayView {
+      constructor(latlng, opts = {}) {
+        super();
+        this._pos = new gm.LatLng(Number(latlng[0]), Number(latlng[1]));
+        this._icon = opts.icon || {};
+        this._zIndex = Number(opts.zIndexOffset) || 0;
+        this._interactive = opts.interactive !== false;
+        this._el = null;
+        this._popupHtml = '';
+        this._handlers = {};
+      }
+      onAdd() {
+        const div = document.createElement('div');
+        div.style.position = 'absolute';
+        div.style.cursor = this._interactive ? 'pointer' : 'default';
+        div.style.pointerEvents = this._interactive ? 'auto' : 'none';
+        div.style.zIndex = String(1000 + this._zIndex);
+        div.innerHTML = this._icon.html || '';
+        if (this._interactive) {
+          if (typeof gm.OverlayView?.preventMapHitsFrom === 'function') {
+            gm.OverlayView.preventMapHitsFrom(div);
+          }
+          div.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (this._popupHtml) {
+              const iconH = Array.isArray(this._icon.iconSize) ? Number(this._icon.iconSize[1]) : 28;
+              const anchorY = Array.isArray(this._icon.iconAnchor) ? Number(this._icon.iconAnchor[1]) : Math.round(iconH / 2);
+              if (gm.Size) {
+                infoWindow.setOptions({ pixelOffset: new gm.Size(0, -Math.max(10, anchorY + 4)) });
+              }
+              infoWindow.setContent(`<div class="trips-gmap-popup">${this._popupHtml}</div>`);
+              infoWindow.setPosition(this._pos);
+              infoWindow.open({ map: gmap });
+            }
+            for (const fn of this._handlers.click || []) fn(ev);
+          });
+        }
+        this._el = div;
+        const panes = this.getPanes();
+        const pane = this._interactive ? panes?.overlayMouseTarget : panes?.overlayLayer;
+        pane?.appendChild(div);
+      }
+      draw() {
+        if (!this._el) return;
+        const proj = this.getProjection();
+        if (!proj) return;
+        const pt = proj.fromLatLngToDivPixel(this._pos);
+        if (!pt) return;
+        const anchor = Array.isArray(this._icon.iconAnchor) ? this._icon.iconAnchor : [14, 14];
+        this._el.style.left = `${Math.round(pt.x - anchor[0])}px`;
+        this._el.style.top = `${Math.round(pt.y - anchor[1])}px`;
+      }
+      onRemove() {
+        if (this._el?.parentNode) this._el.parentNode.removeChild(this._el);
+        this._el = null;
+      }
+      addTo() { this.setMap(gmap); return this; }
+      remove() { this.setMap(null); return this; }
+      getElement() { return this._el; }
+      setZIndexOffset(z) {
+        this._zIndex = Number(z) || 0;
+        if (this._el) this._el.style.zIndex = String(1000 + this._zIndex);
+        return this;
+      }
+      bindPopup(html) { this._popupHtml = String(html || ''); return this; }
+      on(evName, fn) {
+        if (!this._handlers[evName]) this._handlers[evName] = [];
+        this._handlers[evName].push(fn);
+        return this;
+      }
+    }
+
+    class PixelHaloOverlay extends gm.OverlayView {
+      constructor(latlng, opts = {}) {
+        super();
+        this._pos = new gm.LatLng(Number(latlng[0]), Number(latlng[1]));
+        this._opts = opts;
+        this._el = null;
+      }
+      onAdd() {
+        const r = Number(this._opts.radius) || 17;
+        const div = document.createElement('div');
+        div.style.position = 'absolute';
+        div.style.width = `${r * 2}px`;
+        div.style.height = `${r * 2}px`;
+        div.style.borderRadius = '50%';
+        div.style.boxSizing = 'border-box';
+        div.style.border = `${Number(this._opts.weight) || 2}px solid ${this._opts.color || '#c2590e'}`;
+        div.style.background = this._opts.fillColor || '#c2590e';
+        div.style.opacity = String(Number.isFinite(this._opts.fillOpacity) ? Math.min(1, this._opts.fillOpacity + 0.15) : 0.3);
+        div.style.pointerEvents = 'none';
+        this._el = div;
+        this.getPanes()?.overlayLayer?.appendChild(div);
+      }
+      draw() {
+        if (!this._el) return;
+        const proj = this.getProjection();
+        if (!proj) return;
+        const pt = proj.fromLatLngToDivPixel(this._pos);
+        if (!pt) return;
+        const r = Number(this._opts.radius) || 17;
+        this._el.style.left = `${Math.round(pt.x - r)}px`;
+        this._el.style.top = `${Math.round(pt.y - r)}px`;
+      }
+      onRemove() {
+        if (this._el?.parentNode) this._el.parentNode.removeChild(this._el);
+        this._el = null;
+      }
+      addTo() { this.setMap(gmap); return this; }
+      remove() { this.setMap(null); return this; }
+    }
+
+    const toLatLngArray = (pts) => (pts || []).map((p) => (
+      Array.isArray(p) ? { lat: Number(p[0]), lng: Number(p[1]) } : { lat: Number(p.lat), lng: Number(p.lng) }
+    )).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+
+    const lib = {
+      divIcon: (opts = {}) => opts,
+      marker: (latlng, opts = {}) => new HtmlPinOverlay(latlng, opts),
+      circleMarker: (latlng, opts = {}) => new PixelHaloOverlay(latlng, opts),
+      circle: (latlng, opts = {}) => {
+        const c = new gm.Circle({
+          center: { lat: Number(latlng[0]), lng: Number(latlng[1]) },
+          radius: Number(opts.radius) || 20,
+          strokeColor: opts.color || '#355c50',
+          strokeOpacity: opts.opacity ?? 0.35,
+          strokeWeight: opts.weight ?? 1,
+          fillColor: opts.fillColor || '#355c50',
+          fillOpacity: opts.fillOpacity ?? 0.14,
+          clickable: false
+        });
+        return {
+          addTo() { c.setMap(gmap); return this; },
+          remove() { c.setMap(null); return this; }
+        };
+      },
+      polyline: (pts, opts = {}) => {
+        const path = toLatLngArray(pts);
+        const weight = Number(opts.weight) || 4;
+        const color = opts.color || '#355c50';
+        const opacity = opts.opacity ?? 0.92;
+        const hasDash = Boolean(opts.dashArray);
+        const plOpts = {
+          path,
+          geodesic: false,
+          clickable: false,
+          strokeColor: color,
+          strokeWeight: weight,
+          strokeOpacity: hasDash ? 0 : opacity
+        };
+        if (hasDash) {
+          const parts = String(opts.dashArray).trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+          const dashLen = parts[0] || 4;
+          const gapLen = parts[1] || 7;
+          const isDot = dashLen <= 2;
+          plOpts.icons = [{
+            icon: isDot
+              ? { path: gm.SymbolPath.CIRCLE, fillColor: color, fillOpacity: opacity, strokeOpacity: 0, scale: Math.max(2, weight * 0.48) }
+              : { path: 'M 0,-1 0,1', strokeColor: color, strokeOpacity: opacity, strokeWeight: weight, scale: Math.max(2, dashLen * 0.45) },
+            offset: '0',
+            repeat: `${Math.max(8, Math.round(dashLen + gapLen + 2))}px`
+          }];
+        }
+        const pl = new gm.Polyline(plOpts);
+        return {
+          addTo() { pl.setMap(gmap); return this; },
+          remove() { pl.setMap(null); return this; }
+        };
+      },
+      latLngBounds: (pts) => {
+        const b = new gm.LatLngBounds();
+        for (const p of toLatLngArray(pts)) b.extend(p);
+        return { _gmBounds: b };
+      }
+    };
+
+    const adapter = {
+      _gmap: gmap,
+      getContainer: () => container,
+      getCenter: () => {
+        const c = gmap.getCenter();
+        return c ? { lat: c.lat(), lng: c.lng() } : { lat: 25.0441, lng: 121.5294 };
+      },
+      getZoom: () => {
+        const z = gmap.getZoom();
+        return Number.isFinite(z) ? z : 13;
+      },
+      getBounds: () => {
+        const b = gmap.getBounds();
+        return b ? { _gmBounds: b } : null;
+      },
+      getBoundsZoom: (boundsObj) => {
+        const b = boundsObj?._gmBounds || boundsObj;
+        if (!b || typeof b.getNorthEast !== 'function') return adapter.getZoom();
+        const ne = b.getNorthEast();
+        const sw = b.getSouthWest();
+        const w = Math.max(1, container.clientWidth || 360);
+        const h = Math.max(1, container.clientHeight || 207);
+        const latRad = (lat) => {
+          const sin = Math.sin((lat * Math.PI) / 180);
+          return Math.log((1 + sin) / (1 - sin)) / 2;
+        };
+        const latFrac = Math.abs(latRad(ne.lat()) - latRad(sw.lat())) / Math.PI;
+        let lngDiff = ne.lng() - sw.lng();
+        if (lngDiff < 0) lngDiff += 360;
+        const lngFrac = lngDiff / 360;
+        const latZoom = latFrac > 0 ? Math.floor(Math.log2(h / 256 / latFrac)) : 18;
+        const lngZoom = lngFrac > 0 ? Math.floor(Math.log2(w / 256 / lngFrac)) : 18;
+        return Math.max(2, Math.min(18, Math.min(latZoom, lngZoom)));
+      },
+      setView: (latlng, zoom) => {
+        const lat = Array.isArray(latlng) ? Number(latlng[0]) : Number(latlng?.lat);
+        const lng = Array.isArray(latlng) ? Number(latlng[1]) : Number(latlng?.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) gmap.setCenter({ lat, lng });
+        if (Number.isFinite(zoom)) gmap.setZoom(zoom);
+        return adapter;
+      },
+      flyTo: (latlng, zoom) => {
+        const lat = Array.isArray(latlng) ? Number(latlng[0]) : Number(latlng?.lat);
+        const lng = Array.isArray(latlng) ? Number(latlng[1]) : Number(latlng?.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) gmap.panTo({ lat, lng });
+        if (Number.isFinite(zoom)) gmap.setZoom(zoom);
+        return adapter;
+      },
+      fitBounds: (ptsOrBounds, opts = {}) => {
+        let b = ptsOrBounds?._gmBounds;
+        if (!b) {
+          b = new gm.LatLngBounds();
+          for (const p of toLatLngArray(ptsOrBounds)) b.extend(p);
+        }
+        if (b.isEmpty()) return adapter;
+        const pad = Array.isArray(opts.padding)
+          ? { top: opts.padding[0], bottom: opts.padding[0], left: opts.padding[1], right: opts.padding[1] }
+          : (Number.isFinite(opts.padding) ? opts.padding : 28);
+        if (pendingMaxZoomListener) {
+          gm.event.removeListener(pendingMaxZoomListener);
+          pendingMaxZoomListener = null;
+        }
+        gmap.fitBounds(b, pad);
+        if (Number.isFinite(opts.maxZoom)) {
+          pendingMaxZoomListener = gm.event.addListenerOnce(gmap, 'bounds_changed', () => {
+            pendingMaxZoomListener = null;
+            if (gmap.getZoom() > opts.maxZoom) gmap.setZoom(opts.maxZoom);
+          });
+        }
+        return adapter;
+      },
+      invalidateSize: () => {
+        gm.event.trigger(gmap, 'resize');
+        return adapter;
+      },
+      closePopup: () => { infoWindow.close(); return adapter; },
+      removeLayer: (layer) => {
+        if (!layer) return adapter;
+        try {
+          if (typeof layer.remove === 'function') layer.remove();
+          else if (typeof layer.setMap === 'function') layer.setMap(null);
+        } catch {}
+        return adapter;
+      },
+      latLngToContainerPoint: (latlng) => {
+        const lat = Array.isArray(latlng) ? Number(latlng[0]) : Number(latlng?.lat);
+        const lng = Array.isArray(latlng) ? Number(latlng[1]) : Number(latlng?.lng);
+        const proj = projHelper.getProjection();
+        if (!proj) return { x: -9999, y: -9999 };
+        const pt = proj.fromLatLngToContainerPixel(new gm.LatLng(lat, lng));
+        return pt ? { x: pt.x, y: pt.y } : { x: -9999, y: -9999 };
+      },
+      setCursor: (cursor) => {
+        container.style.cursor = cursor || '';
+        try { gmap.setOptions({ draggableCursor: cursor || null }); } catch {}
+        return adapter;
+      },
+      on: (eventNames, fn) => {
+        const names = String(eventNames || '').trim().split(/\s+/).filter(Boolean);
+        let boundIdle = false;
+        for (const name of names) {
+          if (name === 'dragstart') gmap.addListener('dragstart', fn);
+          else if (name === 'dragend') gmap.addListener('dragend', fn);
+          else if (name === 'zoomstart') gmap.addListener('zoom_changed', fn);
+          else if (name === 'zoomend' || name === 'moveend') {
+            if (!boundIdle) {
+              boundIdle = true;
+              gmap.addListener('idle', fn);
+            }
+          }
+          else if (name === 'click') {
+            gmap.addListener('click', (ev) => {
+              if (!ev?.latLng) return;
+              const lat = ev.latLng.lat();
+              const lng = ev.latLng.lng();
+              const containerPoint = adapter.latLngToContainerPoint([lat, lng]);
+              fn({ latlng: { lat, lng }, containerPoint });
+            });
+          }
+        }
+        return adapter;
+      }
+    };
+
+    return { adapter, lib };
+  }
+
+  function bindCommonMapInteractions() {
+    if (!map) return;
+    // 拖曳或縮放地圖時自動淡出右下角浮動鈕與上方工具列讓出視野，停手後柔和恢復
     const fabStack = document.querySelector('#tripsMapCard .trips-map-fab-stack');
+    const toolbar = document.querySelector('#tripsMapCard .trips-map-toolbar');
     let fabFadeTimer = null;
     const hideMapFabsDuringMove = () => {
-      if (!fabStack) return;
       if (fabFadeTimer) { clearTimeout(fabFadeTimer); fabFadeTimer = null; }
-      fabStack.classList.add('is-map-interacting');
+      fabStack?.classList.add('is-map-interacting');
+      toolbar?.classList.add('is-map-interacting');
     };
     const restoreMapFabsAfterMove = () => {
-      if (!fabStack) return;
       if (fabFadeTimer) clearTimeout(fabFadeTimer);
       fabFadeTimer = setTimeout(() => {
         fabFadeTimer = null;
-        fabStack.classList.remove('is-map-interacting');
+        fabStack?.classList.remove('is-map-interacting');
+        toolbar?.classList.remove('is-map-interacting');
       }, 280);
     };
     map.on('dragstart zoomstart', hideMapFabsDuringMove);
@@ -1581,7 +2143,114 @@ window.installExpiryTrips = function (app) {
       if (getActiveTrip()?.localId !== targetTripId || getActiveDay()?.id !== targetDayId) return;
       addStopToCurrentDay({ name, addr, lat: +lat.toFixed(6), lng: +lng.toFixed(6), stayMin: 60, note: '' });
     });
+  }
+
+  function renderCurrentTripLayersOnMap(fit = true) {
+    if (!map || viewMode !== 'detail') return;
+    if (allDaysOverview) {
+      renderAllDaysOverview(fit);
+    } else {
+      const trip = getActiveTrip();
+      const day = getActiveDay();
+      if (trip && day) {
+        const stops = day.stops.filter(hasStopCoords);
+        if (currentRouteLegs.length && stops.length >= 2) {
+          drawRouteLegsOnMap(currentRouteLegs, stops, getDayTravelMode(trip, day));
+        }
+      }
+      renderMarkers(fit);
+    }
+    renderEventMarkersOnMap();
+    if (Array.isArray(lastUserLatLng) && lastUserLatLng.length === 2) {
+      renderUserLocationOnMap(lastUserLatLng[0], lastUserLatLng[1]);
+    }
+  }
+
+  function initLeafletMap(container) {
+    if (!window.L || !container) return false;
+    container.innerHTML = '';
+    activeMapEngine = 'leaflet';
+    activeMapLib = window.L;
+    worldBaseLayer = null;
+    worldVectorLayer = null;
+    baseTileLayer = null;
+    activeTileRegion = '';
+    map = window.L.map(container, { zoomControl: false, attributionControl: false }).setView([25.0441, 121.5294], 13);
+    // 建立專屬向量底圖層（zIndex: 190），常駐於 tilePane（200，台灣國土測繪 EMAP）下方且不攔截指標事件
+    const vectorPane = map.createPane('vectorBasePane');
+    if (vectorPane) {
+      vectorPane.style.zIndex = '190';
+      vectorPane.style.pointerEvents = 'none';
+    }
+    updateBaseTileLayer();
+    map.on('moveend', scheduleSyncMapRegionFromViewport);
+    map.on('resize', syncVectorLayerSize);
+    bindCommonMapInteractions();
+    renderCurrentTripLayersOnMap(true);
     return true;
+  }
+
+  function fallbackToLeafletFromGoogle(reasonToast = '') {
+    googleMapsBootFailed = true;
+    if (activeMapEngine === 'leaflet' && map) return;
+    const container = document.getElementById('tripsMapCanvas');
+    if (!container) return;
+    mapMarkers = [];
+    routeLayers = [];
+    routeHitSegments = [];
+    eventMapMarkers = [];
+    eventPreviewLayers = [];
+    userLocationLayers = [];
+    map = null;
+    initLeafletMap(container);
+    if (reasonToast) app.toast(reasonToast);
+  }
+
+  function ensureMapReady() {
+    if (map) return true;
+    const container = document.getElementById('tripsMapCanvas');
+    if (!container) return false;
+    if (googleMapsBootFailed || !navigator.onLine) {
+      return initLeafletMap(container);
+    }
+    if (mapInitPromise) return false;
+
+    mapInitPromise = (async () => {
+      try {
+        const res = await fetch(`${OFFICIAL_ENDPOINT}/api/maps/js-session`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(4500)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.available && data?.apiKey) {
+          const loaded = await loadGoogleMapsJsSdk(data.apiKey);
+          if (loaded && window.google?.maps?.Map) {
+            window.gm_authFailure = () => {
+              fallbackToLeafletFromGoogle('Google 地圖金鑰驗證失敗，已自動切換免費地圖');
+            };
+            const { adapter, lib } = createGoogleMapEngine(container);
+            activeMapEngine = 'google';
+            activeMapLib = lib;
+            map = adapter;
+            const titleEl = document.getElementById('tripsMapRegionLabel');
+            if (titleEl) {
+              titleEl.textContent = '地圖';
+              titleEl.hidden = false;
+            }
+            bindCommonMapInteractions();
+            renderCurrentTripLayersOnMap(true);
+            return true;
+          }
+        } else if (data?.reason === 'quota_exceeded' && !googleMapsQuotaToasted) {
+          googleMapsQuotaToasted = true;
+          app.toast('本月 Google 地圖免費額度已用完，已自動切換免費地圖');
+        }
+      } catch {}
+      return initLeafletMap(container);
+    })().finally(() => {
+      mapInitPromise = null;
+    });
+    return false;
   }
 
   function clearUserLocationLayers() {
@@ -1591,11 +2260,11 @@ window.installExpiryTrips = function (app) {
   }
 
   function renderUserLocationOnMap(lat, lng, accuracy = 0) {
-    if (!map || !window.L) return;
+    if (!map || !activeMapLib) return;
     clearUserLocationLayers();
     lastUserLatLng = [lat, lng];
     if (Number.isFinite(accuracy) && accuracy > 8 && accuracy < 1500) {
-      userLocationLayers.push(window.L.circle([lat, lng], {
+      userLocationLayers.push(activeMapLib.circle([lat, lng], {
         radius: accuracy,
         color: '#355c50',
         weight: 1,
@@ -1605,13 +2274,13 @@ window.installExpiryTrips = function (app) {
         interactive: false
       }).addTo(map));
     }
-    const icon = window.L.divIcon({
+    const icon = activeMapLib.divIcon({
       className: '',
       html: '<div class="trips-user-loc-dot"><span class="trips-user-loc-pulse"></span></div>',
       iconSize: [18, 18],
       iconAnchor: [9, 9]
     });
-    userLocationLayers.push(window.L.marker([lat, lng], {
+    userLocationLayers.push(activeMapLib.marker([lat, lng], {
       icon,
       interactive: false,
       keyboard: false,
@@ -1620,9 +2289,28 @@ window.installExpiryTrips = function (app) {
   }
 
   function fitAllStopsOnMap() {
-    if (!map || !window.L) return;
-    const day = getActiveDay();
+    if (!map || !activeMapLib) return;
     const trip = getActiveTrip();
+    if (allDaysOverview && trip) {
+      const allPts = [];
+      for (const d of trip.data?.days || []) {
+        for (const s of d.stops || []) {
+          if (hasStopCoords(s)) allPts.push([Number(s.lat), Number(s.lng)]);
+        }
+      }
+      if (!allPts.length) {
+        app.toast('目前尚未安排景點');
+        return;
+      }
+      if (allPts.length === 1) {
+        map.flyTo(allPts[0], 15, { duration: 0.4 });
+      } else {
+        const pad = mapExpanded ? 44 : 28;
+        try { map.fitBounds(activeMapLib.latLngBounds(allPts), { padding: [pad, pad], maxZoom: 16, animate: !prefersReducedMotion() }); } catch {}
+      }
+      return;
+    }
+    const day = getActiveDay();
     if (!day || !day.stops.length) {
       app.toast('目前尚未安排景點');
       return;
@@ -1631,25 +2319,24 @@ window.installExpiryTrips = function (app) {
       activeLegIdx = -1;
       activeStepRef = null;
       const mode = getDayTravelMode(trip, day);
-      drawRouteLegsOnMap(currentRouteLegs, day.stops, mode);
+      drawRouteLegsOnMap(currentRouteLegs, day.stops.filter(hasStopCoords), mode);
       renderTimeline();
     }
     const pts = [];
     for (const s of day.stops) {
-      const lat = Number(s.lat);
-      const lng = Number(s.lng);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) pts.push([lat, lng]);
+      if (!hasStopCoords(s)) continue;
+      pts.push([Number(s.lat), Number(s.lng)]);
     }
     if (!pts.length) return;
     if (pts.length === 1) {
       map.flyTo(pts[0], 15, { duration: 0.4 });
     } else {
-      try { map.fitBounds(window.L.latLngBounds(pts), { padding: [32, 32], maxZoom: 16 }); } catch {}
+      try { map.fitBounds(activeMapLib.latLngBounds(pts), { padding: [32, 32], maxZoom: 16 }); } catch {}
     }
   }
 
   function locateUserOnMap() {
-    if (!map || !window.L) return;
+    if (!map || !activeMapLib) return;
     const btn = document.getElementById('tripsLocateBtn');
     if (!navigator.geolocation) {
       app.toast('此裝置不支援定位功能');
@@ -1680,9 +2367,10 @@ window.installExpiryTrips = function (app) {
     const day = getActiveDay();
     if (!day || legIndex < 0 || legIndex >= currentRouteLegs.length) return;
     const mode = getDayTravelMode(trip, day);
+    const routedStops = day.stops.filter(hasStopCoords);
     activeStepRef = null;
     activeLegIdx = activeLegIdx === legIndex ? -1 : legIndex;
-    drawRouteLegsOnMap(currentRouteLegs, day.stops, mode);
+    drawRouteLegsOnMap(currentRouteLegs, routedStops, mode);
     const wrap = document.getElementById('tripsTimeline');
     if (wrap) {
       wrap.querySelectorAll('.trips-leg-row[data-leg-idx]').forEach((r) => {
@@ -1694,7 +2382,7 @@ window.installExpiryTrips = function (app) {
         chip.classList.remove('is-step-focused', 'is-step-dimmed');
       });
     }
-    if (activeLegIdx >= 0 && map && window.L) {
+    if (activeLegIdx >= 0 && map && activeMapLib) {
       const leg = currentRouteLegs[activeLegIdx];
       const pts = [];
       if (mode === 'transit' && Array.isArray(leg?.steps)) {
@@ -1707,11 +2395,11 @@ window.installExpiryTrips = function (app) {
       } else if (Array.isArray(leg?.coords) && leg.coords.length >= 2) {
         pts.push(...leg.coords);
       }
-      if (pts.length < 2 && day.stops[activeLegIdx] && day.stops[activeLegIdx + 1]) {
-        pts.push([day.stops[activeLegIdx].lat, day.stops[activeLegIdx].lng], [day.stops[activeLegIdx + 1].lat, day.stops[activeLegIdx + 1].lng]);
+      if (pts.length < 2 && routedStops[activeLegIdx] && routedStops[activeLegIdx + 1]) {
+        pts.push([routedStops[activeLegIdx].lat, routedStops[activeLegIdx].lng], [routedStops[activeLegIdx + 1].lat, routedStops[activeLegIdx + 1].lng]);
       }
       if (pts.length >= 2) {
-        try { map.fitBounds(window.L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); } catch {}
+        try { map.fitBounds(activeMapLib.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); } catch {}
       }
       if (!mapExpanded && wrap) {
         const legRow = wrap.querySelector(`.trips-leg-row[data-leg-idx="${activeLegIdx}"]`);
@@ -1873,7 +2561,7 @@ window.installExpiryTrips = function (app) {
   }
 
   function drawRouteLegsOnMap(legs, stops, mode) {
-    if (!map || !window.L) return;
+    if (!map || !activeMapLib) return;
     clearRouteLayers();
     if (!legs.length || stops.length < 2) return;
 
@@ -1905,7 +2593,7 @@ window.installExpiryTrips = function (app) {
 
     const drawSegment = (pts, { color, weight, opacity, dashArray = null, dimmed = false, legIndex = -1 }) => {
       const clickable = legIndex >= 0;
-      const casing = window.L.polyline(pts, {
+      const casing = activeMapLib.polyline(pts, {
         color: routeCasingColor,
         weight: weight + 3.5,
         opacity: dimmed ? 0.48 : 0.92,
@@ -1914,7 +2602,7 @@ window.installExpiryTrips = function (app) {
         lineJoin: 'round',
         interactive: false
       }).addTo(map);
-      const line = window.L.polyline(pts, {
+      const line = activeMapLib.polyline(pts, {
         color,
         weight,
         opacity,
@@ -2024,13 +2712,13 @@ window.installExpiryTrips = function (app) {
     // 繪製大眾運輸站點／轉乘點純圖示標記（無文字提示）
     for (const b of transitStationBadges) {
       const ink = pickContrastInk(b.color);
-      const icon = window.L.divIcon({
+      const icon = activeMapLib.divIcon({
         className: '',
         html: `<div class="trips-transit-stop-badge ${b.dimmed ? 'is-dimmed' : ''} ${b.focused ? 'is-focused' : ''}" style="background:${b.color};color:${ink};">${getTransitVehicleSvg(b.step)}</div>`,
         iconSize: [22, 22],
         iconAnchor: [11, 11]
       });
-      routeLayers.push(window.L.marker([b.lat, b.lng], {
+      routeLayers.push(activeMapLib.marker([b.lat, b.lng], {
         icon,
         interactive: false,
         keyboard: false,
@@ -2039,24 +2727,209 @@ window.installExpiryTrips = function (app) {
     }
   }
 
+  function updateAllDaysOverviewUi() {
+    const btn = document.getElementById('tripsAllDaysBtn');
+    if (btn) {
+      btn.classList.toggle('active', allDaysOverview);
+      btn.setAttribute('aria-pressed', allDaysOverview ? 'true' : 'false');
+    }
+  }
+
+  function getCachedDayRouteLegsForOverview(trip, day, dayStops) {
+    const mode = getDayTravelMode(trip, day);
+    const cacheKey = mode === 'transit'
+      ? `${mode}|${day.startTime}|${dayStops.map((s) => `${s.lat},${s.lng},${s.stayMin},${s.arriveTime || ''},${normalizeTransitPref(s.transitPref)}`).join(';')}`
+      : `${mode}|v2|${dayStops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
+    if (routeCache.has(cacheKey)) {
+      const hit = routeCache.get(cacheKey);
+      if (Array.isArray(hit?.legs) && hit.legs.length) return hit.legs;
+    }
+    const driveKey = `driving|v2|${dayStops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
+    if (routeCache.has(driveKey)) {
+      const hit = routeCache.get(driveKey);
+      if (Array.isArray(hit?.legs) && hit.legs.length) return hit.legs;
+    }
+    return null;
+  }
+
+  function extractOverviewPolylines(legs, dayStops) {
+    const segments = [];
+    if (Array.isArray(legs) && legs.length) {
+      legs.forEach((leg, i) => {
+        if (!leg) return;
+        if (Array.isArray(leg.steps) && leg.steps.length) {
+          let drew = false;
+          for (const st of leg.steps) {
+            const pts = (Array.isArray(st.roadCoords) && st.roadCoords.length >= 2)
+              ? st.roadCoords
+              : (st.encodedPolyline ? decodePolyline(st.encodedPolyline) : []);
+            if (pts.length >= 2) { segments.push({ pts, dashed: st.travelMode === 'WALK' }); drew = true; }
+          }
+          if (drew) return;
+        }
+        if (Array.isArray(leg.coords) && leg.coords.length >= 2) {
+          segments.push({ pts: leg.coords, dashed: false });
+          return;
+        }
+        if (leg.encodedPolyline) {
+          const pts = decodePolyline(leg.encodedPolyline);
+          if (pts.length >= 2) { segments.push({ pts, dashed: false }); return; }
+        }
+        if (leg.coveredByOverview) return;
+        if (dayStops[i] && dayStops[i + 1]) {
+          segments.push({ pts: [[Number(dayStops[i].lat), Number(dayStops[i].lng)], [Number(dayStops[i + 1].lat), Number(dayStops[i + 1].lng)]], dashed: true });
+        }
+      });
+    }
+    return segments;
+  }
+
+  async function renderAllDaysOverview(fitBounds = true) {
+    if (!map || !activeMapLib) return;
+    const trip = getActiveTrip();
+    if (!trip?.data?.days?.length) return;
+    const seq = ++overviewReqSeq;
+
+    for (const m of mapMarkers) { try { map.removeLayer(m); } catch {} }
+    mapMarkers = [];
+    clearRouteLayers();
+    updateAllDaysOverviewUi();
+
+    const allPts = [];
+    const daysWithStops = [];
+    let globalSeq = 0;
+    trip.data.days.forEach((d, dayIdx) => {
+      const color = DAY_OVERVIEW_PALETTE[dayIdx % DAY_OVERVIEW_PALETTE.length];
+      const stops = (d.stops || []).filter(hasStopCoords);
+      if (stops.length) daysWithStops.push({ day: d, dayIdx, color, stops });
+      stops.forEach((s, sIdx) => {
+        globalSeq += 1;
+        const lat = Number(s.lat);
+        const lng = Number(s.lng);
+        allPts.push([lat, lng]);
+        const icon = activeMapLib.divIcon({
+          className: '',
+          html: `<div class="trips-num-marker is-overview-compact ${s.event ? 'is-event' : ''}">${globalSeq}</div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
+        });
+        const marker = activeMapLib.marker([lat, lng], { icon }).addTo(map);
+        marker.bindPopup(`<strong>${globalSeq}. ${esc(s.name)}</strong><br><small>${esc(d.label || `Day ${dayIdx + 1}`)} 第 ${sIdx + 1} 站</small>`);
+        mapMarkers.push(marker);
+      });
+    });
+
+    if (fitBounds && allPts.length) {
+      if (allPts.length === 1) map.setView(allPts[0], 15);
+      else map.fitBounds(allPts, { padding: [28, 28], maxZoom: 16 });
+      syncMapRegionFromViewport(true);
+    }
+
+    const drawDaySegments = (segments, color) => {
+      for (const seg of segments) {
+        const casing = activeMapLib.polyline(seg.pts, {
+          color: '#ffffff',
+          weight: 7.5,
+          opacity: 0.9,
+          dashArray: seg.dashed ? '5 7' : null,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false
+        }).addTo(map);
+        const line = activeMapLib.polyline(seg.pts, {
+          color,
+          weight: 4.5,
+          opacity: 0.92,
+          dashArray: seg.dashed ? '5 7' : null,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false
+        }).addTo(map);
+        routeLayers.push(casing, line);
+      }
+    };
+
+    // 優先使用各天已快取路線，未快取才以免費 OSRM 補算（0 Google 額度）
+    await Promise.all(daysWithStops.map(async ({ day, color, stops }) => {
+      if (stops.length < 2) return;
+      const cachedLegs = getCachedDayRouteLegsForOverview(trip, day, stops);
+      if (cachedLegs) {
+        if (seq === overviewReqSeq && allDaysOverview) {
+          drawDaySegments(extractOverviewPolylines(cachedLegs, stops), color);
+        }
+        return;
+      }
+      let resolvedLegs = null;
+      if (navigator.onLine) {
+        const drivable = stops.slice(0, -1).every((s, i) => haversineKm(s, stops[i + 1]) <= 1000);
+        if (drivable) {
+          try {
+            const osrmLegs = await fetchOsrmLegs(stops, 'driving');
+            if (osrmLegs?.length) {
+              resolvedLegs = osrmLegs;
+              const driveKey = `driving|v2|${stops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
+              routeCache.set(driveKey, { legs: osrmLegs, provider: 'osrm', ts: Date.now() });
+              persistRouteCaches();
+            }
+          } catch {}
+        }
+      }
+      if (seq !== overviewReqSeq || !allDaysOverview) return;
+      if (resolvedLegs) {
+        drawDaySegments(extractOverviewPolylines(resolvedLegs, stops), color);
+      } else {
+        const fallbackSegs = [];
+        for (let i = 0; i < stops.length - 1; i++) {
+          fallbackSegs.push({ pts: [[Number(stops[i].lat), Number(stops[i].lng)], [Number(stops[i + 1].lat), Number(stops[i + 1].lng)]], dashed: true });
+        }
+        drawDaySegments(fallbackSegs, color);
+      }
+    }));
+  }
+
+  function setAllDaysOverview(next) {
+    const target = Boolean(next);
+    if (target) {
+      const trip = getActiveTrip();
+      const totalStops = (trip?.data?.days || []).reduce((acc, d) => acc + (d.stops || []).filter(hasStopCoords).length, 0);
+      if (!totalStops) {
+        app.toast('目前尚未安排景點');
+        return;
+      }
+      setPickMode(false);
+    }
+    allDaysOverview = target;
+    updateAllDaysOverviewUi();
+    if (allDaysOverview) {
+      renderAllDaysOverview(true);
+    } else {
+      overviewReqSeq++;
+      computeRouteAndRender(true);
+    }
+  }
+
   function renderMarkers(fit = false) {
-    if (!map || !window.L) return;
+    if (!map || !activeMapLib) return;
+    if (allDaysOverview) {
+      renderAllDaysOverview(fit);
+      return;
+    }
     for (const m of mapMarkers) { try { map.removeLayer(m); } catch {} }
     mapMarkers = [];
     const day = getActiveDay();
     if (!day || !day.stops.length) return;
     const pts = [];
     day.stops.forEach((s, idx) => {
+      if (!hasStopCoords(s)) return;
       const lat = Number(s.lat);
       const lng = Number(s.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      const icon = window.L.divIcon({
+      const icon = activeMapLib.divIcon({
         className: '',
         html: `<div class="trips-num-marker ${s.event ? 'is-event' : ''} ${s.id === activeStopId ? 'active' : ''}">${idx + 1}</div>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14]
       });
-      const marker = window.L.marker([lat, lng], { icon }).addTo(map);
+      const marker = activeMapLib.marker([lat, lng], { icon }).addTo(map);
       marker._tripStopId = s.id;
       marker.bindPopup(`<strong>${idx + 1}. ${esc(s.name)}</strong>`);
       marker.on('click', () => {
@@ -2073,6 +2946,7 @@ window.installExpiryTrips = function (app) {
     if (fit && pts.length) {
       if (pts.length === 1) map.setView(pts[0], 15);
       else map.fitBounds(pts, { padding: [28, 28] });
+      syncMapRegionFromViewport(true);
     }
   }
 
@@ -2119,12 +2993,131 @@ window.installExpiryTrips = function (app) {
     return `${dayDate}|${depHour}|${pref}|${from.lat},${from.lng}->${to.lat},${to.lng}`;
   }
 
+  function isEmptyUnavailableTransitLeg(leg) {
+    return Boolean(
+      leg &&
+      leg.unavailable &&
+      !(Array.isArray(leg.coords) && leg.coords.length >= 2) &&
+      !leg.encodedPolyline &&
+      !(Array.isArray(leg.steps) && leg.steps.length)
+    );
+  }
+
   function getCachedTransitLeg(key, expectedPref = '') {
     const hit = transitLegCache.get(key);
     if (!hit) return null;
+    if (isEmptyUnavailableTransitLeg(hit)) return null;
     const normExpected = normalizeTransitPref(expectedPref);
     if (normExpected && normalizeTransitPref(hit.transitPref) !== normExpected) return null;
     return hit;
+  }
+
+  function estimateTransitDurationMin(km) {
+    const dist = Math.max(0.1, Number(km) || 0);
+    if (dist < 1.2) return Math.max(5, Math.round((dist / 4.5) * 60));
+    if (dist <= 35) return Math.max(8, Math.round((dist / 22) * 60 + 6));
+    return Math.max(25, Math.round((dist / 55) * 60 + 15));
+  }
+
+  async function fetchOsrmLegs(stopList, routeMode) {
+    const profile = routeMode === 'foot' ? 'foot' : 'driving';
+    const coords = stopList.map((s) => `${s.lng},${s.lat}`).join(';');
+    const res = await fetch(`https://router.project-osrm.org/route/v1/${profile}/${coords}?overview=full&geometries=geojson&steps=true`, {
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) throw new Error(`OSRM_HTTP_${res.status}`);
+    const d = await res.json();
+    if (d.code !== 'Ok' || !d.routes?.length || !Array.isArray(d.routes[0]?.geometry?.coordinates)) {
+      throw new Error(d.code || 'OSRM_NO_ROUTE');
+    }
+    const r = d.routes[0];
+    const fullCoords = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+    const rawLegs = r.legs.map((leg) => {
+      const km = +(leg.distance / 1000).toFixed(1);
+      const rawMin = Math.max(1, Math.round(leg.duration / 60));
+      // OSRM 公共伺服器以汽車路網為主，步行模式以實際道路距離 ÷ 4.5 km/h 校準合理步行分鐘數
+      const walkMin = Math.max(1, Math.round(((leg.distance || 0) / 1000) / 4.5 * 60));
+      const legCoords = [];
+      if (Array.isArray(leg.steps)) {
+        for (const st of leg.steps) {
+          const sc = st?.geometry?.coordinates;
+          if (!Array.isArray(sc)) continue;
+          for (const [lng, lat] of sc) {
+            const prev = legCoords[legCoords.length - 1];
+            if (!prev || prev[0] !== lat || prev[1] !== lng) legCoords.push([lat, lng]);
+          }
+        }
+      }
+      return {
+        durationMin: routeMode === 'foot' ? Math.max(rawMin, walkMin) : rawMin,
+        distanceKm: km,
+        summary: routeMode === 'foot' ? '步行路線' : '開車路線',
+        legCoords
+      };
+    });
+    const anyLegHasOwnCoords = rawLegs.some((l) => l.legCoords.length >= 2);
+    return rawLegs.map((l, idx) => ({
+      durationMin: l.durationMin,
+      distanceKm: l.distanceKm,
+      summary: l.summary,
+      // 兩站路線或全部缺少分段座標時直接使用 fullCoords，避免退化成點對點直線
+      coords: l.legCoords.length >= 2
+        ? l.legCoords
+        : ((rawLegs.length === 1 || (!anyLegHasOwnCoords && idx === 0)) ? fullCoords : []),
+      coveredByOverview: rawLegs.length > 1 && !anyLegHasOwnCoords && idx > 0,
+      steps: []
+    }));
+  }
+
+  async function fetchGoogleDriveWalkLegs(stopList, routeMode) {
+    if (mapsGoogleConfigured === false || !navigator.onLine || stopList.length < 2 || stopList.length > 10) return null;
+    try {
+      const res = await fetch(`${OFFICIAL_ENDPOINT}/api/maps/route`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: routeMode,
+          stops: stopList.map((s) => ({ lat: Number(s.lat), lng: Number(s.lng), stayMin: Number(s.stayMin) || 60 }))
+        }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!res.ok) return null;
+      const d = await res.json();
+      if (d.configured === false) { mapsGoogleConfigured = false; return null; }
+      if (Array.isArray(d.legs) && d.legs.length === stopList.length - 1) {
+        mapsGoogleConfigured = true;
+        return d.legs;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function resolveTransitRoadEstimateLeg(from, to, pref = '', fallbackSummary = '') {
+    let roadLeg = null;
+    if (navigator.onLine && haversineKm(from, to) <= 1000) {
+      try {
+        const single = await fetchOsrmLegs([from, to], 'driving');
+        if (single?.[0] && single[0].coords?.length >= 2) roadLeg = single[0];
+      } catch {}
+      if (!roadLeg) {
+        const gSingle = await fetchGoogleDriveWalkLegs([from, to], 'driving');
+        if (gSingle?.[0] && (gSingle[0].encodedPolyline || gSingle[0].coords?.length >= 2)) roadLeg = gSingle[0];
+      }
+    }
+    if (!roadLeg) return null;
+    const km = roadLeg.distanceKm > 0 ? roadLeg.distanceKm : +(haversineKm(from, to) * 1.25).toFixed(1);
+    const inJapan = isInJapanBounds(Number(from.lat), Number(from.lng)) && isInJapanBounds(Number(to.lat), Number(to.lng));
+    return {
+      durationMin: estimateTransitDurationMin(km),
+      distanceKm: km,
+      ...(roadLeg.coords?.length >= 2 ? { coords: roadLeg.coords } : {}),
+      ...(roadLeg.encodedPolyline ? { encodedPolyline: roadLeg.encodedPolyline } : {}),
+      summary: fallbackSummary || (inJapan ? '大眾運輸估算（點導航查即時班次）' : '大眾運輸估算'),
+      steps: [],
+      unavailable: true,
+      estimatedTransit: true,
+      ...(pref ? { transitPref: pref } : {})
+    };
   }
 
   function makeFallbackLeg(from, to, mode) {
@@ -2150,9 +3143,8 @@ window.installExpiryTrips = function (app) {
     const trip = getActiveTrip();
     const day = getActiveDay();
     if (!trip || !day) return;
-    const stops = day.stops;
+    const stops = day.stops.filter(hasStopCoords);
     const mode = getDayTravelMode(trip, day);
-    syncAutoMapRegion(trip, day);
     const summaryEl = document.getElementById('tripsRouteSummary');
     const providerEl = document.getElementById('tripsRouteProvider');
     const seq = ++routeReqSeq;
@@ -2163,7 +3155,11 @@ window.installExpiryTrips = function (app) {
       clearRouteLayers();
       if (summaryEl) {
         summaryEl.classList.remove('is-loading');
-        summaryEl.textContent = stops.length === 1 ? '已排 1 站，點下方「＋ 新增下一站」規劃路線' : '尚未安排景點';
+        if (day.stops.length > 0 && stops.length < day.stops.length) {
+          summaryEl.textContent = `已排 ${day.stops.length} 項（${stops.length} 站已定位，待定地點不計路線）`;
+        } else {
+          summaryEl.textContent = stops.length === 1 ? '已排 1 站，點下方「＋ 新增下一站」規劃路線' : '尚未安排景點';
+        }
       }
       if (providerEl) {
         if (mode === 'transit') {
@@ -2187,11 +3183,15 @@ window.installExpiryTrips = function (app) {
       ? `${mode}|${day.startTime}|${stops.map((s) => `${s.lat},${s.lng},${s.stayMin},${s.arriveTime || ''},${normalizeTransitPref(s.transitPref)}`).join(';')}`
       : `${mode}|v2|${stops.map((s) => `${s.lat},${s.lng}`).join(';')}`;
     if (routeCache.has(cacheKey)) {
-      isRouteLoading = false;
       const hit = routeCache.get(cacheKey);
-      currentRouteLegs = hit.legs;
-      applyRouteUi(stops, mode, hit.legs, hit.provider, fitBounds);
-      return;
+      const staleEmptyTransit = mode === 'transit' && Array.isArray(hit?.legs) && hit.legs.some(isEmptyUnavailableTransitLeg);
+      if (!staleEmptyTransit) {
+        isRouteLoading = false;
+        currentRouteLegs = hit.legs;
+        applyRouteUi(stops, mode, hit.legs, hit.provider, fitBounds);
+        return;
+      }
+      routeCache.delete(cacheKey);
     }
 
     // 大眾運輸採「單一路段快取」：若調整順序或新增景點後所有相鄰路段都已算過，直接組合零額度秒開
@@ -2229,9 +3229,9 @@ window.installExpiryTrips = function (app) {
       return;
     }
 
-    // 方案 A：Google Routes API 專留給「大眾運輸」（捷運／公車轉乘）；開車／步行優先走免費 OSRM（0 Google 額度）
+    // 方案 A：Google Routes API 專留給「大眾運輸」（捷運／公車轉乘）；日本因 Google API 授權限制改走道路折線估算；開車／步行優先走免費 OSRM
     let transitQuotaLimited = false;
-    if (mode === 'transit' && mapsGoogleConfigured !== false && navigator.onLine) {
+    if (mode === 'transit' && navigator.onLine) {
       let cursorMs = Date.parse(buildDepartureIso(trip, day));
       if (!Number.isFinite(cursorMs) || cursorMs < Date.now() + 60000) cursorMs = Date.now() + 5 * 60000;
       const resolvedLegs = [];
@@ -2254,6 +3254,22 @@ window.installExpiryTrips = function (app) {
           cursorMs += (cachedLeg.durationMin || 15) * 60000;
           continue;
         }
+        // Google Routes API 受日本鐵道授權限制不提供日本大眾運輸，直接改以實際道路折線估算，避免直線且省額度
+        const bothInJapan = isInJapanBounds(Number(stops[i].lat), Number(stops[i].lng)) &&
+          isInJapanBounds(Number(stops[i + 1].lat), Number(stops[i + 1].lng));
+        if (bothInJapan) {
+          const jpRoadLeg = await resolveTransitRoadEstimateLeg(stops[i], stops[i + 1], legPref);
+          if (seq !== routeReqSeq) return;
+          if (jpRoadLeg) {
+            transitLegCache.set(legKey, { ...jpRoadLeg, _cachedTs: Date.now() });
+            persistRouteCaches();
+            resolvedLegs.push(jpRoadLeg);
+            googleHits++;
+            cursorMs += (jpRoadLeg.durationMin || 15) * 60000;
+            continue;
+          }
+        }
+        if (mapsGoogleConfigured !== false) {
         try {
           const res = await fetch(`${OFFICIAL_ENDPOINT}/api/maps/route`, {
             method: 'POST',
@@ -2284,7 +3300,12 @@ window.installExpiryTrips = function (app) {
           }
           if (res.ok && Array.isArray(data.legs) && data.legs[0]) {
             mapsGoogleConfigured = true;
-            const leg = data.legs[0];
+            let leg = data.legs[0];
+            if (isEmptyUnavailableTransitLeg(leg)) {
+              const roadEst = await resolveTransitRoadEstimateLeg(stops[i], stops[i + 1], legPref, leg.summary);
+              if (seq !== routeReqSeq) return;
+              if (roadEst) leg = roadEst;
+            }
             transitLegCache.set(legKey, { ...leg, _cachedTs: Date.now() });
             persistRouteCaches();
             resolvedLegs.push(leg);
@@ -2293,6 +3314,7 @@ window.installExpiryTrips = function (app) {
             continue;
           }
         } catch {}
+        }
         if (seq !== routeReqSeq) return;
         allGoogleOk = false;
         const fb = makeFallbackLeg(stops[i], stops[i + 1], 'transit');
@@ -2321,53 +3343,40 @@ window.installExpiryTrips = function (app) {
     let provider = transitQuotaLimited ? 'quota' : 'estimate';
     if (mode !== 'transit' && navigator.onLine) {
       try {
-        const profile = mode === 'foot' ? 'foot' : 'driving';
-        const coords = stops.map((s) => `${s.lng},${s.lat}`).join(';');
-        const res = await fetch(`https://router.project-osrm.org/route/v1/${profile}/${coords}?overview=full&geometries=geojson&steps=true`, {
-          signal: AbortSignal.timeout(8000)
-        });
+        legs = await fetchOsrmLegs(stops, mode);
         if (seq !== routeReqSeq) return;
-        if (!res.ok) throw new Error('OSRM_HTTP');
-        const d = await res.json();
-        if (d.code === 'Ok' && d.routes?.length && Array.isArray(d.routes[0]?.geometry?.coordinates)) {
-          const r = d.routes[0];
-          const fullCoords = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-          const rawLegs = r.legs.map((leg) => {
-            const km = +(leg.distance / 1000).toFixed(1);
-            const rawMin = Math.max(1, Math.round(leg.duration / 60));
-            // OSRM 公共伺服器以汽車路網為主，步行模式以實際道路距離 ÷ 4.5 km/h 校準合理步行分鐘數
-            const walkMin = Math.max(1, Math.round(((leg.distance || 0) / 1000) / 4.5 * 60));
-            const legCoords = [];
-            if (Array.isArray(leg.steps)) {
-              for (const st of leg.steps) {
-                const sc = st?.geometry?.coordinates;
-                if (!Array.isArray(sc)) continue;
-                for (const [lng, lat] of sc) {
-                  const prev = legCoords[legCoords.length - 1];
-                  if (!prev || prev[0] !== lat || prev[1] !== lng) legCoords.push([lat, lng]);
-                }
-              }
-            }
-            return {
-              durationMin: mode === 'foot' ? Math.max(rawMin, walkMin) : rawMin,
-              distanceKm: km,
-              summary: mode === 'foot' ? '步行路線' : '開車路線',
-              legCoords
-            };
-          });
-          const anyLegHasOwnCoords = rawLegs.some((l) => l.legCoords.length >= 2);
-          legs = rawLegs.map((l, idx) => ({
-            durationMin: l.durationMin,
-            distanceKm: l.distanceKm,
-            summary: l.summary,
-            // 僅在所有段落都缺少個別座標時才退回使用 fullCoords，避免總覽線與其他路段重疊繪製
-            coords: l.legCoords.length >= 2 ? l.legCoords : (!anyLegHasOwnCoords && idx === 0 ? fullCoords : []),
-            coveredByOverview: !anyLegHasOwnCoords && idx > 0,
-            steps: []
+        provider = 'osrm';
+      } catch {
+        if (seq !== routeReqSeq) return;
+        // 多站 OSRM 失敗（例如其中一段跨海／跨國或公共伺服器限流）時，改逐段計算可開車路段，必要時以 Google Routes 備援
+        const allLegsDrivable = stops.slice(0, -1).every((s, i) => haversineKm(s, stops[i + 1]) <= 1000);
+        if (stops.length > 2) {
+          const perLeg = await Promise.all(stops.slice(0, -1).map(async (s, i) => {
+            const next = stops[i + 1];
+            if (haversineKm(s, next) > 1000) return { leg: makeFallbackLeg(s, next, mode), ok: false, skipped: true };
+            try {
+              const single = await fetchOsrmLegs([s, next], mode);
+              if (single?.[0]) return { leg: single[0], ok: true, src: 'osrm' };
+            } catch {}
+            const gSingle = await fetchGoogleDriveWalkLegs([s, next], mode);
+            if (gSingle?.[0]) return { leg: gSingle[0], ok: true, src: 'google' };
+            return { leg: makeFallbackLeg(s, next, mode), ok: false };
           }));
-          provider = 'osrm';
+          if (seq !== routeReqSeq) return;
+          if (perLeg.some((x) => x.ok)) {
+            legs = perLeg.map((x) => x.leg);
+            provider = perLeg.some((x) => x.src === 'google') ? 'google' : 'osrm';
+          }
         }
-      } catch {}
+        if (!legs.length && allLegsDrivable) {
+          const gLegs = await fetchGoogleDriveWalkLegs(stops, mode);
+          if (seq !== routeReqSeq) return;
+          if (gLegs?.length) {
+            legs = gLegs;
+            provider = 'google';
+          }
+        }
+      }
     }
 
     if (!legs.length) {
@@ -2377,7 +3386,7 @@ window.installExpiryTrips = function (app) {
     }
 
     if (seq !== routeReqSeq) return;
-    if (provider === 'osrm') {
+    if (provider === 'osrm' || provider === 'google') {
       routeCache.set(cacheKey, { legs, provider, ts: Date.now() });
       persistRouteCaches();
     }
@@ -2397,8 +3406,13 @@ window.installExpiryTrips = function (app) {
       summaryEl.textContent = `${stops.length} 站・${label}共約 ${totalMin} 分（${totalKm} km）`;
     }
     if (providerEl) {
-      if (provider === 'google') {
-        providerEl.textContent = 'Google 大眾運輸路線';
+      const allEstimatedTransit = mode === 'transit' && legs.length > 0 && legs.every((l) => l && l.estimatedTransit);
+      if (allEstimatedTransit) {
+        providerEl.textContent = '路線估算（點 Google 導航查班次）';
+        providerEl.className = 'trips-provider-pill';
+        providerEl.style.display = '';
+      } else if (provider === 'google') {
+        providerEl.textContent = mode === 'transit' ? 'Google 大眾運輸路線' : (mode === 'foot' ? 'Google 步行路線' : 'Google 開車路線');
         providerEl.className = 'trips-provider-pill google is-pop';
         providerEl.style.display = '';
       } else if (provider === 'osrm') {
@@ -2419,6 +3433,12 @@ window.installExpiryTrips = function (app) {
     }
     activeLegIdx = -1;
     activeStepRef = null;
+    if (allDaysOverview) {
+      renderAllDaysOverview(fitBounds);
+      renderTimeline();
+      notifyLayoutHeight();
+      return;
+    }
     drawRouteLegsOnMap(legs, stops, mode);
     renderTimeline();
     renderMarkers(fitBounds);
@@ -2579,6 +3599,9 @@ window.installExpiryTrips = function (app) {
             <div class="trips-map-toolbar">
               <span class="trips-map-title" id="tripsMapRegionLabel">台灣地圖</span>
               <div class="trips-map-actions">
+                <button type="button" class="trips-chip-btn trips-map-icon-btn" id="tripsAllDaysBtn" aria-pressed="false" aria-label="切換全程總覽路線" title="切換全程總覽路線">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="6" r="2.2"/><circle cx="18.5" cy="18" r="2.2"/><circle cx="18.5" cy="6" r="2.2"/><path d="M7.7 6h8.6M5.5 8.2v3.8a3 3 0 0 0 3 3h7.8"/></svg>
+                </button>
                 <button type="button" class="trips-chip-btn trips-map-icon-btn trips-event-pins-btn" id="tripsEventPinsBtn" aria-pressed="false" aria-label="顯示或隱藏附近活動" title="顯示或隱藏附近活動">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M8 2.5v3M16 2.5v3M3 9.5h18"/><circle cx="12" cy="14.8" r="1.6" fill="currentColor" stroke="none"/></svg>
                 </button>
@@ -2730,7 +3753,77 @@ window.installExpiryTrips = function (app) {
           <input type="text" id="tripsSearchInput" class="trips-input" placeholder="例：台北101、阜杭豆漿、或貼 Google 連結" />
           <button type="button" class="trips-btn-primary" id="tripsSearchSubmitBtn">搜尋</button>
         </div>
+        <div class="trips-ocr-shortcut-row">
+          <span>有別人的行程截圖或紙本？</span>
+          <button type="button" class="app-btn app-btn-secondary app-btn-sm app-btn-pill" id="tripsSearchOpenOcrBtn">掃圖匯入行程</button>
+        </div>
         <div id="tripsSearchResults" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+
+    <!-- Sheet 3B: 掃圖辨識並預覽匯入行程 -->
+    <div class="trips-sheet-backdrop" id="tripsOcrImportSheet">
+      <div class="trips-sheet trips-ocr-sheet" role="dialog" aria-modal="true" aria-label="掃圖辨識匯入行程">
+        <div class="trips-sheet-handle"></div>
+        <div class="trips-sheet-header">
+          <h3>掃圖匯入行程</h3>
+          <button type="button" class="btn-modal-close" id="tripsOcrCloseBtn" aria-label="關閉">✕</button>
+        </div>
+        <input type="file" id="tripsOcrCameraInput" accept="image/*" capture="environment" hidden />
+        <input type="file" id="tripsOcrAlbumInput" accept="image/*" hidden />
+
+        <!-- Stage 1: 選擇圖片來源 -->
+        <div id="tripsOcrPickStage" class="trips-ocr-stage">
+          <div class="trips-hint">拍攝別人的行程表、手寫筆記，或選擇手機裡的截圖，AI 會自動擷取景點、時間與天數，並先讓你預覽確認再加入行程。</div>
+          <div id="tripsOcrConsentBox" class="trips-ocr-consent-box" hidden>
+            <strong>雲端圖片辨識說明</strong>
+            <p>圖片會傳送至雲端 AI 服務（Meta AI）以擷取行程文字與景點；後端不儲存你的照片，辨識結果加入前都可自由修改或取消。</p>
+          </div>
+          <div class="trips-ocr-pick-actions">
+            <button type="button" class="app-btn app-btn-primary app-btn-block" id="tripsOcrTakePhotoBtn">拍攝行程照片</button>
+            <button type="button" class="app-btn app-btn-secondary app-btn-block" id="tripsOcrPickAlbumBtn">從相簿選擇截圖</button>
+          </div>
+        </div>
+
+        <!-- Stage 2: 上傳辨識中 -->
+        <div id="tripsOcrLoadingStage" class="trips-ocr-stage" hidden>
+          <div class="trips-ocr-loading-card">
+            <img id="tripsOcrThumb" class="trips-ocr-thumb" alt="待辨識行程預覽" hidden />
+            <div class="trips-ocr-loading-row">
+              <span class="app-btn-spinner" aria-hidden="true"></span>
+              <span id="tripsOcrLoadingText">正在辨識圖片中的行程…</span>
+            </div>
+          </div>
+          <button type="button" class="app-btn app-btn-secondary app-btn-block" id="tripsOcrCancelBtn">取消辨識</button>
+        </div>
+
+        <!-- Stage 3: 預覽確認與補搜 -->
+        <div id="tripsOcrPreviewStage" class="trips-ocr-stage" hidden>
+          <div class="trips-ocr-summary-bar">
+            <span id="tripsOcrSummaryText">辨識完成</span>
+            <span class="trips-ocr-region-pill" id="tripsOcrRegionPill" hidden></span>
+          </div>
+          <div class="trips-ocr-mode-seg" id="tripsOcrModeSeg" role="group" aria-label="匯入天數分配方式" hidden>
+            <button type="button" class="trips-mode-btn active" data-ocr-mode="current" id="tripsOcrModeCurrentBtn">全部加入本日</button>
+            <button type="button" class="trips-mode-btn" data-ocr-mode="by-day" id="tripsOcrModeByDayBtn">依天數分配</button>
+          </div>
+          <div id="tripsOcrHotelBar" class="trips-ocr-hotel-bar" hidden>
+            <div class="trips-ocr-hotel-head">
+              <strong id="tripsOcrHotelTitle">一鍵套用本次住宿</strong>
+              <span id="tripsOcrHotelApplied" class="trips-ocr-hotel-applied" hidden></span>
+            </div>
+            <div class="trips-input-row">
+              <input type="text" id="tripsOcrHotelInput" class="trips-input" placeholder="輸入飯店名稱或貼 Google 連結，套用至全部住宿列" />
+              <button type="button" class="app-btn app-btn-secondary app-btn-sm" id="tripsOcrHotelSearchBtn">搜尋</button>
+            </div>
+            <div id="tripsOcrHotelResults" class="trips-ocr-fix-results"></div>
+          </div>
+          <div id="tripsOcrPreviewList" class="trips-ocr-preview-list"></div>
+          <div class="trips-ocr-footer-actions">
+            <button type="button" class="app-btn app-btn-secondary" id="tripsOcrRescanBtn">重新選圖</button>
+            <button type="button" class="app-btn app-btn-primary" id="tripsOcrConfirmBtn" disabled>加入所選景點 (0)</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -3072,6 +4165,8 @@ window.installExpiryTrips = function (app) {
   }
 
   function closeSheet(id, fromDragY = 0) {
+    if (id === 'tripsOcrImportSheet' && (ocrImportState.stage === 'loading' || ocrImportState.submitting)) return;
+    if (id === 'tripsOcrImportSheet') resetOcrImportState();
     const el = document.getElementById(id);
     if (!el || !el.classList.contains('open')) return;
     const releaseOverlayOnce = () => {
@@ -3113,8 +4208,9 @@ window.installExpiryTrips = function (app) {
 
     function startDrag(clientX, clientY, timeStamp, target, kind, id) {
       if (!backdrop.classList.contains('open') || backdrop.classList.contains('is-closing')) return;
+      if (backdrop.id === 'tripsOcrImportSheet' && (ocrImportState.stage === 'loading' || ocrImportState.submitting)) return;
       if (target.closest(interactiveSel)) return;
-      const scrollArea = target.closest('.trips-drp-months');
+      const scrollArea = target.closest('.trips-drp-months, .trips-ocr-preview-list');
       if (scrollArea && scrollArea.scrollTop > 0) return;
       const onHandleOrHeader = !!target.closest('.trips-sheet-handle, .trips-sheet-header');
       const eligible = onHandleOrHeader || (scrollArea ? scrollArea.scrollTop <= 0 : sheet.scrollTop <= 0);
@@ -3231,10 +4327,20 @@ window.installExpiryTrips = function (app) {
     } else {
       pickOnMapMode = nextVal;
     }
+    if (pickOnMapMode && allDaysOverview) {
+      allDaysOverview = false;
+      overviewReqSeq++;
+      updateAllDaysOverviewUi();
+      computeRouteAndRender(false);
+    }
     document.getElementById('tripsPickMapBtn')?.classList.toggle('active', pickOnMapMode);
     const banner = document.getElementById('tripsPickBanner');
     if (banner) banner.hidden = !pickOnMapMode;
-    if (map) map.getContainer().style.cursor = pickOnMapMode ? 'crosshair' : '';
+    if (map) {
+      const cursor = pickOnMapMode ? 'crosshair' : '';
+      if (typeof map.setCursor === 'function') map.setCursor(cursor);
+      else map.getContainer().style.cursor = cursor;
+    }
   }
 
   function updateSubTabBadges(trip = getActiveTrip()) {
@@ -3324,6 +4430,9 @@ window.installExpiryTrips = function (app) {
     if (mapsGoogleConfigured === null) fetchMapsConfig();
     nearbyEventsState.selectedCity = '';
     nearbyEventsState.events = [];
+    allDaysOverview = false;
+    overviewReqSeq++;
+    updateAllDaysOverviewUi();
     clearEventPreviewOnMap();
     hideEventSnackbar();
     switchDetailSubTab('schedule', false);
@@ -3674,11 +4783,19 @@ window.installExpiryTrips = function (app) {
         pillsEl.querySelectorAll('[data-day-idx]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const nextIdx = Number(btn.dataset.dayIdx);
-            if (nextIdx === activeDayIndex) return;
+            const wasOverview = allDaysOverview;
+            if (nextIdx === activeDayIndex && !wasOverview) return;
             clearConfirmDelete();
-            pendingDayMotion = nextIdx > activeDayIndex ? 'is-day-next' : 'is-day-prev';
+            if (nextIdx !== activeDayIndex) {
+              pendingDayMotion = nextIdx > activeDayIndex ? 'is-day-next' : 'is-day-prev';
+            }
             activeDayIndex = nextIdx;
             activeStopId = null;
+            if (wasOverview) {
+              allDaysOverview = false;
+              overviewReqSeq++;
+              updateAllDaysOverviewUi();
+            }
             clearEventPreviewOnMap();
             renderDetailHeader();
             computeRouteAndRender(true);
@@ -3744,19 +4861,28 @@ window.installExpiryTrips = function (app) {
         : `
         <div class="trips-empty-box">
           <strong>${esc(day.label)}</strong> 還沒有安排景點。<br/>
-          可直接搜尋地點、貼上 Google 地圖連結，或點地圖「點地圖」標記！
-          <div><button type="button" class="trips-empty-cta" id="tripsEmptyAddBtn">＋ 搜尋並新增第一個景點</button></div>
+          可直接搜尋地點、貼上 Google 地圖連結、點地圖標記，或掃圖匯入行程！
+          <div class="trips-empty-cta-row">
+            <button type="button" class="trips-empty-cta" id="tripsEmptyAddBtn">＋ 搜尋並新增第一個景點</button>
+            <button type="button" class="app-btn app-btn-secondary app-btn-pill" id="tripsEmptyOcrBtn">掃圖匯入行程</button>
+          </div>
         </div>`;
       if (pendingDayMotion) {
         triggerTransientClass(wrap, pendingDayMotion, 240);
         pendingDayMotion = '';
       }
-      if (!ended) wrap.querySelector('#tripsEmptyAddBtn')?.addEventListener('click', () => openSearchSheet());
+      if (!ended) {
+        wrap.querySelector('#tripsEmptyAddBtn')?.addEventListener('click', () => openSearchSheet());
+        wrap.querySelector('#tripsEmptyOcrBtn')?.addEventListener('click', () => openOcrImportSheet());
+      }
       notifyLayoutHeight();
       return;
     }
 
     const mode = getDayTravelMode(trip, day);
+    const routedStops = day.stops.filter(hasStopCoords);
+    const routedIdxByStopId = new Map();
+    routedStops.forEach((s, rIdx) => routedIdxByStopId.set(s.id, rIdx));
     let cursor = parseHHMM(day.startTime);
     let html = '';
     const stopMotion = pendingStopMotion;
@@ -3770,9 +4896,10 @@ window.installExpiryTrips = function (app) {
       const endStr = formatHHMM(cursor + (stop.stayMin || 60));
       cursor += (stop.stayMin || 60);
       const motionCls = stopMotion && stopMotion[stop.id] ? stopMotion[stop.id] : '';
+      const located = hasStopCoords(stop);
 
       const stopTransitPref = normalizeTransitPref(stop.transitPref);
-      const transitPrefBadge = idx > 0 && mode === 'transit' && stopTransitPref
+      const transitPrefBadge = located && idx > 0 && mode === 'transit' && stopTransitPref
         ? `<span class="trips-stop-pref-badge" title="已自訂前往此景點的大眾運輸偏好">${esc(TRANSIT_PREF_LABELS[stopTransitPref])}</span>`
         : '';
 
@@ -3782,17 +4909,20 @@ window.installExpiryTrips = function (app) {
       const evBadgeHtml = isEventStop
         ? `<span class="trips-event-cat-pill">${esc(evCatLabel)}</span>${evTimeConflict ? `<span class="trips-event-warn-pill">時段不符</span>` : ''}`
         : '';
-      const stopSubtitleHtml = isEventStop
-        ? `${esc(stop.addr || `${stop.lat}, ${stop.lng}`)}${stop.event.hours ? ` · ${esc(stop.event.hours)}` : ''}`
-        : `${esc(stop.addr || `${stop.lat}, ${stop.lng}`)} · 停留 ${stop.stayMin || 60} 分`;
+      const unlocatedBadgeHtml = located ? '' : `<span class="trips-stop-unlocated-badge">待定地點</span>`;
+      const stopSubtitleHtml = !located
+        ? `尚未指定地點 · 停留 ${stop.stayMin || 60} 分`
+        : isEventStop
+          ? `${esc(stop.addr || `${stop.lat}, ${stop.lng}`)}${stop.event.hours ? ` · ${esc(stop.event.hours)}` : ''}`
+          : `${esc(stop.addr || `${stop.lat}, ${stop.lng}`)} · 停留 ${stop.stayMin || 60} 分`;
 
       html += `
-        <article class="trips-stop-card ${isEventStop ? 'is-event' : ''} ${stop.id === activeStopId ? 'active' : ''} ${motionCls}" data-stop-id="${esc(stop.id)}">
+        <article class="trips-stop-card ${isEventStop ? 'is-event' : ''} ${located ? '' : 'is-unlocated'} ${stop.id === activeStopId ? 'active' : ''} ${motionCls}" data-stop-id="${esc(stop.id)}">
           <div class="trips-stop-head">
             <div class="trips-stop-num">${idx + 1}</div>
             <div class="trips-stop-body">
               <div class="trips-stop-title-row">
-                <div class="trips-stop-name">${esc(stop.name)}${evBadgeHtml}${transitPrefBadge}</div>
+                <div class="trips-stop-name">${esc(stop.name)}${unlocatedBadgeHtml}${evBadgeHtml}${transitPrefBadge}</div>
                 <span class="trips-stop-time">${startStr}–${endStr}</span>
               </div>
               <div class="trips-stop-addr">${stopSubtitleHtml}</div>
@@ -3806,50 +4936,51 @@ window.installExpiryTrips = function (app) {
             </div>`}
             <div class="trips-stop-right-tools">
               ${isEventStop ? `<button type="button" class="trips-soft-btn is-event-detail" data-stop-act="event-detail" data-idx="${idx}" data-stop-id="${esc(stop.id)}">活動詳情</button>` : ''}
-              <a class="trips-soft-btn gmap" href="${buildSingleStopNavUrl(stop, mode, getNavAppPref() === 'apple' ? 'apple' : 'google')}" target="_blank" rel="noopener noreferrer" data-stop-nav="1" data-stop-id="${esc(stop.id)}">${isEventStop ? '導航 ↗' : '導航至景點 ↗'}</a>
+              ${located
+                ? `<a class="trips-soft-btn gmap" href="${buildSingleStopNavUrl(stop, mode, getNavAppPref() === 'apple' ? 'apple' : 'google')}" target="_blank" rel="noopener noreferrer" data-stop-nav="1" data-stop-id="${esc(stop.id)}">${isEventStop ? '導航 ↗' : '導航至景點 ↗'}</a>`
+                : (ended ? '' : `<button type="button" class="trips-soft-btn" data-stop-act="edit" data-idx="${idx}" data-stop-id="${esc(stop.id)}">指定地點</button>`)}
             </div>
           </div>
         </article>
       `;
 
-      if (idx < day.stops.length - 1 && currentRouteLegs[idx]) {
-        const leg = currentRouteLegs[idx];
+      const rIdx = routedIdxByStopId.get(stop.id);
+      if (rIdx !== undefined && rIdx < routedStops.length - 1 && currentRouteLegs[rIdx]) {
+        const leg = currentRouteLegs[rIdx];
         cursor += leg.durationMin || 0;
-        const icon = mode === 'transit' ? '🚇' : mode === 'foot' ? '🚶' : '🚗';
         let stepsHtml = '';
         if (mode === 'transit' && Array.isArray(leg.steps) && leg.steps.length) {
           const compactSteps = summarizeTransitStepsForDisplay(leg.steps);
           stepsHtml = compactSteps.map((item) => {
             const indicesKey = (item.stepIndices || []).join(',');
-            const isStepFocused = Boolean(activeStepRef && activeStepRef.legIdx === idx && activeStepRef.indicesKey === indicesKey);
-            const isStepDimmed = Boolean(activeStepRef && activeStepRef.legIdx === idx && activeStepRef.indicesKey !== indicesKey);
+            const isStepFocused = Boolean(activeStepRef && activeStepRef.legIdx === rIdx && activeStepRef.indicesKey === indicesKey);
+            const isStepDimmed = Boolean(activeStepRef && activeStepRef.legIdx === rIdx && activeStepRef.indicesKey !== indicesKey);
             if (item.kind === 'transit') {
               const st = item.step;
               const bg = pickTransitStepColor(st, '#2b6cb0');
               const ink = pickContrastInk(bg);
               const zhLine = localizeTransitLineName(st.lineName);
               const stopsText = st.departureStop && st.arrivalStop ? ` ${st.departureStop}→${st.arrivalStop}` : (st.stopCount ? ` ${st.stopCount}站` : '');
-              return `<span role="button" tabindex="0" class="trips-transit-chip ${isStepFocused ? 'is-step-focused' : ''} ${isStepDimmed ? 'is-step-dimmed' : ''}" data-leg-idx="${idx}" data-step-indices="${indicesKey}" title="點擊僅顯示此段路線" style="background:${bg};color:${ink};-webkit-text-fill-color:${ink};">${esc(zhLine)}${esc(stopsText)}</span>`;
+              return `<span role="button" tabindex="0" class="trips-transit-chip ${isStepFocused ? 'is-step-focused' : ''} ${isStepDimmed ? 'is-step-dimmed' : ''}" data-leg-idx="${rIdx}" data-step-indices="${indicesKey}" title="點擊僅顯示此段路線" style="background:${bg};color:${ink};-webkit-text-fill-color:${ink};">${esc(zhLine)}${esc(stopsText)}</span>`;
             }
-            return `<span role="button" tabindex="0" class="trips-walk-chip ${isStepFocused ? 'is-step-focused' : ''} ${isStepDimmed ? 'is-step-dimmed' : ''}" data-leg-idx="${idx}" data-step-indices="${indicesKey}" title="點擊僅顯示此段步行路線">步行 ${item.durationMin}分</span>`;
+            return `<span role="button" tabindex="0" class="trips-walk-chip ${isStepFocused ? 'is-step-focused' : ''} ${isStepDimmed ? 'is-step-dimmed' : ''}" data-leg-idx="${rIdx}" data-step-indices="${indicesKey}" title="點擊僅顯示此段步行路線">步行 ${item.durationMin}分</span>`;
           }).join('<span aria-hidden="true">›</span>');
         } else if (leg.summary) {
           stepsHtml = `<span>${esc(leg.summary)}</span>`;
         }
-        const nextStopPref = normalizeTransitPref(day.stops[idx + 1]?.transitPref);
+        const nextStopPref = normalizeTransitPref(routedStops[rIdx + 1]?.transitPref);
         const legPrefBadge = mode === 'transit' && nextStopPref
           ? `<span class="trips-stop-pref-badge is-leg">${esc(TRANSIT_PREF_LABELS[nextStopPref])}偏好</span>`
           : '';
         html += `
-          <div class="trips-leg-row ${activeLegIdx === idx ? 'active' : ''}" data-leg-idx="${idx}" role="button" tabindex="0" title="點擊在地圖聚焦此路段">
+          <div class="trips-leg-row ${activeLegIdx === rIdx ? 'active' : ''}" data-leg-idx="${rIdx}" role="button" tabindex="0" title="點擊在地圖聚焦此路段">
             <div class="trips-leg-main">
               <span>預估 ${leg.durationMin} 分鐘${leg.distanceKm ? `（${leg.distanceKm} km）` : ''}</span>${legPrefBadge}
             </div>
             ${stepsHtml ? `<div class="trips-leg-steps">${stepsHtml}</div>` : ''}
           </div>
         `;
-      } else if (idx < day.stops.length - 1 && isRouteLoading) {
-        const icon = mode === 'transit' ? '🚇' : mode === 'foot' ? '🚶' : '🚗';
+      } else if (rIdx !== undefined && rIdx < routedStops.length - 1 && isRouteLoading) {
         html += `
           <div class="trips-leg-row is-loading">
             <div class="trips-leg-main"><span>計算路線中…</span></div>
@@ -3858,14 +4989,19 @@ window.installExpiryTrips = function (app) {
       }
     });
 
-    if (!ended) html += `<button type="button" class="trips-add-next-btn" id="tripsAddNextStopBtn">＋ 新增下一站</button>`;
+    if (!ended) {
+      html += `<div class="trips-add-next-row"><button type="button" class="trips-add-next-btn" id="tripsAddNextStopBtn">＋ 新增下一站</button><button type="button" class="app-btn app-btn-secondary trips-ocr-next-btn" id="tripsOcrNextStopBtn">掃圖匯入</button></div>`;
+    }
     wrap.innerHTML = html;
     if (pendingDayMotion) {
       triggerTransientClass(wrap, pendingDayMotion, 240);
       pendingDayMotion = '';
     }
 
-    if (!ended) document.getElementById('tripsAddNextStopBtn')?.addEventListener('click', () => openSearchSheet());
+    if (!ended) {
+      document.getElementById('tripsAddNextStopBtn')?.addEventListener('click', () => openSearchSheet());
+      document.getElementById('tripsOcrNextStopBtn')?.addEventListener('click', () => openOcrImportSheet());
+    }
 
     const syncLegAndChipSelection = () => {
       wrap.querySelectorAll('.trips-leg-row[data-leg-idx]').forEach((el) => {
@@ -3898,7 +5034,7 @@ window.installExpiryTrips = function (app) {
         }
         syncLegAndChipSelection();
         drawRouteLegsOnMap(currentRouteLegs, day.stops, mode);
-        if (activeStepRef && map && window.L) {
+        if (activeStepRef && map && activeMapLib) {
           const pts = [];
           for (const sIdx of stepIndices) {
             const st = currentRouteLegs[lIdx]?.steps?.[sIdx];
@@ -3908,7 +5044,7 @@ window.installExpiryTrips = function (app) {
             pts.push(...sp);
           }
           if (pts.length >= 2) {
-            try { map.fitBounds(window.L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); } catch {}
+            try { map.fitBounds(activeMapLib.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); } catch {}
           }
         }
       };
@@ -3926,7 +5062,7 @@ window.installExpiryTrips = function (app) {
         activeLegIdx = activeLegIdx === idx ? -1 : idx;
         syncLegAndChipSelection();
         drawRouteLegsOnMap(currentRouteLegs, day.stops, mode);
-        if (activeLegIdx >= 0 && map && window.L) {
+        if (activeLegIdx >= 0 && map && activeMapLib) {
           const leg = currentRouteLegs[activeLegIdx];
           const pts = [];
           if (mode === 'transit' && Array.isArray(leg?.steps)) {
@@ -3939,11 +5075,11 @@ window.installExpiryTrips = function (app) {
           } else if (Array.isArray(leg?.coords) && leg.coords.length >= 2) {
             pts.push(...leg.coords);
           }
-          if (pts.length < 2 && day.stops[activeLegIdx] && day.stops[activeLegIdx + 1]) {
-            pts.push([day.stops[activeLegIdx].lat, day.stops[activeLegIdx].lng], [day.stops[activeLegIdx + 1].lat, day.stops[activeLegIdx + 1].lng]);
+          if (pts.length < 2 && routedStops[activeLegIdx] && routedStops[activeLegIdx + 1]) {
+            pts.push([routedStops[activeLegIdx].lat, routedStops[activeLegIdx].lng], [routedStops[activeLegIdx + 1].lat, routedStops[activeLegIdx + 1].lng]);
           }
           if (pts.length >= 2) {
-            try { map.fitBounds(window.L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); } catch {}
+            try { map.fitBounds(activeMapLib.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); } catch {}
           }
         }
       };
@@ -3985,7 +5121,7 @@ window.installExpiryTrips = function (app) {
         activeStopId = sid;
         renderTimeline();
         snapStopCardBelowMap(sid);
-        if (map && Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lng))) {
+        if (map && hasStopCoords(stop)) {
           mapMarkers.forEach((m) => {
             m.getElement()?.querySelector('.trips-num-marker')?.classList.toggle('active', m._tripStopId === sid);
           });
@@ -4352,6 +5488,18 @@ window.installExpiryTrips = function (app) {
     { name: '台東', match: /台東|臺東/, lat: 22.7583, lng: 121.1444 }
   ];
 
+  const JP_CITY_PRESETS = [
+    { name: '東京', match: /東京|新宿|澀谷|渋谷|淺草|上野|台場|銀座|秋葉原/, lat: 35.6301, lng: 139.7945 },
+    { name: '大阪', match: /大阪|難波|心齋橋|梅田|天王寺/, lat: 34.6937, lng: 135.5023 },
+    { name: '京都', match: /京都|嵐山|祇園|宇治/, lat: 35.0116, lng: 135.7681 },
+    { name: '福岡', match: /福岡|博多|天神/, lat: 33.5902, lng: 130.4017 },
+    { name: '名古屋', match: /名古屋|愛知/, lat: 35.1815, lng: 136.9066 },
+    { name: '橫濱', match: /橫濱|横浜/, lat: 35.4437, lng: 139.6380 },
+    { name: '沖繩', match: /沖繩|沖縄|那霸|那覇/, lat: 26.2124, lng: 127.6809 },
+    { name: '札幌', match: /札幌|北海道/, lat: 43.0618, lng: 141.3545 }
+  ];
+  const ALL_CITY_PRESETS = [...TW_CITY_PRESETS, ...JP_CITY_PRESETS];
+
   let showEventPins = false;
 
   function setShowEventPins(next) {
@@ -4370,6 +5518,93 @@ window.installExpiryTrips = function (app) {
   const nearbyEventsCache = new Map(); // key -> { ts, data }
   const NEARBY_CACHE_TTL_MS = 30 * 60 * 1000;
   let nearbyFetchSeq = 0;
+
+  const EVENT_TR_CACHE_KEY = 'lifespan_trips_event_tr_v1';
+  const eventTranslationCache = new Map(); // evId -> { title, venue, addr, price }
+  const eventShowTranslated = new Set(); // evId currently displaying zh-TW
+  const eventTranslatingIds = new Set(); // evId in-flight
+  try {
+    const savedTr = JSON.parse(localStorage.getItem(EVENT_TR_CACHE_KEY) || '{}');
+    if (savedTr && typeof savedTr === 'object') {
+      for (const [k, v] of Object.entries(savedTr)) {
+        if (v && typeof v.title === 'string') eventTranslationCache.set(k, v);
+      }
+    }
+  } catch {}
+
+  function persistEventTranslationCache() {
+    try {
+      const entries = [...eventTranslationCache.entries()].slice(-120);
+      localStorage.setItem(EVENT_TR_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    } catch {}
+  }
+
+  function isTranslatableEvent(ev) {
+    if (!ev) return false;
+    if (String(ev.id || '').startsWith('jp-') || nearbyEventsState.region === 'jp') return true;
+    return /[\u3040-\u30ff]/.test(`${ev.title || ''} ${ev.venue || ''} ${ev.addr || ''}`);
+  }
+
+  function getDisplayEventFields(ev) {
+    if (!ev) return { title: '', venue: '', addr: '', price: '' };
+    const tr = eventShowTranslated.has(ev.id) ? eventTranslationCache.get(ev.id) : null;
+    return {
+      title: tr?.title || ev.title || '',
+      venue: tr?.venue || ev.venue || '',
+      addr: tr?.addr || ev.addr || '',
+      price: tr?.price || ev.price || ''
+    };
+  }
+
+  async function toggleEventTranslation(ev) {
+    if (!ev || !ev.id || eventTranslatingIds.has(ev.id)) return;
+    if (eventShowTranslated.has(ev.id)) {
+      eventShowTranslated.delete(ev.id);
+      renderEventsPanel();
+      return;
+    }
+    if (eventTranslationCache.has(ev.id)) {
+      eventShowTranslated.add(ev.id);
+      renderEventsPanel();
+      return;
+    }
+    if (!navigator.onLine) {
+      app.toast('目前離線，無法翻譯活動內容');
+      return;
+    }
+    eventTranslatingIds.add(ev.id);
+    renderEventsPanel();
+    try {
+      const res = await fetch(`${OFFICIAL_ENDPOINT}/api/events/translate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: ev.title || '',
+          venue: ev.venue || '',
+          addr: ev.addr || '',
+          price: ev.price || ''
+        }),
+        signal: AbortSignal.timeout(12000)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.title) {
+        throw new Error(data.message || '翻譯暫時無法使用，請稍後再試');
+      }
+      eventTranslationCache.set(ev.id, {
+        title: data.title,
+        venue: data.venue || ev.venue || '',
+        addr: data.addr || ev.addr || '',
+        price: data.price || ev.price || ''
+      });
+      persistEventTranslationCache();
+      eventShowTranslated.add(ev.id);
+    } catch (err) {
+      app.toast(err?.message || '翻譯暫時無法使用，請稍後再試');
+    } finally {
+      eventTranslatingIds.delete(ev.id);
+      renderEventsPanel();
+    }
+  }
 
   const EVENT_PIN_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M8 2.5v3M16 2.5v3M3 9.5h18"/><circle cx="12" cy="14.8" r="1.6" fill="currentColor" stroke="none"/></svg>`;
 
@@ -4429,7 +5664,7 @@ window.installExpiryTrips = function (app) {
 
   function detectCityFromTitle(title) {
     const t = String(title || '');
-    for (const c of TW_CITY_PRESETS) {
+    for (const c of ALL_CITY_PRESETS) {
       if (c.match.test(t)) return c;
     }
     return null;
@@ -4454,7 +5689,7 @@ window.installExpiryTrips = function (app) {
       };
     }
     if (nearbyEventsState.selectedCity) {
-      const picked = TW_CITY_PRESETS.find((c) => c.name === nearbyEventsState.selectedCity);
+      const picked = ALL_CITY_PRESETS.find((c) => c.name === nearbyEventsState.selectedCity);
       if (picked) {
         return { mode: 'city', modeHint: `目前瀏覽「${picked.name}」周邊同期活動`, points: [{ lat: picked.lat, lng: picked.lng }] };
       }
@@ -4544,13 +5779,20 @@ window.installExpiryTrips = function (app) {
     try {
       const clusters = pickClusterPoints(anchor.points, 3);
       const results = await Promise.all(
-        clusters.map((pt) => fetchNearbyEventsPoint(pt.lat, pt.lng, win.date, win.dateEnd, nearbyEventsState.radiusKm, { force }))
+        clusters.map((pt) => {
+          const reqRadius = isInJapanBounds(Number(pt.lat), Number(pt.lng))
+            ? Math.max(15, nearbyEventsState.radiusKm)
+            : nearbyEventsState.radiusKm;
+          return fetchNearbyEventsPoint(pt.lat, pt.lng, win.date, win.dateEnd, reqRadius, { force });
+        })
       );
       if (reqId !== nearbyFetchSeq) return;
 
       const dedup = new Map();
       let outsideTw = true;
+      let hasJp = false;
       for (const r of results) {
+        if (r.region === 'jp') hasJp = true;
         if (r.region !== 'outside_tw') outsideTw = false;
         for (const ev of r.events || []) {
           const dedupKey = ev.id && Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lng))
@@ -4560,7 +5802,7 @@ window.installExpiryTrips = function (app) {
         }
       }
 
-      nearbyEventsState.region = outsideTw ? 'outside_tw' : 'tw';
+      nearbyEventsState.region = hasJp ? 'jp' : (outsideTw ? 'outside_tw' : 'tw');
       nearbyEventsState.events = [...dedup.values()];
       nearbyEventsState.loading = false;
       updateEventsSubTabBadge();
@@ -4580,7 +5822,7 @@ window.installExpiryTrips = function (app) {
     const day = getActiveDay();
     if (!trip || !day || !stop) return;
     if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
-    if (stop.lat < 21.5 || stop.lat > 26.5 || stop.lng < 118.0 || stop.lng > 122.5) return;
+    if (!isInTaiwanBounds(stop.lat, stop.lng) && !isInJapanBounds(stop.lat, stop.lng)) return;
 
     const win = getActiveDayDateWindow(trip, activeDayIndex);
     try {
@@ -4645,11 +5887,11 @@ window.installExpiryTrips = function (app) {
       try { map?.removeLayer(layer); } catch {}
     }
     eventPreviewLayers = [];
-    if (!map || !window.L || !ev) return;
+    if (!map || !activeMapLib || !ev) return;
     const lat = Number(ev.lat);
     const lng = Number(ev.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    const halo = window.L.circleMarker([lat, lng], {
+    const halo = activeMapLib.circleMarker([lat, lng], {
       radius: 17,
       color: '#c2590e',
       weight: 2,
@@ -4660,26 +5902,50 @@ window.installExpiryTrips = function (app) {
     eventPreviewLayers.push(halo);
   }
 
+  function formatEventDateSpan(startDate, endDate) {
+    const s = String(startDate || '').trim();
+    const e = String(endDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+    const fmt = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+    if (!e || e === s || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return fmt(s);
+    return `${fmt(s)}–${fmt(e)}`;
+  }
+
   function renderEventMarkersOnMap() {
-    if (!map || !window.L) return;
+    if (!map || !activeMapLib) return;
     for (const m of eventMapMarkers) { try { map.removeLayer(m); } catch {} }
     eventMapMarkers = [];
     if (!showEventPins) return;
 
     const day = getActiveDay();
     const unadded = nearbyEventsState.events.filter((ev) => !isEventAddedInDay(ev.id, day));
+    // 同座標多場活動（例如同一展館或公園同日多檔展覽）微幅環狀錯開約 22m，避免全部疊在同一根圖釘下點不到
+    const coordSeen = new Map();
     for (const ev of unadded.slice(0, 28)) {
       if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lng)) continue;
+      const baseKey = `${Number(ev.lat).toFixed(4)},${Number(ev.lng).toFixed(4)}`;
+      const dupIdx = coordSeen.get(baseKey) || 0;
+      coordSeen.set(baseKey, dupIdx + 1);
+      let pinLat = Number(ev.lat);
+      let pinLng = Number(ev.lng);
+      if (dupIdx > 0) {
+        const angle = (dupIdx * 2.39996); // 黃金角螺旋展開
+        const radiusDeg = 0.00022 * Math.sqrt(dupIdx);
+        pinLat += Math.sin(angle) * radiusDeg;
+        pinLng += Math.cos(angle) * radiusDeg;
+      }
       const isFocused = nearbyEventsState.previewEventId === ev.id;
-      const icon = window.L.divIcon({
+      const icon = activeMapLib.divIcon({
         className: '',
         html: `<div class="trips-event-map-pin ${isFocused ? 'is-focused' : ''}">${EVENT_PIN_ICON_SVG}</div>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14]
       });
-      const marker = window.L.marker([ev.lat, ev.lng], { icon, zIndexOffset: isFocused ? 420 : 180 }).addTo(map);
+      const marker = activeMapLib.marker([pinLat, pinLng], { icon, zIndexOffset: isFocused ? 420 : 180 }).addTo(map);
       marker._eventId = ev.id;
-      marker.bindPopup(`<strong>${esc(ev.title)}</strong>`);
+      const dateStr = formatEventDateSpan(ev.startDate, ev.endDate);
+      const subLine = [dateStr, ev.venue || ev.addr].filter(Boolean).join(' · ');
+      marker.bindPopup(`<strong>${esc(ev.title)}</strong>${subLine ? `<br><small>${esc(subLine)}</small>` : ''}`);
       marker.on('click', () => {
         nearbyEventsState.previewEventId = ev.id;
         eventMapMarkers.forEach((m) => {
@@ -4718,7 +5984,7 @@ window.installExpiryTrips = function (app) {
   }
 
   function previewEventOnMap(ev, opts = {}) {
-    if (!map || !window.L || !ev) return;
+    if (!map || !activeMapLib || !ev) return;
     try { map.closePopup(); } catch {}
     nearbyEventsState.previewEventId = ev.id;
     const wasHidden = !showEventPins;
@@ -4773,15 +6039,16 @@ window.installExpiryTrips = function (app) {
   function openEventDetailSheet(stopOrEvent) {
     const isStop = Boolean(stopOrEvent?.event);
     const ev = isStop ? stopOrEvent.event : stopOrEvent;
-    const title = isStop ? stopOrEvent.name : ev.title;
-    const addr = isStop ? stopOrEvent.addr : (ev.addr || ev.venue);
-    const venue = isStop ? '' : ev.venue;
+    const disp = isStop ? null : getDisplayEventFields(ev);
+    const title = isStop ? stopOrEvent.name : disp.title;
+    const addr = isStop ? stopOrEvent.addr : (disp.addr || disp.venue);
+    const venue = isStop ? '' : disp.venue;
     const catLabel = ev.categoryLabel || '活動';
     const dateRange = ev.startDate && ev.endDate
       ? (ev.startDate === ev.endDate ? ev.startDate : `${ev.startDate} 至 ${ev.endDate}`)
       : '依官方公告';
     const hoursText = ev.hours || '依官方公告';
-    const priceText = ev.price || '依官方公告';
+    const priceText = (isStop ? ev.price : disp.price) || '依官方公告';
     const sourceText = ev.source || '文化部藝文活動';
     const hasOfficialUrl = Boolean(ev.sourceUrl && /^https?:\/\//i.test(ev.sourceUrl));
     const linkUrl = hasOfficialUrl ? ev.sourceUrl : buildEventSearchFallbackUrl(title, venue || addr);
@@ -4967,7 +6234,7 @@ window.installExpiryTrips = function (app) {
           <div class="trips-events-empty-title">選擇地區探索同期活動</div>
           <p class="trips-events-empty-desc">本日尚未安排景點，可先選擇縣市或使用目前位置瀏覽活動，再直接加入成為第 1 站。</p>
           <div class="trips-events-city-grid">
-            ${TW_CITY_PRESETS.map((c) => `<button type="button" class="trips-soft-btn" data-ev-city="${esc(c.name)}">${esc(c.name)}</button>`).join('')}
+            ${ALL_CITY_PRESETS.map((c) => `<button type="button" class="trips-soft-btn" data-ev-city="${esc(c.name)}">${esc(c.name)}</button>`).join('')}
           </div>
           <button type="button" class="trips-btn-primary trips-events-gps-btn" id="tripsEventsUseGpsBtn">使用目前位置查詢</button>
         </div>
@@ -5020,9 +6287,11 @@ window.installExpiryTrips = function (app) {
     } else if (nearbyEventsState.error) {
       bodyContent = `<div class="trips-hint warn">${esc(nearbyEventsState.error)} <button type="button" class="trips-soft-btn" id="tripsEventsRetryBtn">重試</button></div>`;
     } else if (nearbyEventsState.region === 'outside_tw') {
-      bodyContent = `<div class="trips-hint">目前免費藝文活動資料僅涵蓋台灣地區。</div>`;
+      bodyContent = `<div class="trips-hint">目前免費藝文活動資料涵蓋台灣與日本主要城市（BODIK／東京開放資料）。</div>`;
     } else if (!filtered.length) {
-      bodyContent = `<div class="trips-hint">此條件下查無當日進行中活動，可嘗試放寬搜尋距離或切換類別。</div>`;
+      bodyContent = nearbyEventsState.region === 'jp'
+        ? `<div class="trips-hint">此日期與地點查無日本開放資料活動（目前以大阪、東京台場、名古屋等有更新 Open Data 的區域為主）。</div>`
+        : `<div class="trips-hint">此條件下查無當日進行中活動，可嘗試放寬搜尋距離或切換類別。</div>`;
     } else {
       bodyContent = sortedGroups.map((g) => `
         <div class="trips-events-group">
@@ -5033,19 +6302,33 @@ window.installExpiryTrips = function (app) {
           ${g.items.map((ev) => {
             const added = isEventAddedInDay(ev.id, day);
             const isPrev = nearbyEventsState.previewEventId === ev.id;
+            const dateSpan = formatEventDateSpan(ev.startDate, ev.endDate);
+            const disp = getDisplayEventFields(ev);
+            const canTranslate = isTranslatableEvent(ev);
+            const isTranslated = eventShowTranslated.has(ev.id);
+            const isTranslating = eventTranslatingIds.has(ev.id);
+            const placeText = disp.venue && disp.addr && !disp.venue.includes(disp.addr) && !disp.addr.includes(disp.venue)
+              ? `${disp.venue}（${disp.addr}）`
+              : (disp.venue || disp.addr || '');
+            const distText = Number.isFinite(ev.rel?.distKm) && ev.rel.distKm > 0 ? `約 ${ev.rel.distKm.toFixed(1)} km` : '';
+            const metaLine = [placeText, ev.hours, distText].filter(Boolean).join(' · ');
             return `
               <article class="trips-stop-card trips-event-browse-card ${isPrev ? 'is-event active' : ''}" data-ev-browse="${esc(ev.id)}">
                 <div class="trips-event-browse-top">
                   <div class="trips-event-browse-tags">
                     <span class="trips-event-cat-pill">${esc(ev.categoryLabel || '活動')}</span>
-                    <span class="trips-event-price-text">${esc(ev.price || '依官方公告')}</span>
+                    ${dateSpan ? `<span class="trips-event-price-text">${esc(dateSpan)}</span>` : ''}
+                    <span class="trips-event-price-text">${esc(disp.price || '依官方公告')}</span>
                   </div>
                 </div>
-                <div class="trips-stop-name">${esc(ev.title)}</div>
-                <div class="trips-stop-addr">${esc(ev.venue || ev.addr)}${ev.hours ? ` · ${esc(ev.hours)}` : ''}</div>
+                <div class="trips-stop-name">${esc(disp.title)}</div>
+                <div class="trips-stop-addr">${esc(metaLine)}</div>
                 <div class="trips-stop-footer">
                   <div class="trips-stop-tools">
                     <button type="button" class="trips-soft-btn" data-ev-act="detail" data-ev-id="${esc(ev.id)}">活動詳情</button>
+                    ${canTranslate
+                      ? `<button type="button" class="trips-soft-btn ${isTranslated ? 'is-selected' : ''} ${isTranslating ? 'is-loading' : ''}" data-ev-act="translate" data-ev-id="${esc(ev.id)}" ${isTranslating ? 'disabled' : ''}>${isTranslating ? '翻譯中…' : (isTranslated ? '原文' : '翻譯')}</button>`
+                      : ''}
                   </div>
                   ${added
                     ? `<span class="trips-event-added-pill">已在行程中</span>`
@@ -5107,6 +6390,8 @@ window.installExpiryTrips = function (app) {
           renderEventsPanel();
         } else if (act === 'detail') {
           openEventDetailSheet(ev);
+        } else if (act === 'translate') {
+          toggleEventTranslation(ev);
         } else if (act === 'add') {
           previewEventOnMap(ev);
           openAddEventSheet(ev);
@@ -5117,7 +6402,11 @@ window.installExpiryTrips = function (app) {
     notifyLayoutHeight();
   }
 
+  document.getElementById('tripsAllDaysBtn')?.addEventListener('click', () => {
+    setAllDaysOverview(!allDaysOverview);
+  });
   document.getElementById('tripsEventPinsBtn')?.addEventListener('click', () => {
+    if (allDaysOverview) setAllDaysOverview(false);
     setShowEventPins(!showEventPins);
   });
 
@@ -5656,6 +6945,810 @@ window.installExpiryTrips = function (app) {
     if (prefill) runSearchInSheet();
     else setTimeout(() => input?.focus(), 120);
   }
+
+  // =========================================================================
+  // 掃圖辨識並預覽匯入行程
+  // =========================================================================
+  const OCR_CONSENT_KEY = 'expiry_cloud_photo_consent_openai_v2';
+  const ocrImportState = {
+    stage: 'pick',
+    sessionId: 0,
+    controller: null,
+    thumbUrl: '',
+    regionHint: '',
+    mode: 'current',
+    daysCount: 1,
+    items: [],
+    resolvingCount: 0,
+    activeFixId: '',
+    fixReqSeq: 0,
+    fixResults: [],
+    fixSearching: false,
+    fixMessage: '',
+    hotelReqSeq: 0,
+    hotelAppliedName: '',
+    submitting: false
+  };
+
+  function revokeOcrThumb() {
+    if (ocrImportState.thumbUrl) {
+      try { URL.revokeObjectURL(ocrImportState.thumbUrl); } catch {}
+      ocrImportState.thumbUrl = '';
+    }
+    const img = document.getElementById('tripsOcrThumb');
+    if (img) {
+      img.hidden = true;
+      img.removeAttribute('src');
+    }
+  }
+
+  function resetOcrImportState() {
+    ocrImportState.sessionId++;
+    if (ocrImportState.controller) {
+      try { ocrImportState.controller.abort(); } catch {}
+      ocrImportState.controller = null;
+    }
+    revokeOcrThumb();
+    ocrImportState.stage = 'pick';
+    ocrImportState.regionHint = '';
+    ocrImportState.mode = 'current';
+    ocrImportState.daysCount = 1;
+    ocrImportState.items = [];
+    ocrImportState.resolvingCount = 0;
+    ocrImportState.activeFixId = '';
+    ocrImportState.fixReqSeq++;
+    ocrImportState.fixResults = [];
+    ocrImportState.fixSearching = false;
+    ocrImportState.fixMessage = '';
+    ocrImportState.hotelReqSeq++;
+    ocrImportState.hotelAppliedName = '';
+    ocrImportState.submitting = false;
+    const hotelIn = document.getElementById('tripsOcrHotelInput');
+    const hotelRes = document.getElementById('tripsOcrHotelResults');
+    if (hotelIn) hotelIn.value = '';
+    if (hotelRes) hotelRes.innerHTML = '';
+    const camIn = document.getElementById('tripsOcrCameraInput');
+    const albIn = document.getElementById('tripsOcrAlbumInput');
+    if (camIn) camIn.value = '';
+    if (albIn) albIn.value = '';
+  }
+
+  function syncOcrConsentUi() {
+    const box = document.getElementById('tripsOcrConsentBox');
+    if (!box) return;
+    let accepted = false;
+    try { accepted = localStorage.getItem(OCR_CONSENT_KEY) === 'yes'; } catch {}
+    box.hidden = accepted;
+  }
+
+  function setOcrStage(stage) {
+    ocrImportState.stage = stage;
+    const pickEl = document.getElementById('tripsOcrPickStage');
+    const loadEl = document.getElementById('tripsOcrLoadingStage');
+    const prevEl = document.getElementById('tripsOcrPreviewStage');
+    if (pickEl) pickEl.hidden = stage !== 'pick';
+    if (loadEl) loadEl.hidden = stage !== 'loading';
+    if (prevEl) prevEl.hidden = stage !== 'preview';
+    const closeBtn = document.getElementById('tripsOcrCloseBtn');
+    if (closeBtn) closeBtn.disabled = stage === 'loading' || ocrImportState.submitting;
+    syncOcrConsentUi();
+  }
+
+  function openOcrImportSheet() {
+    if (viewMode !== 'detail') {
+      if (!store.trips.length) { openTripFormSheet(''); return; }
+      openTripDetail(getActiveTrip().localId);
+    }
+    if (isTripEnded(getActiveTrip())) {
+      app.toast('已結束的旅程無法編輯，可複製為新行程');
+      return;
+    }
+    resetOcrImportState();
+    setOcrStage('pick');
+    openSheet('tripsOcrImportSheet');
+  }
+
+  function closeOcrImportSheet() {
+    closeSheet('tripsOcrImportSheet');
+  }
+
+  async function compressImageFileToJpeg(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('無法讀取這張圖片，請重新選擇'));
+        el.src = url;
+      });
+      const renderBlob = (maxPixels, maxSide, quality) => {
+        const w = img.naturalWidth || img.width || 1;
+        const h = img.naturalHeight || img.height || 1;
+        const pixelScale = (w * h) > maxPixels ? Math.sqrt(maxPixels / (w * h)) : 1;
+        const sideScale = Math.max(w, h) > maxSide ? (maxSide / Math.max(w, h)) : 1;
+        const scale = Math.min(1, pixelScale, sideScale);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return Promise.resolve(null);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
+      };
+      // 依總像素上限壓縮而非壓死長邊，保留手機截圖與長截圖的文字清晰度
+      let blob = await renderBlob(2600000, 4096, 0.9);
+      if (blob && blob.size > 2 * 1024 * 1024) {
+        blob = await renderBlob(2200000, 3600, 0.82);
+      }
+      if (blob && blob.size > 2 * 1024 * 1024) {
+        blob = await renderBlob(1600000, 3000, 0.74);
+      }
+      if (!blob || blob.size > 2 * 1024 * 1024) {
+        throw new Error('圖片過大，請裁切單頁行程截圖後再試');
+      }
+      return blob;
+    } finally {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+  }
+
+  function normalizeStopCompareKey(name) {
+    return String(name || '').trim().toLowerCase().replace(/[\s\-_・·()（）【】[\]]+/g, '');
+  }
+
+  function collectExistingStopNames(trip) {
+    const set = new Set();
+    if (!trip?.data?.days) return set;
+    for (const d of trip.data.days) {
+      for (const s of (d.stops || [])) {
+        const k = normalizeStopCompareKey(s.name);
+        if (k) set.add(k);
+      }
+    }
+    return set;
+  }
+
+  function updateOcrSummaryAndConfirm() {
+    const summaryEl = document.getElementById('tripsOcrSummaryText');
+    const regionEl = document.getElementById('tripsOcrRegionPill');
+    const confirmBtn = document.getElementById('tripsOcrConfirmBtn');
+    const modeSeg = document.getElementById('tripsOcrModeSeg');
+    const modeCurBtn = document.getElementById('tripsOcrModeCurrentBtn');
+    const modeByDayBtn = document.getElementById('tripsOcrModeByDayBtn');
+
+    const total = ocrImportState.items.length;
+    const located = ocrImportState.items.filter((it) => it.status === 'located').length;
+    const pending = ocrImportState.items.filter((it) => it.status === 'pending').length;
+    const selected = ocrImportState.items.filter((it) => it.checked && it.status !== 'resolving').length;
+    const resolving = ocrImportState.items.filter((it) => it.status === 'resolving').length;
+    const lodgingCount = ocrImportState.items.filter((it) => it.isLodging).length;
+
+    if (summaryEl) {
+      if (resolving > 0) {
+        summaryEl.textContent = `正在定位景點（${total - resolving} / ${total}）…`;
+      } else {
+        const unlocated = total - located - pending;
+        const parts = [`已定位 ${located}`];
+        if (pending > 0) parts.push(`待定地點 ${pending}`);
+        if (unlocated > 0) parts.push(`未定位 ${unlocated}`);
+        summaryEl.textContent = `共 ${total} 項（${parts.join('、')}）`;
+      }
+    }
+    const hotelBar = document.getElementById('tripsOcrHotelBar');
+    if (hotelBar) {
+      hotelBar.hidden = lodgingCount === 0;
+      const hotelTitle = document.getElementById('tripsOcrHotelTitle');
+      if (hotelTitle) hotelTitle.textContent = `偵測到 ${lodgingCount} 筆住宿行程，可一鍵套用飯店`;
+      const hotelApplied = document.getElementById('tripsOcrHotelApplied');
+      if (hotelApplied) {
+        if (ocrImportState.hotelAppliedName) {
+          hotelApplied.textContent = `已套用：${ocrImportState.hotelAppliedName}`;
+          hotelApplied.hidden = false;
+        } else {
+          hotelApplied.hidden = true;
+        }
+      }
+    }
+    if (regionEl) {
+      if (ocrImportState.regionHint) {
+        regionEl.textContent = `地區：${ocrImportState.regionHint}`;
+        regionEl.hidden = false;
+      } else {
+        regionEl.hidden = true;
+      }
+    }
+    if (modeSeg) {
+      const multiDay = ocrImportState.daysCount > 1;
+      modeSeg.hidden = !multiDay;
+      if (modeCurBtn) {
+        const curDayLabel = getActiveDay()?.label || `Day ${activeDayIndex + 1}`;
+        modeCurBtn.textContent = `全部加入 ${curDayLabel}`;
+        modeCurBtn.classList.toggle('active', ocrImportState.mode === 'current');
+      }
+      if (modeByDayBtn) {
+        modeByDayBtn.textContent = `從 Day ${activeDayIndex + 1} 起分配 ${ocrImportState.daysCount} 天`;
+        modeByDayBtn.classList.toggle('active', ocrImportState.mode === 'by-day');
+      }
+    }
+    if (confirmBtn) {
+      confirmBtn.disabled = ocrImportState.submitting || selected === 0;
+      confirmBtn.classList.toggle('is-loading', ocrImportState.submitting);
+      confirmBtn.innerHTML = ocrImportState.submitting
+        ? `<span class="app-btn-spinner" aria-hidden="true"></span>加入中…`
+        : `加入所選景點 (${selected})`;
+    }
+  }
+
+  function renderOcrPreviewList() {
+    const listEl = document.getElementById('tripsOcrPreviewList');
+    if (!listEl) return;
+    updateOcrSummaryAndConfirm();
+
+    if (!ocrImportState.items.length) {
+      listEl.innerHTML = '<div class="trips-hint warn">這張圖片中沒有辨識到可加入的旅遊景點，請換一張清晰的行程圖片。</div>';
+      return;
+    }
+
+    let html = '';
+    let lastDayIdx = -1;
+    for (const item of ocrImportState.items) {
+      if (ocrImportState.daysCount > 1 && item.dayIdx !== lastDayIdx) {
+        lastDayIdx = item.dayIdx;
+        html += `<div class="trips-ocr-day-divider">${esc(item.dayLabel || `Day ${item.dayIdx + 1}`)}</div>`;
+      }
+      const canCheck = item.status !== 'resolving';
+      const isFixing = ocrImportState.activeFixId === item.id;
+      const statusHtml = item.status === 'resolving'
+        ? `<span class="trips-ocr-status resolving">定位中…</span>`
+        : item.status === 'located'
+          ? `<span class="trips-ocr-status located">已定位 · ${esc(item.addr || `${item.lat}, ${item.lng}`)}</span><button type="button" class="app-btn app-btn-ghost app-btn-sm trips-ocr-inline-btn" data-ocr-fix="${esc(item.id)}">${isFixing ? '收合' : '更換'}</button>`
+          : item.status === 'pending'
+            ? `<span class="trips-ocr-status pending">待定地點（先加入時間表，之後可補地點）</span><button type="button" class="app-btn app-btn-secondary app-btn-sm trips-ocr-inline-btn" data-ocr-fix="${esc(item.id)}">${isFixing ? '收合' : '指定地點'}</button>`
+            : `<span class="trips-ocr-status unlocated">未定位（可補搜或先以待定地點加入）</span><button type="button" class="app-btn app-btn-secondary app-btn-sm trips-ocr-inline-btn" data-ocr-fix="${esc(item.id)}">${isFixing ? '收合' : '補搜地點'}</button>`;
+
+      let fixDrawerHtml = '';
+      if (isFixing) {
+        const resHtml = ocrImportState.fixSearching
+          ? '<div class="trips-hint">搜尋地點中…</div>'
+          : ocrImportState.fixMessage
+            ? `<div class="trips-hint warn">${esc(ocrImportState.fixMessage)}</div>`
+            : ocrImportState.fixResults.map((p, idx) => `
+                <button type="button" class="trips-ocr-fix-pick" data-ocr-pick-item="${esc(item.id)}" data-ocr-pick-idx="${idx}">
+                  <span class="trips-ocr-fix-pick-name">${esc(p.name)}</span>
+                  <span class="trips-ocr-fix-pick-addr">${esc(p.addr || `${p.lat}, ${p.lng}`)}</span>
+                </button>
+              `).join('');
+        fixDrawerHtml = `
+          <div class="trips-ocr-fix-box">
+            <div class="trips-input-row">
+              <input type="text" class="trips-input trips-ocr-fix-input" id="tripsOcrFixInput" value="${esc(item.fixQuery || item.searchQuery || item.name)}" placeholder="輸入完整店名、地址或貼 Google 連結" />
+              <button type="button" class="app-btn app-btn-secondary app-btn-sm" id="tripsOcrFixSearchBtn">搜尋</button>
+            </div>
+            <div class="trips-ocr-fix-results">${resHtml}</div>
+          </div>
+        `;
+      }
+
+      html += `
+        <div class="trips-ocr-item ${item.status === 'unlocated' || item.status === 'pending' ? 'is-unlocated' : ''}" data-ocr-item-id="${esc(item.id)}">
+          <div class="trips-ocr-item-top">
+            <label class="trips-ocr-check-wrap" aria-label="選取 ${esc(item.name)}">
+              <input type="checkbox" class="trips-ocr-checkbox" data-ocr-toggle="${esc(item.id)}" ${item.checked && canCheck ? 'checked' : ''} ${canCheck ? '' : 'disabled'} />
+            </label>
+            <div class="trips-ocr-item-main">
+              <div class="trips-ocr-item-fields">
+                <input type="text" class="trips-input trips-ocr-name-input" data-ocr-name="${esc(item.id)}" value="${esc(item.name)}" maxlength="120" aria-label="景點名稱" />
+                <label class="trips-ocr-stay-wrap">
+                  <input type="number" class="trips-input trips-ocr-stay-input" data-ocr-stay="${esc(item.id)}" value="${item.stayMin}" min="5" max="720" step="5" aria-label="停留分鐘" />
+                  <span>分</span>
+                </label>
+              </div>
+              <div class="trips-ocr-meta-badges">
+                ${item.startTime ? `<span class="trips-ocr-badge time">${esc(item.startTime)}</span>` : ''}
+                ${item.isDuplicate ? `<span class="trips-ocr-badge dup">已在行程中</span>` : ''}
+              </div>
+              ${item.note ? `<div class="trips-ocr-note">${esc(item.note)}</div>` : ''}
+              <div class="trips-ocr-status-row">${statusHtml}</div>
+            </div>
+          </div>
+          ${fixDrawerHtml}
+        </div>
+      `;
+    }
+
+    listEl.innerHTML = html;
+
+    listEl.querySelectorAll('[data-ocr-toggle]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const it = ocrImportState.items.find((x) => x.id === cb.dataset.ocrToggle);
+        if (!it || it.status === 'resolving') return;
+        it.checked = cb.checked;
+        it.userTouched = true;
+        updateOcrSummaryAndConfirm();
+      });
+    });
+
+    listEl.querySelectorAll('[data-ocr-name]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const it = ocrImportState.items.find((x) => x.id === inp.dataset.ocrName);
+        if (it) it.name = inp.value.slice(0, 120);
+      });
+    });
+
+    listEl.querySelectorAll('[data-ocr-stay]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const it = ocrImportState.items.find((x) => x.id === inp.dataset.ocrStay);
+        if (!it) return;
+        const n = Math.round(Number(inp.value));
+        it.stayMin = Number.isFinite(n) && n >= 5 && n <= 720 ? n : 60;
+        inp.value = String(it.stayMin);
+      });
+    });
+
+    listEl.querySelectorAll('[data-ocr-fix]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleOcrFixDrawer(btn.dataset.ocrFix));
+    });
+
+    const fixBtn = document.getElementById('tripsOcrFixSearchBtn');
+    const fixInput = document.getElementById('tripsOcrFixInput');
+    if (fixBtn && fixInput && ocrImportState.activeFixId) {
+      fixInput.addEventListener('input', () => {
+        const it = ocrImportState.items.find((x) => x.id === ocrImportState.activeFixId);
+        if (it) it.fixQuery = fixInput.value;
+      });
+      const triggerFixSearch = () => {
+        const it = ocrImportState.items.find((x) => x.id === ocrImportState.activeFixId);
+        if (it) it.fixQuery = fixInput.value.trim();
+        runOcrFixPlaceSearch(ocrImportState.activeFixId, fixInput.value.trim());
+      };
+      fixBtn.addEventListener('click', triggerFixSearch);
+      fixInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); triggerFixSearch(); }
+      });
+    }
+
+    listEl.querySelectorAll('[data-ocr-pick-item]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const it = ocrImportState.items.find((x) => x.id === btn.dataset.ocrPickItem);
+        const picked = ocrImportState.fixResults[Number(btn.dataset.ocrPickIdx)];
+        if (!it || !picked) return;
+        it.lat = picked.lat;
+        it.lng = picked.lng;
+        it.addr = picked.addr || '';
+        it.placeId = picked.placeId || '';
+        if (!it.name.trim()) it.name = picked.name || it.name;
+        it.status = 'located';
+        it.checked = true;
+        it.userTouched = true;
+        ocrImportState.activeFixId = '';
+        ocrImportState.fixResults = [];
+        ocrImportState.fixMessage = '';
+        renderOcrPreviewList();
+      });
+    });
+  }
+
+  function toggleOcrFixDrawer(id) {
+    if (ocrImportState.activeFixId === id) {
+      ocrImportState.activeFixId = '';
+      ocrImportState.fixReqSeq++;
+      ocrImportState.fixResults = [];
+      ocrImportState.fixMessage = '';
+      renderOcrPreviewList();
+      return;
+    }
+    const it = ocrImportState.items.find((x) => x.id === id);
+    if (!it) return;
+    ocrImportState.activeFixId = id;
+    ocrImportState.fixResults = [];
+    ocrImportState.fixMessage = '';
+    it.fixQuery = it.fixQuery || it.searchQuery || it.name;
+    renderOcrPreviewList();
+    runOcrFixPlaceSearch(id, it.fixQuery);
+  }
+
+  function updateSingleOcrItemDom(item) {
+    const listEl = document.getElementById('tripsOcrPreviewList');
+    if (!listEl || !item) return;
+    const row = listEl.querySelector(`[data-ocr-item-id="${CSS.escape(item.id)}"]`);
+    if (!row) {
+      renderOcrPreviewList();
+      return;
+    }
+    const canCheck = item.status !== 'resolving';
+    const isFixing = ocrImportState.activeFixId === item.id;
+    row.classList.toggle('is-unlocated', item.status === 'unlocated' || item.status === 'pending');
+    const cb = row.querySelector('.trips-ocr-checkbox');
+    if (cb) {
+      cb.disabled = !canCheck;
+      cb.checked = Boolean(item.checked && canCheck);
+    }
+    const statusRow = row.querySelector('.trips-ocr-status-row');
+    if (statusRow) {
+      statusRow.innerHTML = item.status === 'resolving'
+        ? `<span class="trips-ocr-status resolving">定位中…</span>`
+        : item.status === 'located'
+          ? `<span class="trips-ocr-status located">已定位 · ${esc(item.addr || `${item.lat}, ${item.lng}`)}</span><button type="button" class="app-btn app-btn-ghost app-btn-sm trips-ocr-inline-btn" data-ocr-fix="${esc(item.id)}">${isFixing ? '收合' : '更換'}</button>`
+          : item.status === 'pending'
+            ? `<span class="trips-ocr-status pending">待定地點（先加入時間表，之後可補地點）</span><button type="button" class="app-btn app-btn-secondary app-btn-sm trips-ocr-inline-btn" data-ocr-fix="${esc(item.id)}">${isFixing ? '收合' : '指定地點'}</button>`
+            : `<span class="trips-ocr-status unlocated">未定位（可補搜或先以待定地點加入）</span><button type="button" class="app-btn app-btn-secondary app-btn-sm trips-ocr-inline-btn" data-ocr-fix="${esc(item.id)}">${isFixing ? '收合' : '補搜地點'}</button>`;
+      statusRow.querySelector('[data-ocr-fix]')?.addEventListener('click', () => toggleOcrFixDrawer(item.id));
+    }
+    updateOcrSummaryAndConfirm();
+  }
+
+  async function runOcrFixPlaceSearch(itemId, query) {
+    const q = String(query || '').trim();
+    if (!q) return;
+    const mySession = ocrImportState.sessionId;
+    const myFixSeq = ++ocrImportState.fixReqSeq;
+    ocrImportState.fixSearching = true;
+    ocrImportState.fixMessage = '';
+    ocrImportState.fixResults = [];
+    renderOcrPreviewList();
+    const res = await searchPlaces(q);
+    if (mySession !== ocrImportState.sessionId || myFixSeq !== ocrImportState.fixReqSeq || ocrImportState.activeFixId !== itemId) return;
+    ocrImportState.fixSearching = false;
+    if (res.provider === 'error') {
+      ocrImportState.fixMessage = res.message || '無法連線搜尋地點';
+    } else if (!res.places?.length) {
+      ocrImportState.fixMessage = `找不到「${q}」，可改輸入完整店名或貼上 Google 地圖連結`;
+    } else {
+      ocrImportState.fixResults = res.places.slice(0, 5);
+    }
+    renderOcrPreviewList();
+  }
+
+  async function resolveOcrItemsLocations(sessionId) {
+    const queue = [...ocrImportState.items];
+    const concurrency = 2;
+    const worker = async () => {
+      while (queue.length) {
+        if (sessionId !== ocrImportState.sessionId) return;
+        const item = queue.shift();
+        if (!item || item.userTouched || item.status !== 'resolving') continue;
+        try {
+          let res = await searchPlaces(item.searchQuery || item.name);
+          if (sessionId !== ocrImportState.sessionId || item.userTouched || item.status !== 'resolving') continue;
+          if ((!res.places || !res.places.length) && item.searchQuery && item.searchQuery !== item.name) {
+            res = await searchPlaces(item.name);
+            if (sessionId !== ocrImportState.sessionId || item.userTouched || item.status !== 'resolving') continue;
+          }
+          const top = res.places && res.places[0];
+          if (top && Number.isFinite(top.lat) && Number.isFinite(top.lng)) {
+            item.lat = top.lat;
+            item.lng = top.lng;
+            item.addr = top.addr || '';
+            item.placeId = top.placeId || '';
+            item.status = 'located';
+            item.checked = !item.isDuplicate;
+          } else {
+            item.status = 'unlocated';
+            item.checked = false;
+          }
+        } catch {
+          if (sessionId !== ocrImportState.sessionId || item.userTouched || item.status !== 'resolving') continue;
+          item.status = 'unlocated';
+          item.checked = false;
+        }
+        updateSingleOcrItemDom(item);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
+  }
+
+  async function handleOcrImageFile(file) {
+    if (!file) return;
+    if (!navigator.onLine) {
+      app.toast('目前沒有網路，無法使用雲端行程辨識');
+      return;
+    }
+    try { localStorage.setItem(OCR_CONSENT_KEY, 'yes'); } catch {}
+
+    const mySession = ++ocrImportState.sessionId;
+    if (ocrImportState.controller) {
+      try { ocrImportState.controller.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      try { controller.abort(); } catch {}
+    }, 58000);
+    ocrImportState.controller = controller;
+    revokeOcrThumb();
+    ocrImportState.thumbUrl = URL.createObjectURL(file);
+    const thumbEl = document.getElementById('tripsOcrThumb');
+    if (thumbEl) {
+      thumbEl.src = ocrImportState.thumbUrl;
+      thumbEl.hidden = false;
+    }
+    const loadText = document.getElementById('tripsOcrLoadingText');
+    if (loadText) loadText.textContent = '正在壓縮圖片並辨識行程…';
+    setOcrStage('loading');
+
+    try {
+      const blob = await compressImageFileToJpeg(file);
+      if (mySession !== ocrImportState.sessionId || controller.signal.aborted) return;
+      if (loadText) loadText.textContent = 'AI 正在擷取行程天數、景點與時間…';
+
+      const res = await fetch(`${OFFICIAL_ENDPOINT}/api/trips/recognize-itinerary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/jpeg' },
+        body: blob,
+        signal: controller.signal,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer'
+      });
+      if (mySession !== ocrImportState.sessionId || controller.signal.aborted) return;
+
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success || !payload?.result) {
+        throw new Error(payload?.message || '行程辨識暫時無法完成，請稍後再試');
+      }
+
+      const result = payload.result;
+      const days = Array.isArray(result.days) ? result.days : [];
+      if (!result.recognized || !days.length) {
+        setOcrStage('pick');
+        app.toast('這張圖片未辨識出旅遊行程，請換一張較清晰的截圖或照片');
+        return;
+      }
+
+      const curTrip = getActiveTrip();
+      const existingNames = collectExistingStopNames(curTrip);
+      const flatItems = [];
+      days.forEach((d, dIdx) => {
+        const dayLabel = String(d.dayLabel || `Day ${dIdx + 1}`).slice(0, 40);
+        (d.stops || []).forEach((st, sIdx) => {
+          const name = String(st.name || '').trim().slice(0, 120);
+          if (!name) return;
+          const isDuplicate = existingNames.has(normalizeStopCompareKey(name));
+          const isLodging = typeof st.isLodging === 'boolean'
+            ? st.isLodging
+            : /住宿|飯店|旅館|民宿|旅店|酒店|check\s*-?\s*(?:in|out)/i.test(name);
+          const hasSpecificPlace = typeof st.hasSpecificPlace === 'boolean'
+            ? st.hasSpecificPlace
+            : Boolean(String(st.searchQuery || '').trim());
+          flatItems.push({
+            id: `ocr-${dIdx}-${sIdx}-${randomHex(3)}`,
+            dayIdx: dIdx,
+            dayLabel,
+            name,
+            searchQuery: hasSpecificPlace ? String(st.searchQuery || name).trim().slice(0, 140) : '',
+            hasSpecificPlace,
+            isLodging,
+            fixQuery: '',
+            startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(st.startTime || '') ? st.startTime : '',
+            stayMin: Number.isInteger(st.stayMin) && st.stayMin >= 5 && st.stayMin <= 720 ? st.stayMin : 60,
+            note: String(st.note || '').trim().slice(0, 240),
+            status: hasSpecificPlace ? 'resolving' : 'pending',
+            checked: hasSpecificPlace ? false : !isDuplicate,
+            userTouched: false,
+            isDuplicate,
+            lat: NaN,
+            lng: NaN,
+            addr: '',
+            placeId: ''
+          });
+        });
+      });
+
+      if (!flatItems.length) {
+        setOcrStage('pick');
+        app.toast('圖片中沒有辨識出有效景點，請重新選擇圖片');
+        return;
+      }
+
+      ocrImportState.regionHint = String(result.regionHint || '').trim().slice(0, 80);
+      ocrImportState.daysCount = days.length;
+      ocrImportState.mode = days.length > 1 ? 'by-day' : 'current';
+      ocrImportState.items = flatItems;
+      ocrImportState.controller = null;
+      setOcrStage('preview');
+      renderOcrPreviewList();
+      resolveOcrItemsLocations(mySession);
+    } catch (err) {
+      if (mySession !== ocrImportState.sessionId) return;
+      if (err?.name === 'AbortError' && !timedOut) return;
+      ocrImportState.controller = null;
+      setOcrStage('pick');
+      app.toast(timedOut ? '行程辨識逾時，請裁切單頁或較清晰的截圖再試' : (err?.message || '行程辨識失敗，請稍後重試'));
+    } finally {
+      clearTimeout(timeoutTimer);
+    }
+  }
+
+  function applyHotelToAllLodgingItems(place) {
+    if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) return;
+    let count = 0;
+    for (const item of ocrImportState.items) {
+      if (!item.isLodging) continue;
+      item.lat = place.lat;
+      item.lng = place.lng;
+      item.addr = place.addr || place.name || '';
+      item.placeId = place.placeId || '';
+      item.status = 'located';
+      item.checked = true;
+      item.userTouched = true;
+      count++;
+    }
+    ocrImportState.hotelAppliedName = place.name || place.addr || '已指定住宿';
+    const resEl = document.getElementById('tripsOcrHotelResults');
+    if (resEl) resEl.innerHTML = '';
+    renderOcrPreviewList();
+    if (count > 0) app.toast(`已將「${ocrImportState.hotelAppliedName}」套用至 ${count} 筆住宿行程`);
+  }
+
+  async function runOcrHotelSearch() {
+    const input = document.getElementById('tripsOcrHotelInput');
+    const resEl = document.getElementById('tripsOcrHotelResults');
+    const q = (input?.value || '').trim();
+    if (!q || !resEl) return;
+    const mySession = ocrImportState.sessionId;
+    const mySeq = ++ocrImportState.hotelReqSeq;
+    resEl.innerHTML = '<div class="trips-hint">搜尋住宿地點中…</div>';
+    const queryWithRegion = ocrImportState.regionHint && !q.includes(ocrImportState.regionHint) && !/^https?:\/\//i.test(q)
+      ? `${ocrImportState.regionHint} ${q}`
+      : q;
+    let res = await searchPlaces(queryWithRegion);
+    if (mySession !== ocrImportState.sessionId || mySeq !== ocrImportState.hotelReqSeq) return;
+    if ((!res.places || !res.places.length) && queryWithRegion !== q) {
+      res = await searchPlaces(q);
+      if (mySession !== ocrImportState.sessionId || mySeq !== ocrImportState.hotelReqSeq) return;
+    }
+    if (res.provider === 'error') {
+      resEl.innerHTML = `<div class="trips-hint warn">${esc(res.message || '無法連線搜尋住宿')}</div>`;
+      return;
+    }
+    if (!res.places?.length) {
+      resEl.innerHTML = `<div class="trips-hint warn">找不到「${esc(q)}」，請試著輸入完整飯店名稱或貼 Google 地圖連結</div>`;
+      return;
+    }
+    const candidates = res.places.slice(0, 4);
+    resEl.innerHTML = candidates.map((p, idx) => `
+      <button type="button" class="trips-ocr-fix-pick" data-ocr-hotel-pick="${idx}">
+        <span class="trips-ocr-fix-pick-name">${esc(p.name)}</span>
+        <span class="trips-ocr-fix-pick-addr">${esc(p.addr || `${p.lat}, ${p.lng}`)}</span>
+      </button>
+    `).join('');
+    resEl.querySelectorAll('[data-ocr-hotel-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = candidates[Number(btn.dataset.ocrHotelPick)];
+        if (picked) applyHotelToAllLodgingItems(picked);
+      });
+    });
+  }
+
+  function applyOcrImportToTrip() {
+    const trip = getActiveTrip();
+    if (!trip || ocrImportState.submitting) return;
+    if (isTripEnded(trip)) {
+      app.toast('已結束的旅程無法編輯');
+      return;
+    }
+    const chosen = ocrImportState.items.filter(
+      (it) => it.checked && it.status !== 'resolving'
+    );
+    if (!chosen.length) {
+      app.toast('請至少勾選 1 個行程項目');
+      return;
+    }
+
+    ocrImportState.submitting = true;
+    updateOcrSummaryAndConfirm();
+
+    const editorName = getEditorProfile().name;
+    const now = Date.now();
+    let addedCount = 0;
+    let skippedCap = 0;
+    let lastAddedId = '';
+
+    for (const item of chosen) {
+      const targetIdx = ocrImportState.mode === 'by-day' && ocrImportState.daysCount > 1
+        ? activeDayIndex + item.dayIdx
+        : activeDayIndex;
+      while (trip.data.days.length <= targetIdx && trip.data.days.length < 30) {
+        trip.data.days.push({
+          id: `day-${Date.now().toString(36)}-${randomHex(3)}`,
+          label: `Day ${trip.data.days.length + 1}`,
+          startTime: '09:30',
+          travelMode: trip.data.travelMode || 'driving',
+          stops: []
+        });
+      }
+      const day = trip.data.days[Math.min(targetIdx, trip.data.days.length - 1)];
+      if (!day) continue;
+      if (day.stops.length >= 40) {
+        skippedCap++;
+        continue;
+      }
+      const isLocated = item.status === 'located' && Number.isFinite(item.lat) && Number.isFinite(item.lng);
+      const stop = {
+        id: 'st-' + randomHex(6),
+        name: String(item.name || '未命名景點').trim().slice(0, 120) || '未命名景點',
+        addr: isLocated ? String(item.addr || '').slice(0, 240) : '',
+        lat: isLocated ? +Number(item.lat).toFixed(6) : null,
+        lng: isLocated ? +Number(item.lng).toFixed(6) : null,
+        stayMin: Number.isInteger(item.stayMin) && item.stayMin >= 5 && item.stayMin <= 720 ? item.stayMin : 60,
+        note: String(item.note || '').slice(0, 500),
+        placeId: isLocated ? String(item.placeId || '').slice(0, 200) : '',
+        updatedAt: now + addedCount,
+        addedBy: editorName
+      };
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(item.startTime || '')) {
+        stop.arriveTime = item.startTime;
+      }
+      day.stops.push(stop);
+      lastAddedId = stop.id;
+      addedCount++;
+    }
+
+    if (trip.data.startDate) {
+      trip.data.endDate = addDaysIso(trip.data.startDate, trip.data.days.length - 1);
+    }
+    if (lastAddedId) {
+      activeStopId = lastAddedId;
+      pendingStopMotion = { [lastAddedId]: 'is-stop-pop' };
+    }
+
+    ocrImportState.submitting = false;
+    resetOcrImportState();
+    closeSheet('tripsOcrImportSheet');
+
+    if (addedCount > 0) {
+      markTripDirtyAndScheduleSync(trip);
+      renderDetailHeader();
+      computeRouteAndRender(true);
+      const suffix = skippedCap > 0 ? `（另有 ${skippedCap} 站因單日上限未加入）` : '';
+      app.toast(`已匯入 ${addedCount} 個景點${suffix}`);
+    } else {
+      app.toast('目標天數已達單日 40 個景點上限');
+    }
+  }
+
+  document.getElementById('tripsSearchOpenOcrBtn')?.addEventListener('click', () => {
+    closeSheet('tripsSearchSheet');
+    openOcrImportSheet();
+  });
+  document.getElementById('tripsOcrCloseBtn')?.addEventListener('click', () => closeOcrImportSheet());
+  document.getElementById('tripsOcrTakePhotoBtn')?.addEventListener('click', () => {
+    document.getElementById('tripsOcrCameraInput')?.click();
+  });
+  document.getElementById('tripsOcrPickAlbumBtn')?.addEventListener('click', () => {
+    document.getElementById('tripsOcrAlbumInput')?.click();
+  });
+  document.getElementById('tripsOcrCameraInput')?.addEventListener('change', (e) => {
+    const file = e.target?.files?.[0];
+    if (e.target) e.target.value = '';
+    if (file) handleOcrImageFile(file);
+  });
+  document.getElementById('tripsOcrAlbumInput')?.addEventListener('change', (e) => {
+    const file = e.target?.files?.[0];
+    if (e.target) e.target.value = '';
+    if (file) handleOcrImageFile(file);
+  });
+  document.getElementById('tripsOcrCancelBtn')?.addEventListener('click', () => {
+    resetOcrImportState();
+    setOcrStage('pick');
+  });
+  document.getElementById('tripsOcrRescanBtn')?.addEventListener('click', () => {
+    resetOcrImportState();
+    setOcrStage('pick');
+  });
+  document.getElementById('tripsOcrModeSeg')?.addEventListener('click', (e) => {
+    const btn = e.target?.closest('[data-ocr-mode]');
+    if (!btn) return;
+    ocrImportState.mode = btn.dataset.ocrMode === 'by-day' ? 'by-day' : 'current';
+    updateOcrSummaryAndConfirm();
+  });
+  document.getElementById('tripsOcrConfirmBtn')?.addEventListener('click', () => applyOcrImportToTrip());
+  document.getElementById('tripsOcrHotelSearchBtn')?.addEventListener('click', () => runOcrHotelSearch());
+  document.getElementById('tripsOcrHotelInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runOcrHotelSearch(); }
+  });
 
   let searchReqSeq = 0;
   async function runSearchInSheet() {
@@ -6911,7 +9004,7 @@ window.installExpiryTrips = function (app) {
   }
 
   function refitMapForFullscreen(paddingPx = 44) {
-    if (!map || !window.L) return;
+    if (!map || !activeMapLib) return;
     const trip = getActiveTrip();
     const day = getActiveDay();
     if (!day || !day.stops?.length) return;
@@ -6942,10 +9035,12 @@ window.installExpiryTrips = function (app) {
       map.flyTo(pts[0], paddingPx >= 40 ? 16 : 15, { duration: 0.3 });
     } else {
       try {
-        map.fitBounds(window.L.latLngBounds(pts), { padding: [paddingPx, paddingPx], maxZoom: 16, animate: !prefersReducedMotion() });
+        map.fitBounds(activeMapLib.latLngBounds(pts), { padding: [paddingPx, paddingPx], maxZoom: 16, animate: !prefersReducedMotion() });
       } catch {}
     }
   }
+
+  let mapFullscreenZoomDelta = 0;
 
   function setMapFullscreen(nextExpanded, immediate = false) {
     const target = Boolean(nextExpanded);
@@ -6966,6 +9061,30 @@ window.installExpiryTrips = function (app) {
       mapFullscreenAnim = null;
     }
 
+    // 展開／收合前先鎖定使用者目前看到的中心座標與範圍，維持等比例放大／還原、絕不跳去世界地圖
+    const snapCenter = map ? map.getCenter() : null;
+    const snapZoom = map ? map.getZoom() : null;
+    const snapBounds = map ? map.getBounds() : null;
+
+    const applyProportionalExpandedView = () => {
+      if (!map || !snapCenter || !Number.isFinite(snapZoom)) return;
+      map.invalidateSize({ animate: false, pan: false });
+      const fitZoom = snapBounds ? map.getBoundsZoom(snapBounds, false) : snapZoom;
+      const targetZoom = Number.isFinite(fitZoom)
+        ? Math.min(18, Math.max(snapZoom, fitZoom))
+        : snapZoom;
+      mapFullscreenZoomDelta = Math.max(0, targetZoom - snapZoom);
+      map.setView(snapCenter, targetZoom, { animate: false });
+    };
+
+    const applyProportionalCollapsedView = () => {
+      if (!map || !snapCenter || !Number.isFinite(snapZoom)) return;
+      map.invalidateSize({ animate: false, pan: false });
+      const targetZoom = Math.max(2, snapZoom - mapFullscreenZoomDelta);
+      mapFullscreenZoomDelta = 0;
+      map.setView(snapCenter, targetZoom, { animate: false });
+    };
+
     if (mapExpanded) {
       cancelMapPinAnim();
       const fromRect = card.getBoundingClientRect();
@@ -6981,7 +9100,7 @@ window.installExpiryTrips = function (app) {
       card.classList.add('expanded', 'is-fullscreen');
       pinnedMapPortal.appendChild(card);
       document.body.classList.add('trips-map-fullscreen-open');
-      map?.invalidateSize({ animate: false });
+      applyProportionalExpandedView();
 
       if (!prefersReducedMotion() && typeof card.animate === 'function' && fromRect.width > 0 && fromRect.height > 0) {
         const startClip = buildInsetClip(fromRect, 22);
@@ -6995,13 +9114,11 @@ window.installExpiryTrips = function (app) {
         mapFullscreenAnim = anim;
         anim.finished.then(() => {
           if (mapFullscreenAnim === anim) mapFullscreenAnim = null;
-          map?.invalidateSize({ animate: false });
-          if (mapExpanded) refitMapForFullscreen();
+          if (mapExpanded) applyProportionalExpandedView();
         }).catch(() => {});
       } else {
         requestAnimationFrame(() => {
-          map?.invalidateSize({ animate: false });
-          if (mapExpanded) refitMapForFullscreen();
+          if (mapExpanded) applyProportionalExpandedView();
         });
       }
     } else {
@@ -7017,8 +9134,7 @@ window.installExpiryTrips = function (app) {
         lastPinLeft = null;
         requestAnimationFrame(() => {
           syncPinnedMapPosition();
-          map?.invalidateSize({ animate: false });
-          refitMapForFullscreen(28);
+          applyProportionalCollapsedView();
           notifyLayoutHeight();
         });
       };
@@ -7140,8 +9256,8 @@ window.installExpiryTrips = function (app) {
   });
 
   document.getElementById('tripsGmapRouteBtn')?.addEventListener('click', () => {
-    const stops = getActiveDay()?.stops || [];
-    if (stops.length < 2) { app.toast('至少需要 2 個景點才能開啟多點導航'); return; }
+    const stops = (getActiveDay()?.stops || []).filter(hasStopCoords);
+    if (stops.length < 2) { app.toast('至少需要 2 個已定位景點才能開啟多點導航'); return; }
     const mode = getDayTravelMode(getActiveTrip(), getActiveDay());
     if (!isAppleDevice()) {
       window.open(buildMultiStopNavUrl(stops, mode, 'google'), '_blank', 'noopener,noreferrer');
@@ -7161,15 +9277,37 @@ window.installExpiryTrips = function (app) {
 
   syncNavPrefUi();
 
+  function isDayOrMapInJapan(day = getActiveDay()) {
+    const stops = (day?.stops || []).filter(hasStopCoords);
+    if (stops.length) {
+      return stops.some((s) => isInJapanBounds(Number(s.lat), Number(s.lng)));
+    }
+    if (activeTileRegion === 'jp') return true;
+    if (map) {
+      const c = map.getCenter();
+      return isInJapanBounds(c.lat, c.lng);
+    }
+    return false;
+  }
+
   document.querySelectorAll('#tripsModeSeg [data-trip-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const trip = getActiveTrip();
       const day = getActiveDay();
       if (!trip || !day || isTripEnded(trip)) return;
-      day.travelMode = btn.dataset.tripMode;
-      trip.data.travelMode = btn.dataset.tripMode;
+      if (allDaysOverview) {
+        allDaysOverview = false;
+        overviewReqSeq++;
+        updateAllDaysOverviewUi();
+      }
+      const nextMode = btn.dataset.tripMode;
+      day.travelMode = nextMode;
+      trip.data.travelMode = nextMode;
       markTripDirtyAndScheduleSync(trip);
       renderDetailHeader();
+      if (nextMode === 'transit' && isDayOrMapInJapan(day)) {
+        app.toast('日本地區無法使用內建大眾運輸，請點「Google 導航」查即時班次');
+      }
       computeRouteAndRender(false);
     });
   });
@@ -7421,6 +9559,7 @@ window.installExpiryTrips = function (app) {
   }
   function resetScheduleScrollEffects(panel) {
     if (!panel) return;
+    panel.style.clipPath = '';
     panel.querySelectorAll('[data-dock-tuck]').forEach((el) => {
       el.removeAttribute('data-dock-tuck');
       el.style.removeProperty('--dock-scale');
@@ -7435,6 +9574,10 @@ window.installExpiryTrips = function (app) {
     }
     const reduced = prefersReducedMotion();
     const mapBottom = card.getBoundingClientRect().bottom;
+    const panelRect = panel.getBoundingClientRect();
+    // 僅裁切滑入吸頂地圖下緣內部的行程／活動面板，既不遮住節日背景特效，也不會讓後方卡片從地圖上方露出來
+    const clipTop = Math.max(0, Math.round(mapBottom - panelRect.top - 10));
+    panel.style.clipPath = clipTop > 0 ? `inset(${clipTop}px -24px -24px -24px)` : '';
     const enterZone = 0; // 卡片頂部實際滑入地圖下緣後才開始收合淡出，停在地圖下方時維持原色
     const exitRange = 56; // 往上滑動 56px 完成收合淡出
     const items = panel.querySelectorAll('.trips-route-bar, .trips-stop-card, .trips-leg-row, .trips-add-next-btn, .trips-events-toolbar, .trips-events-hint-bar, .trips-events-group-head');
@@ -8105,6 +10248,9 @@ window.installExpiryTrips = function (app) {
     eventMapMarkers = [];
     try { unpinMapCard(); } catch {}
     try { setPickMode(false); } catch {}
+    allDaysOverview = false;
+    overviewReqSeq++;
+    updateAllDaysOverviewUi();
     lastMembersRefreshAt = 0;
     membersRefreshInFlight = null;
     lastSyncedProfileSig = '';
@@ -8116,6 +10262,8 @@ window.installExpiryTrips = function (app) {
     nearbyEventsState.loading = false;
     nearbyEventsState.error = '';
     nearbyEventsState.selectedCity = '';
+    resetOcrImportState();
+    closeSheet('tripsOcrImportSheet');
     store = { activeTripId: '', trips: [] };
     viewMode = 'list';
     endedSectionExpanded = false;
@@ -8129,7 +10277,10 @@ window.installExpiryTrips = function (app) {
     transitLegCache.clear();
     placeSearchCache.clear();
     busStepRoadCache.clear();
-    for (const key of [STORAGE_KEY, ROUTE_CACHE_KEY, PLACE_CACHE_KEY, NAV_APP_PREF_KEY]) {
+    eventTranslationCache.clear();
+    eventShowTranslated.clear();
+    eventTranslatingIds.clear();
+    for (const key of [STORAGE_KEY, ROUTE_CACHE_KEY, PLACE_CACHE_KEY, NAV_APP_PREF_KEY, EVENT_TR_CACHE_KEY]) {
       try { localStorage.removeItem(key); } catch {}
     }
     const detailEl = document.getElementById('tripsDetailView');
@@ -8151,6 +10302,7 @@ window.installExpiryTrips = function (app) {
       openSearchSheet('');
     },
     quickSearch: (q) => openSearchSheet(q),
+    openOcrImportSheet,
     getTrips: () => store.trips,
     getActiveTrip,
     openTripDetail,

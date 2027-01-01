@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gOB35snltPJzpEfGHZOsT3vkM1nCGU+shmaIwlBJZ8k=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-IRHXe5IUJEjlGoSqnjodjl3gBFRKchHdVRwaj6UPZi0=' 'sha256-MmdYp435BmfDqrbXdvikuaXhS5TLmTmoxZOy5bNtFM8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com https://wmts.nlsc.gov.tw https://server.arcgisonline.com https://*.basemaps.cartocdn.com; font-src 'self' data:; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gOB35snltPJzpEfGHZOsT3vkM1nCGU+shmaIwlBJZ8k=' 'sha256-NFInuZswO1IcEihkMOL0tvpYH1A4le/+pT8aZJtcAJc=' 'sha256-D15SU6DAVWtda1opaaEzKyNOT1gf3EeK6tYrWbIZJ/c=' 'sha256-IRHXe5IUJEjlGoSqnjodjl3gBFRKchHdVRwaj6UPZi0=' 'sha256-MmdYp435BmfDqrbXdvikuaXhS5TLmTmoxZOy5bNtFM8=' 'sha256-dIndIpyHp/PyDCQSRlqxPi9NRwc4QFZpUpzp4mPTPr0=' https://challenges.cloudflare.com https://accounts.google.com https://maps.googleapis.com https://cdn.jsdelivr.net https://staticimgly.com blob: 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com; img-src 'self' data: blob: https://*.googleusercontent.com https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.gstatic.com https://wmts.nlsc.gov.tw https://cyberjapandata.gsi.go.jp https://server.arcgisonline.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' data: blob: https://expiry-ai.gomeoeo.workers.dev wss://expiry-ai.gomeoeo.workers.dev https://challenges.cloudflare.com https://accounts.google.com https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://staticimgly.com https://photon.komoot.io https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.open-meteo.com https://air-quality-api.open-meteo.com https://tiles.openfreemap.org; frame-src https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <script>
@@ -4304,6 +4304,7 @@
   <link rel="stylesheet" href="weather.css?v=2.3">
   <link rel="stylesheet" href="multi-select.css?v=2.3">
   <link rel="stylesheet" href="leaflet.min.css?v=2.3">
+  <link rel="stylesheet" href="maplibre-gl.css?v=2.3">
   <link rel="stylesheet" href="trips.css?v=2.3">
   <script src="lifecycle.js?v=2.3"></script>
   <script src="botanical.js?v=2.3"></script>
@@ -4312,6 +4313,8 @@
   <script src="image-viewer.js?v=2.3"></script>
   <script src="multi-select.js?v=2.3"></script>
   <script src="leaflet.min.js?v=2.3"></script>
+  <script src="maplibre-gl.js?v=2.3"></script>
+  <script src="leaflet-maplibre-gl.js?v=2.3"></script>
   <script src="trips.js?v=2.3"></script>
   <script src="google-auth.js?v=2.3"></script>
   <script src="sheet-gestures.js?v=2.3"></script>

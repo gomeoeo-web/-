@@ -2,6 +2,10 @@
   font-family: 'jf-openhuninn';
   src: url('./jf-openhuninn-2.1.ttf') format('truetype');
   font-display: swap;
+  /* 統一 Windows / Android / iOS 字體外框基線至粉圓體漢字與數字真實光學中心（UPM 1024, mid +361.8） */
+  ascent-override: 85.3%;
+  descent-override: 14.7%;
+  line-gap-override: 0%;
 }
 
 /* ============================================================================
